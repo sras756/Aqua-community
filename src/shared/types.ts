@@ -1,0 +1,395 @@
+import type {
+  DivisionId,
+  PostDivision,
+  PostType,
+  ProjectStatus,
+  ReactionType,
+  WatchlistStatus,
+} from './taxonomy.ts';
+
+export interface UserPrivacySettings {
+  profileVisibility: 'public' | 'members_only';
+  watchlistVisibility: 'public' | 'private';
+  dmPermission: 'everyone' | 'followers' | 'mutuals' | 'nobody';
+  showOnlineStatus: boolean;
+  autoRevealSpoilers: boolean;
+}
+
+export interface UserNotificationPrefs {
+  replies: boolean;
+  mentions: boolean;
+  votes: boolean;
+  follows: boolean;
+  messages: boolean;
+  moderation: boolean;
+}
+
+export interface UserSocialLinks {
+  github?: string;
+  website?: string;
+  x?: string;
+}
+
+export interface AchievementBadge {
+  id: string;
+  label: string;
+  description: string;
+  earnedAt: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  username: string | null;
+  displayName: string;
+  email?: string;
+  emailVerified: boolean;
+  bio: string;
+  avatarUrl: string;
+  coverUrl: string;
+  reputation: number;
+  role: 'user' | 'admin';
+  isSuspended: boolean;
+  followersCount: number;
+  followingCount: number;
+  joinedCommunitiesCount: number;
+  isFollowing?: boolean;
+  isBlocked?: boolean;
+  privacy: UserPrivacySettings;
+  notificationPrefs: UserNotificationPrefs;
+  theme: 'light' | 'dark';
+  socialLinks: UserSocialLinks;
+  achievements: AchievementBadge[];
+  pinnedPostId?: string | null;
+  createdAt: string;
+}
+
+export interface CommunityRule {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface Community {
+  id: string;
+  slug: string;
+  name: string;
+  division: DivisionId;
+  category: string;
+  description: string;
+  iconUrl: string;
+  bannerUrl: string;
+  welcomeMessage?: string;
+  flairs?: string[];
+  isArchived?: boolean;
+  rules: CommunityRule[];
+  visibility: 'public' | 'restricted' | 'private';
+  joinPolicy: 'open' | 'approval_required';
+  postApprovalRequired: boolean;
+  allowedPostTypes: PostType[];
+  ownerUid: string;
+  memberCount: number;
+  postCount: number;
+  membershipRole?: 'member' | 'moderator' | 'owner' | null;
+  membershipStatus?: 'active' | 'pending' | 'banned' | 'muted' | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DriveAttachment {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  webViewLink: string;
+  sizeBytes?: number;
+}
+
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description: string;
+  siteName: string;
+}
+
+export interface CodeSnippetPayload {
+  language: string;
+  filename?: string;
+  code: string;
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface PollPayload {
+  options: PollOption[];
+  expiresAt: string;
+  totalVotes: number;
+  userVoteOptionId?: string | null;
+}
+
+export interface VibePromptPayload {
+  goal: string;
+  prompt: string;
+  modelOrTool: string;
+  tag: 'Prompt Share' | 'AI Debug' | 'Workflow' | 'Tool Review' | 'Tutorial';
+  outcomeNotes: string;
+  repoOrDemoUrl?: string;
+}
+
+export interface DevlogPayload {
+  engine: string;
+  projectId?: string;
+  projectTitle?: string;
+  playableUrl?: string;
+  playtestRequested: boolean;
+  milestone: string;
+}
+
+export interface Post {
+  id: string;
+  communityId: string;
+  communitySlug: string;
+  communityName: string;
+  communityDivision: PostDivision;
+  communityCategory: string;
+  authorUid: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  postType: PostType;
+  title: string;
+  body: string;
+  flair: string;
+  isSpoiler: boolean;
+  isPinned: boolean;
+  isLocked: boolean;
+  approvalStatus: 'approved' | 'pending' | 'removed';
+  mediaUrls: string[];
+  linkUrl?: string;
+  linkPreview?: LinkPreview | null;
+  codeSnippet?: CodeSnippetPayload | null;
+  poll?: PollPayload | null;
+  vibePrompt?: VibePromptPayload | null;
+  devlog?: DevlogPayload | null;
+  driveAttachment?: DriveAttachment | null;
+  score: number;
+  upvotes: number;
+  downvotes: number;
+  commentCount: number;
+  reactions: Record<ReactionType, number>;
+  userReaction?: ReactionType | null;
+  userVote: -1 | 0 | 1;
+  isBookmarked: boolean;
+  isDeleted: boolean;
+  editedAt?: string | null;
+  createdAt: string;
+}
+
+export interface CommentItem {
+  id: string;
+  postId: string;
+  communitySlug?: string;
+  authorUid: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  parentId: string | null;
+  rootCommentId: string | null;
+  depth: number;
+  body: string;
+  score: number;
+  userVote: -1 | 0 | 1;
+  replyCount: number;
+  isDeleted: boolean;
+  editedAt?: string | null;
+  createdAt: string;
+}
+
+export interface WatchlistEntry {
+  id: string;
+  userUid: string;
+  mediaType: string;
+  title: string;
+  coverUrl: string;
+  status: WatchlistStatus;
+  progress: number;
+  totalEpisodes: number | null;
+  rating: number | null;
+  notes: string;
+  isFavourite: boolean;
+  visibility: 'public' | 'private';
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface ShowcaseProject {
+  id: string;
+  ownerUid: string;
+  ownerUsername: string;
+  ownerDisplayName: string;
+  ownerAvatarUrl: string;
+  communityId?: string | null;
+  communitySlug?: string | null;
+  title: string;
+  tagline: string;
+  description: string;
+  techStack: string[];
+  category: string;
+  status: ProjectStatus;
+  githubUrl: string;
+  demoUrl: string;
+  githubRepoFullName?: string | null;
+  publishedSiteUrl?: string | null;
+  sourceType?: 'manual' | 'github';
+  screenshots: string[];
+  driveAttachment?: DriveAttachment | null;
+  score: number;
+  userVote: -1 | 0 | 1;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationParticipant {
+  uid: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  role: 'member' | 'admin';
+  lastReadAt: string | null;
+  typingUntil: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  type: 'direct' | 'group';
+  title: string;
+  creatorUid: string;
+  participants: ConversationParticipant[];
+  unreadCount: number;
+  lastMessageAt: string | null;
+  lastMessagePreview: string;
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderUid: string;
+  senderUsername: string;
+  senderDisplayName: string;
+  senderAvatarUrl: string;
+  body: string;
+  attachmentUrl?: string | null;
+  attachmentName?: string | null;
+  driveAttachment?: DriveAttachment | null;
+  replyToId?: string | null;
+  replyToPreview?: string | null;
+  isDeleted: boolean;
+  editedAt?: string | null;
+  createdAt: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  userUid: string;
+  type: 'reply' | 'mention' | 'vote' | 'follow' | 'mod' | 'message' | 'system';
+  actorUid: string | null;
+  actorUsername?: string | null;
+  actorAvatarUrl?: string | null;
+  title: string;
+  body: string;
+  link: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface ReportItem {
+  id: string;
+  reporterUid: string;
+  reporterUsername: string;
+  targetType: 'post' | 'comment' | 'user' | 'community';
+  targetId: string;
+  communityId: string | null;
+  reason: string;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  resolvedBy: string | null;
+  createdAt: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  userUid: string | null;
+  email: string;
+  subject: string;
+  category: string;
+  message: string;
+  status: 'open' | 'in_progress' | 'resolved';
+  createdAt: string;
+}
+
+export interface ModLogItem {
+  id: string;
+  communityId: string | null;
+  actorUid: string;
+  actorUsername: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  authorUid: string;
+  title: string;
+  body: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface DriveFileItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+  iconLink?: string;
+}
+
+export interface TrendingTopicItem {
+  tag: string;
+  keyword: string;
+  summary: string;
+  division: 'entertainment' | 'technology' | 'general';
+  mentions: number;
+}
+
+export interface GitHubUserSummary {
+  login: string;
+  name: string;
+  avatarUrl: string;
+  htmlUrl: string;
+}
+
+export interface GitHubRepoItem {
+  id: number;
+  name: string;
+  fullName: string;
+  owner: string;
+  description: string;
+  htmlUrl: string;
+  homepage: string;
+  hasPages: boolean;
+  pagesUrl: string;
+  defaultBranch: string;
+  language: string;
+  topics: string[];
+  stars: number;
+  updatedAt: string;
+  isPrivate: boolean;
+}

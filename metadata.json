@@ -1,0 +1,6 @@
+{
+  "name": "Aqua Community",
+  "description": "Aqua Community by Aqua Studio — a social platform uniting entertainment fans and technology creators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

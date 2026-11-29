@@ -1,0 +1,68 @@
+import { useId } from 'react';
+
+export function AquaLogo({ className = 'w-6 h-6' }: { className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `aqua-bg-${uid}`;
+  const dropId = `aqua-drop-${uid}`;
+  const waveId = `aqua-wave-${uid}`;
+
+  return (
+    <svg
+      viewBox="0 0 36 36"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={bgId} x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0369A1" />
+          <stop offset="52%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#06B6D4" />
+        </linearGradient>
+        <linearGradient id={dropId} x1="18" y1="6.5" x2="18" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#E0F2FE" />
+        </linearGradient>
+        <linearGradient id={waveId} x1="8" y1="21" x2="28" y2="27" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#7DD3FC" stopOpacity="0.95" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.9" />
+        </linearGradient>
+      </defs>
+
+      {/* Deep ocean prism container */}
+      <rect width="36" height="36" rx="10" fill={`url(#${bgId})`} />
+      <rect
+        x="0.75"
+        y="0.75"
+        width="34.5"
+        height="34.5"
+        rx="9.25"
+        stroke="white"
+        strokeOpacity="0.22"
+        strokeWidth="1.5"
+      />
+
+      {/* Stylized Aqua A-Droplet Crest */}
+      <path
+        d="M18 6.5C18 6.5 10.25 14.8 10.25 20.6C10.25 24.95 13.72 28.5 18 28.5C22.28 28.5 25.75 24.95 25.75 20.6C25.75 14.8 18 6.5 18 6.5Z"
+        fill={`url(#${dropId})`}
+        fillOpacity="0.18"
+        stroke={`url(#${dropId})`}
+        strokeWidth="2.1"
+        strokeLinejoin="round"
+      />
+
+      {/* Inner prism facet / wave */}
+      <path
+        d="M11.6 22.3C13.6 20.4 15.8 20.4 18 22.3C20.2 24.2 22.4 24.2 24.4 22.3"
+        stroke={`url(#${waveId})`}
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+
+      {/* Apex shimmer */}
+      <circle cx="18" cy="14.2" r="1.65" fill="white" fillOpacity="0.95" />
+    </svg>
+  );
+}

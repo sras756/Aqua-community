@@ -1,0 +1,3788 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type DocumentData,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import {
+  communitySlugSchema,
+  createCommentSchema,
+  createCommunitySchema,
+  createConversationSchema,
+  createPostSchema,
+  onboardingSchema,
+  projectSchema,
+  reportSchema,
+  sendMessageSchema,
+  supportTicketSchema,
+  updateCommunitySchema,
+  updateProfileSchema,
+  updateWatchlistSchema,
+  watchlistEntrySchema,
+} from '../shared/validators';
+import { REACTION_TYPES, type DivisionId, type PostDivision, type PostType, type ReactionType } from '../shared/taxonomy';
+import type {
+  AchievementBadge,
+  AnnouncementItem,
+  ChatMessage,
+  CommentItem,
+  Community,
+  Conversation,
+  ModLogItem,
+  NotificationItem,
+  Post,
+  ReportItem,
+  ShowcaseProject,
+  SupportTicket,
+  UserProfile,
+  WatchlistEntry,
+} from '../shared/types';
+
+const INITIAL_ADMIN_EMAIL = 'srasmarkhor7289@gmail.com';
+
+const DEFAULT_PRIVACY = {
+  profileVisibility: 'public' as const,
+  watchlistVisibility: 'public' as const,
+  dmPermission: 'everyone' as const,
+  showOnlineStatus: true,
+  autoRevealSpoilers: false,
+};
+
+const DEFAULT_NOTIFICATION_PREFS = {
+  replies: true,
+  mentions: true,
+  votes: true,
+  follows: true,
+  messages: true,
+  moderation: true,
+};
+
+export class FirestoreApiError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function newId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
+      : Math.random().toString(36).slice(2, 14);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+function toIso(value: unknown, fallback = new Date().toISOString()): string {
+  if (!value) return fallback;
+  if (typeof value === 'string') return value;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  return fallback;
+}
+
+function toIsoOrNull(value: unknown): string | null {
+  if (!value) return null;
+  return toIso(value);
+}
+
+function isCurrentUserAdminEmail(): boolean {
+  const u = auth.currentUser;
+  return Boolean(
+    u &&
+      u.email?.toLowerCase() === INITIAL_ADMIN_EMAIL &&
+      u.emailVerified === true,
+  );
+}
+
+async function isCurrentUserAdmin(): Promise<boolean> {
+  const u = auth.currentUser;
+  if (!u) return false;
+  if (isCurrentUserAdminEmail()) return true;
+  try {
+    const adminSnap = await getDoc(doc(db, 'admins', u.uid));
+    return adminSnap.exists();
+  } catch {
+    return false;
+  }
+}
+
+function requireSignedInUser() {
+  const u = auth.currentUser;
+  if (!u) {
+    throw new FirestoreApiError('Authentication required. Please sign in with Google.', 401);
+  }
+  if (!u.emailVerified) {
+    throw new FirestoreApiError('Verified Google email required.', 403);
+  }
+  return u;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      clean[k] = v;
+    }
+  }
+  return clean as T;
+}
+
+function mapUserDoc(
+  pub: DocumentData,
+  priv?: DocumentData | null,
+  options?: { isFollowing?: boolean; isBlocked?: boolean; includeEmail?: boolean },
+): UserProfile {
+  return {
+    uid: String(pub.uid || ''),
+    username: pub.username ?? null,
+    displayName: String(pub.displayName || 'Aqua Member'),
+    ...(options?.includeEmail && priv?.email ? { email: String(priv.email) } : {}),
+    emailVerified: Boolean(priv?.emailVerified ?? true),
+    bio: String(pub.bio || ''),
+    avatarUrl: String(pub.avatarUrl || ''),
+    coverUrl: String(pub.coverUrl || ''),
+    reputation: Number(pub.reputation || 0),
+    role: pub.role === 'admin' ? 'admin' : 'user',
+    isSuspended: Boolean(pub.isSuspended),
+    followersCount: Number(pub.followersCount || 0),
+    followingCount: Number(pub.followingCount || 0),
+    joinedCommunitiesCount: Number(pub.joinedCommunitiesCount || 0),
+    ...(options?.isFollowing !== undefined ? { isFollowing: options.isFollowing } : {}),
+    ...(options?.isBlocked !== undefined ? { isBlocked: options.isBlocked } : {}),
+    privacy: priv?.privacy ? { ...DEFAULT_PRIVACY, ...priv.privacy } : { ...DEFAULT_PRIVACY },
+    notificationPrefs: priv?.notificationPrefs
+      ? { ...DEFAULT_NOTIFICATION_PREFS, ...priv.notificationPrefs }
+      : { ...DEFAULT_NOTIFICATION_PREFS },
+    theme: priv?.theme === 'dark' ? 'dark' : 'light',
+    socialLinks: (pub.socialLinks || {}) as UserProfile['socialLinks'],
+    achievements: Array.isArray(pub.achievements) ? (pub.achievements as AchievementBadge[]) : [],
+    pinnedPostId: pub.pinnedPostId ? String(pub.pinnedPostId) : null,
+    createdAt: toIso(pub.createdAt),
+  };
+}
+
+function mapCommunityDoc(
+  data: DocumentData,
+  membership?: { role?: 'member' | 'moderator' | 'owner'; status?: 'active' | 'pending' | 'banned' | 'muted' } | null,
+): Community {
+  return {
+    id: String(data.id || data.slug),
+    slug: String(data.slug),
+    name: String(data.name),
+    division: data.division as DivisionId,
+    category: String(data.category),
+    description: String(data.description || ''),
+    iconUrl: String(data.iconUrl || ''),
+    bannerUrl: String(data.bannerUrl || ''),
+    welcomeMessage: String(data.welcomeMessage || ''),
+    flairs: Array.isArray(data.flairs) ? data.flairs.map(String) : [],
+    isArchived: Boolean(data.isArchived),
+    rules: Array.isArray(data.rules) ? data.rules : [],
+    visibility: data.visibility || 'public',
+    joinPolicy: data.joinPolicy || 'open',
+    postApprovalRequired: Boolean(data.postApprovalRequired),
+    allowedPostTypes: Array.isArray(data.allowedPostTypes) ? data.allowedPostTypes : ['text'],
+    ownerUid: String(data.ownerUid),
+    memberCount: Number(data.memberCount || 0),
+    postCount: Number(data.postCount || 0),
+    membershipRole: membership?.role ?? null,
+    membershipStatus: membership?.status ?? null,
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapPostDoc(
+  data: DocumentData,
+  ctx?: {
+    userVote?: -1 | 0 | 1;
+    isBookmarked?: boolean;
+    userReaction?: ReactionType | null;
+    userPollOptionId?: string | null;
+  },
+): Post {
+  const reactions: Record<ReactionType, number> = {
+    helpful: Number(data.reactions?.helpful || 0),
+    insightful: Number(data.reactions?.insightful || 0),
+    fire: Number(data.reactions?.fire || 0),
+    heart: Number(data.reactions?.heart || 0),
+  };
+
+  let poll = data.poll || null;
+  if (poll && ctx?.userPollOptionId !== undefined) {
+    poll = {
+      ...poll,
+      userVoteOptionId: ctx.userPollOptionId,
+    };
+  }
+
+  return {
+    id: String(data.id),
+    communityId: String(data.communityId || data.communitySlug || ''),
+    communitySlug: String(data.communitySlug || ''),
+    communityName: String(data.communityName || ''),
+    communityDivision: (data.communityDivision || 'general') as PostDivision,
+    communityCategory: String(data.communityCategory || ''),
+    authorUid: String(data.authorUid),
+    authorUsername: String(data.authorUsername),
+    authorDisplayName: String(data.authorDisplayName),
+    authorAvatarUrl: String(data.authorAvatarUrl || ''),
+    postType: data.postType as PostType,
+    title: String(data.title),
+    body: String(data.body || ''),
+    flair: String(data.flair || ''),
+    isSpoiler: Boolean(data.isSpoiler),
+    isPinned: Boolean(data.isPinned),
+    isLocked: Boolean(data.isLocked),
+    approvalStatus: data.approvalStatus || 'approved',
+    mediaUrls: Array.isArray(data.mediaUrls) ? data.mediaUrls : [],
+    linkUrl: data.linkUrl ? String(data.linkUrl) : undefined,
+    linkPreview: data.linkPreview || null,
+    codeSnippet: data.codeSnippet || null,
+    poll,
+    vibePrompt: data.vibePrompt || null,
+    devlog: data.devlog || null,
+    driveAttachment: data.driveAttachment || null,
+    score: Number(data.score || 0),
+    upvotes: Number(data.upvotes || 0),
+    downvotes: Number(data.downvotes || 0),
+    commentCount: Number(data.commentCount || 0),
+    reactions,
+    userReaction: ctx?.userReaction ?? null,
+    userVote: ctx?.userVote ?? 0,
+    isBookmarked: Boolean(ctx?.isBookmarked),
+    isDeleted: Boolean(data.isDeleted),
+    editedAt: toIsoOrNull(data.editedAt),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapCommentDoc(data: DocumentData, userVote: -1 | 0 | 1 = 0): CommentItem {
+  return {
+    id: String(data.id),
+    postId: String(data.postId),
+    communitySlug: String(data.communitySlug || ''),
+    authorUid: String(data.authorUid),
+    authorUsername: String(data.authorUsername),
+    authorDisplayName: String(data.authorDisplayName),
+    authorAvatarUrl: String(data.authorAvatarUrl || ''),
+    parentId: data.parentId ?? null,
+    rootCommentId: data.rootCommentId ?? null,
+    depth: Number(data.depth || 0),
+    body: String(data.body || ''),
+    score: Number(data.score || 0),
+    userVote,
+    replyCount: Number(data.replyCount || 0),
+    isDeleted: Boolean(data.isDeleted),
+    editedAt: toIsoOrNull(data.editedAt),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapWatchlistDoc(data: DocumentData): WatchlistEntry {
+  return {
+    id: String(data.id),
+    userUid: String(data.userUid),
+    mediaType: String(data.mediaType),
+    title: String(data.title),
+    coverUrl: String(data.coverUrl || ''),
+    status: data.status,
+    progress: Number(data.progress || 0),
+    totalEpisodes: data.totalEpisodes ?? null,
+    rating: data.rating ?? null,
+    notes: String(data.notes || ''),
+    isFavourite: Boolean(data.isFavourite),
+    visibility: data.visibility || 'public',
+    updatedAt: toIso(data.updatedAt),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapProjectDoc(data: DocumentData, userVote: -1 | 0 | 1 = 0): ShowcaseProject {
+  return {
+    id: String(data.id),
+    ownerUid: String(data.ownerUid),
+    ownerUsername: String(data.ownerUsername),
+    ownerDisplayName: String(data.ownerDisplayName),
+    ownerAvatarUrl: String(data.ownerAvatarUrl || ''),
+    communityId: data.communityId ?? null,
+    communitySlug: data.communitySlug || null,
+    title: String(data.title),
+    tagline: String(data.tagline),
+    description: String(data.description),
+    techStack: Array.isArray(data.techStack) ? data.techStack : [],
+    category: String(data.category),
+    status: data.status,
+    githubUrl: String(data.githubUrl || ''),
+    demoUrl: String(data.demoUrl || ''),
+    githubRepoFullName: data.githubRepoFullName ? String(data.githubRepoFullName) : null,
+    publishedSiteUrl: data.publishedSiteUrl ? String(data.publishedSiteUrl) : null,
+    sourceType: data.sourceType === 'github' ? 'github' : 'manual',
+    screenshots: Array.isArray(data.screenshots) ? data.screenshots : [],
+    driveAttachment: data.driveAttachment || null,
+    score: Number(data.score || 0),
+    userVote,
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapNotificationDoc(data: DocumentData): NotificationItem {
+  return {
+    id: String(data.id),
+    userUid: String(data.userUid),
+    type: data.type,
+    actorUid: data.actorUid ?? null,
+    actorUsername: data.actorUsername ?? null,
+    actorAvatarUrl: data.actorAvatarUrl ?? null,
+    title: String(data.title),
+    body: String(data.body || ''),
+    link: String(data.link || '/'),
+    isRead: Boolean(data.isRead),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapConversationDoc(data: DocumentData, viewerUid: string): Conversation {
+  const lastReadBy = (data.lastReadBy || {}) as Record<string, unknown>;
+  const typingBy = (data.typingBy || {}) as Record<string, unknown>;
+  const participants = Array.isArray(data.participants)
+    ? data.participants.map((p: any) => ({
+        uid: String(p.uid),
+        username: String(p.username || 'member'),
+        displayName: String(p.displayName || 'Aqua Member'),
+        avatarUrl: String(p.avatarUrl || ''),
+        role: (p.role === 'admin' ? 'admin' : 'member') as 'member' | 'admin',
+        lastReadAt: toIsoOrNull(lastReadBy[p.uid]),
+        typingUntil: toIsoOrNull(typingBy[p.uid]),
+      }))
+    : [];
+
+  const lastMessageAt = toIsoOrNull(data.lastMessageAt);
+  const viewerReadAt = toIsoOrNull(lastReadBy[viewerUid]);
+  const unreadCount =
+    lastMessageAt && (!viewerReadAt || lastMessageAt > viewerReadAt) ? 1 : 0;
+
+  return {
+    id: String(data.id),
+    type: data.type === 'group' ? 'group' : 'direct',
+    title: String(data.title || ''),
+    creatorUid: String(data.creatorUid),
+    participants,
+    unreadCount,
+    lastMessageAt,
+    lastMessagePreview: String(data.lastMessagePreview || ''),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapChatMessageDoc(data: DocumentData): ChatMessage {
+  return {
+    id: String(data.id),
+    conversationId: String(data.conversationId),
+    senderUid: String(data.senderUid),
+    senderUsername: String(data.senderUsername),
+    senderDisplayName: String(data.senderDisplayName),
+    senderAvatarUrl: String(data.senderAvatarUrl || ''),
+    body: String(data.body || ''),
+    attachmentUrl: data.attachmentUrl ?? null,
+    attachmentName: data.attachmentName ?? null,
+    driveAttachment: data.driveAttachment ?? null,
+    replyToId: data.replyToId ?? null,
+    replyToPreview: data.replyToPreview ?? null,
+    isDeleted: Boolean(data.isDeleted),
+    editedAt: toIsoOrNull(data.editedAt),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+async function getViewerContext(uid: string | undefined) {
+  if (!uid) {
+    return {
+      voteMap: new Map<string, -1 | 1>(),
+      bookmarkSet: new Set<string>(),
+      reactionMap: new Map<string, ReactionType>(),
+      pollVoteMap: new Map<string, string>(),
+      blockedSet: new Set<string>(),
+      memberMap: new Map<string, { role: 'member' | 'moderator' | 'owner'; status: 'active' | 'pending' | 'banned' | 'muted' }>(),
+    };
+  }
+
+  const [votesSnap, bookmarksSnap, reactionsSnap, pollVotesSnap, blocksSnap, membersSnap] =
+    await Promise.all([
+      getDocs(query(collection(db, 'votes'), where('uid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'votes'),
+      ),
+      getDocs(query(collection(db, 'bookmarks'), where('uid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'bookmarks'),
+      ),
+      getDocs(query(collection(db, 'postReactions'), where('uid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'postReactions'),
+      ),
+      getDocs(query(collection(db, 'pollVotes'), where('uid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'pollVotes'),
+      ),
+      getDocs(query(collection(db, 'blocks'), where('blockerUid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'blocks'),
+      ),
+      getDocs(query(collection(db, 'communityMembers'), where('uid', '==', uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'communityMembers'),
+      ),
+    ]);
+
+  const voteMap = new Map<string, -1 | 1>();
+  votesSnap.forEach((d) => {
+    const data = d.data();
+    voteMap.set(`${data.targetType}:${data.targetId}`, data.value === -1 ? -1 : 1);
+  });
+
+  const bookmarkSet = new Set<string>();
+  bookmarksSnap.forEach((d) => bookmarkSet.add(String(d.data().postId)));
+
+  const reactionMap = new Map<string, ReactionType>();
+  reactionsSnap.forEach((d) => reactionMap.set(String(d.data().postId), d.data().reaction));
+
+  const pollVoteMap = new Map<string, string>();
+  pollVotesSnap.forEach((d) => pollVoteMap.set(String(d.data().postId), String(d.data().optionId)));
+
+  const blockedSet = new Set<string>();
+  blocksSnap.forEach((d) => blockedSet.add(String(d.data().blockedUid)));
+
+  const memberMap = new Map<
+    string,
+    { role: 'member' | 'moderator' | 'owner'; status: 'active' | 'pending' | 'banned' | 'muted' }
+  >();
+  membersSnap.forEach((d) => {
+    const data = d.data();
+    memberMap.set(String(data.communitySlug), {
+      role: data.role,
+      status: data.status,
+    });
+  });
+
+  return { voteMap, bookmarkSet, reactionMap, pollVoteMap, blockedSet, memberMap };
+}
+
+async function getCurrentUserPublicRow(): Promise<DocumentData> {
+  const u = requireSignedInUser();
+  const snap = await getDoc(doc(db, 'users', u.uid)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
+  );
+  if (!snap.exists()) {
+    throw new FirestoreApiError('Account profile not initialized.', 401);
+  }
+  const data = snap.data();
+  if (data.isSuspended) {
+    throw new FirestoreApiError('Your account is currently suspended.', 403);
+  }
+  if (!data.username) {
+    throw new FirestoreApiError('Complete your username selection before performing this action.', 403);
+  }
+  return data;
+}
+
+async function createNotificationDoc(params: {
+  userUid: string;
+  type: NotificationItem['type'];
+  actorUid: string;
+  actorUsername: string;
+  actorAvatarUrl: string;
+  title: string;
+  body: string;
+  link: string;
+}) {
+  if (!params.userUid || params.userUid === params.actorUid) return;
+  const id = newId('ntf');
+  await setDoc(doc(db, 'notifications', id), {
+    id,
+    userUid: params.userUid,
+    type: params.type,
+    actorUid: params.actorUid,
+    actorUsername: params.actorUsername,
+    actorAvatarUrl: params.actorAvatarUrl,
+    title: params.title.slice(0, 160),
+    body: params.body.slice(0, 300),
+    link: params.link.slice(0, 300),
+    isRead: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `notifications/${id}`));
+}
+
+async function writeModLog(params: {
+  communityId: string | null;
+  communityOwnerUid?: string | null;
+  actorUid: string;
+  actorUsername: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+}) {
+  let ownerUid = params.communityOwnerUid ?? null;
+  if (params.communityId && !ownerUid) {
+    const comSnap = await getDoc(doc(db, 'communities', params.communityId)).catch(() => null);
+    if (comSnap?.exists()) {
+      ownerUid = String(comSnap.data().ownerUid || '');
+    }
+  }
+  const id = newId('mod');
+  await setDoc(
+    doc(db, 'modLogs', id),
+    stripUndefined({
+      id,
+      communityId: params.communityId,
+      ...(ownerUid ? { communityOwnerUid: ownerUid } : {}),
+      actorUid: params.actorUid,
+      actorUsername: params.actorUsername,
+      action: params.action.slice(0, 60),
+      targetType: params.targetType.slice(0, 40),
+      targetId: params.targetId.slice(0, 128),
+      details: params.details.slice(0, 400),
+      createdAt: serverTimestamp(),
+    }),
+  ).catch((e) => handleFirestoreError(e, OperationType.CREATE, `modLogs/${id}`));
+}
+
+function extractMentions(text: string): string[] {
+  const matches = text.match(/@([a-zA-Z0-9_]{3,24})/g) || [];
+  return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase()))).slice(0, 10);
+}
+
+async function notifyMentions(params: {
+  text: string;
+  actorUid: string;
+  actorUsername: string;
+  actorAvatarUrl: string;
+  title: string;
+  link: string;
+}) {
+  const handles = extractMentions(params.text);
+  for (const handle of handles) {
+    const resSnap = await getDoc(doc(db, 'usernames', handle)).catch(() => null);
+    const targetUid = resSnap?.exists() ? String(resSnap.data().uid) : null;
+    if (targetUid && targetUid !== params.actorUid) {
+      await createNotificationDoc({
+        userUid: targetUid,
+        type: 'mention',
+        actorUid: params.actorUid,
+        actorUsername: params.actorUsername,
+        actorAvatarUrl: params.actorAvatarUrl,
+        title: params.title,
+        body: params.text.slice(0, 140),
+        link: params.link,
+      });
+    }
+  }
+}
+
+function buildAchievements(params: {
+  existing: AchievementBadge[];
+  reputation: number;
+  postCount: number;
+  projectsCount?: number;
+  watchlistsCount?: number;
+  communitiesOwned?: number;
+}): AchievementBadge[] {
+  const map = new Map<string, AchievementBadge>(params.existing.map((a) => [a.id, a]));
+  const now = new Date().toISOString();
+  const award = (id: string, label: string, description: string) => {
+    if (!map.has(id)) {
+      map.set(id, { id, label, description, earnedAt: now });
+    }
+  };
+  if (params.postCount >= 1) award('first_post', 'First Post', 'Published your first post on Aqua Community.');
+  if ((params.communitiesOwned || 0) >= 1) award('community_founder', 'Community Founder', 'Founded an Aqua Community space.');
+  if ((params.projectsCount || 0) >= 1) award('tech_builder', 'Tech Creator', 'Published a project showcase.');
+  if ((params.watchlistsCount || 0) >= 5) award('archivist', 'Entertainment Archivist', 'Tracked 5+ titles in Watchlists.');
+  if (params.reputation >= 25) award('rising_voice', 'Rising Voice', 'Reached 25 community reputation.');
+  if (params.reputation >= 100) award('pillar', 'Community Pillar', 'Reached 100 community reputation.');
+  return Array.from(map.values()).slice(0, 25);
+}
+
+// =========================================================================
+// Auth & Onboarding & User Settings
+// =========================================================================
+
+export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
+  const u = requireSignedInUser();
+  const userRef = doc(db, 'users', u.uid);
+  const privRef = doc(db, 'usersPrivate', u.uid);
+
+  const [pubSnap, privSnap] = await Promise.all([
+    getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
+    getDoc(privRef).catch((e) => handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`)),
+  ]);
+
+  const shouldBeAdmin = isCurrentUserAdminEmail();
+
+  if (!pubSnap.exists() || !privSnap.exists()) {
+    const batch = writeBatch(db);
+    const displayName = (u.displayName || u.email?.split('@')[0] || 'Aqua Member').slice(0, 60);
+    const avatarUrl = (u.photoURL || '').slice(0, 600);
+
+    if (!pubSnap.exists()) {
+      batch.set(userRef, {
+        uid: u.uid,
+        username: null,
+        usernameLower: null,
+        displayName,
+        bio: '',
+        avatarUrl,
+        coverUrl: '',
+        reputation: 0,
+        role: shouldBeAdmin ? 'admin' : 'user',
+        isSuspended: false,
+        achievements: [],
+        socialLinks: {},
+        followersCount: 0,
+        followingCount: 0,
+        joinedCommunitiesCount: 0,
+        postCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (!privSnap.exists()) {
+      batch.set(privRef, {
+        uid: u.uid,
+        email: u.email || '',
+        emailVerified: u.emailVerified,
+        privacy: DEFAULT_PRIVACY,
+        notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+        theme: 'light',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit().catch((e) => handleFirestoreError(e, OperationType.WRITE, `users/${u.uid}`));
+
+    const [freshPub, freshPriv] = await Promise.all([
+      getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
+      getDoc(privRef).catch((e) => handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`)),
+    ]);
+    return {
+      user: mapUserDoc(freshPub.data()!, freshPriv.data()!, { includeEmail: true }),
+    };
+  }
+
+  const pubData = pubSnap.data()!;
+  if (pubData.isSuspended) {
+    throw new FirestoreApiError('Your account is currently suspended.', 403);
+  }
+  if (shouldBeAdmin && pubData.role !== 'admin') {
+    await updateDoc(userRef, { role: 'admin', updatedAt: serverTimestamp() }).catch((e) =>
+      handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`),
+    );
+    pubData.role = 'admin';
+  }
+
+  return {
+    user: mapUserDoc(pubData, privSnap.data()!, { includeEmail: true }),
+  };
+}
+
+export async function completeOnboarding(body: unknown): Promise<{ user: UserProfile }> {
+  const u = requireSignedInUser();
+  const parsed = onboardingSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid onboarding input', 400);
+  }
+
+  const { username, displayName } = parsed.data;
+  const usernameLower = username.toLowerCase();
+
+  const existingHandle = await getDoc(doc(db, 'usernames', usernameLower)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `usernames/${usernameLower}`),
+  );
+  if (existingHandle.exists() && existingHandle.data().uid !== u.uid) {
+    throw new FirestoreApiError('That username is already taken. Choose another handle.', 409);
+  }
+
+  const userRef = doc(db, 'users', u.uid);
+  const pubSnap = await getDoc(userRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
+  );
+  if (!pubSnap.exists()) {
+    await getOrCreateCurrentUser();
+  }
+  const currentPub = (await getDoc(userRef)).data()!;
+  if (currentPub.username && currentPub.usernameLower !== usernameLower) {
+    throw new FirestoreApiError('Username is already set for this account.', 400);
+  }
+
+  const batch = writeBatch(db);
+  if (!existingHandle.exists()) {
+    batch.set(doc(db, 'usernames', usernameLower), {
+      uid: u.uid,
+      username,
+      createdAt: serverTimestamp(),
+    });
+  }
+  batch.update(userRef, {
+    username,
+    usernameLower,
+    displayName,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.WRITE, `usernames/${usernameLower}`));
+
+  return getOrCreateCurrentUser();
+}
+
+export async function updateUserSettings(body: unknown): Promise<{ user: UserProfile }> {
+  const u = requireSignedInUser();
+  const parsed = updateProfileSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid settings payload', 400);
+  }
+
+  const d = parsed.data;
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', u.uid), {
+    displayName: d.displayName,
+    bio: d.bio,
+    avatarUrl: d.avatarUrl || '',
+    coverUrl: d.coverUrl || '',
+    socialLinks: stripUndefined({
+      github: d.socialLinks.github || '',
+      website: d.socialLinks.website || '',
+      x: d.socialLinks.x || '',
+    }),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'usersPrivate', u.uid), {
+    theme: d.theme,
+    privacy: d.privacy,
+    notificationPrefs: d.notificationPrefs,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`));
+  return getOrCreateCurrentUser();
+}
+
+export async function exportUserAccountData() {
+  const u = requireSignedInUser();
+  const [pubSnap, privSnap, postsSnap, watchlistsSnap, projectsSnap, bookmarksSnap] =
+    await Promise.all([
+      getDoc(doc(db, 'users', u.uid)).catch((e) =>
+        handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
+      ),
+      getDoc(doc(db, 'usersPrivate', u.uid)).catch((e) =>
+        handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`),
+      ),
+      getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'posts'),
+      ),
+      getDocs(query(collection(db, 'watchlists'), where('userUid', '==', u.uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'watchlists'),
+      ),
+      getDocs(query(collection(db, 'projects'), where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'projects'),
+      ),
+      getDocs(query(collection(db, 'bookmarks'), where('uid', '==', u.uid))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'bookmarks'),
+      ),
+    ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    platform: 'Aqua Community',
+    profile: pubSnap.exists()
+      ? mapUserDoc(pubSnap.data()!, privSnap.exists() ? privSnap.data()! : null, { includeEmail: true })
+      : null,
+    posts: postsSnap.docs
+      .map((d) => d.data())
+      .filter((p) => p.authorUid === u.uid)
+      .map((p) => mapPostDoc(p)),
+    watchlists: watchlistsSnap.docs.map((d) => mapWatchlistDoc(d.data())),
+    projects: projectsSnap.docs
+      .map((d) => d.data())
+      .filter((pr) => pr.ownerUid === u.uid)
+      .map((pr) => mapProjectDoc(pr)),
+    bookmarks: bookmarksSnap.docs.map((d) => ({
+      postId: d.data().postId,
+      createdAt: toIso(d.data().createdAt),
+    })),
+  };
+}
+
+export async function deleteOwnAccount(): Promise<{ deleted: true }> {
+  const u = requireSignedInUser();
+  const pubSnap = await getDoc(doc(db, 'users', u.uid)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
+  );
+  const usernameLower = pubSnap.exists() ? pubSnap.data()?.usernameLower : null;
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'usersPrivate', u.uid));
+  batch.delete(doc(db, 'users', u.uid));
+  if (usernameLower) {
+    batch.delete(doc(db, 'usernames', String(usernameLower)));
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `users/${u.uid}`));
+  return { deleted: true };
+}
+
+// =========================================================================
+// Communities & Moderation
+// =========================================================================
+
+export async function listCommunities(params: URLSearchParams): Promise<{ communities: Community[] }> {
+  const viewerUid = auth.currentUser?.uid;
+  const division = params.get('division') || '';
+  const category = params.get('category') || '';
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  const sort = params.get('sort') || 'members';
+  const joinedOnly = params.get('joined') === 'true';
+
+  const isAdmin = await isCurrentUserAdmin();
+  const comSnap = await getDocs(
+    isAdmin
+      ? collection(db, 'communities')
+      : query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted'])),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'communities'));
+
+  const viewerCtx = await getViewerContext(viewerUid);
+
+  let communities = comSnap.docs.map((d) => {
+    const data = d.data();
+    return mapCommunityDoc(data, viewerCtx.memberMap.get(String(data.slug)) || null);
+  });
+
+  if (division === 'entertainment' || division === 'technology') {
+    communities = communities.filter((c) => c.division === division);
+  }
+  if (category) {
+    communities = communities.filter((c) => c.category === category);
+  }
+  if (qText) {
+    communities = communities.filter(
+      (c) =>
+        c.name.toLowerCase().includes(qText) ||
+        c.slug.toLowerCase().includes(qText) ||
+        c.description.toLowerCase().includes(qText) ||
+        c.category.toLowerCase().includes(qText),
+    );
+  }
+  if (joinedOnly) {
+    communities = communities.filter((c) => c.membershipStatus === 'active');
+  }
+
+  communities.sort((a, b) => {
+    if (sort === 'new') return b.createdAt.localeCompare(a.createdAt);
+    if (sort === 'activity') return b.postCount - a.postCount || b.memberCount - a.memberCount;
+    return b.memberCount - a.memberCount;
+  });
+
+  return { communities };
+}
+
+export async function createCommunity(body: unknown): Promise<{ community: Community }> {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = createCommunitySchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid community input', 400);
+  }
+
+  const d = parsed.data;
+  const slugCheck = communitySlugSchema.safeParse(d.slug);
+  if (!slugCheck.success) {
+    throw new FirestoreApiError(slugCheck.error.issues[0]?.message || 'Invalid slug', 400);
+  }
+  const slug = slugCheck.data;
+
+  const existing = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (existing.exists()) {
+    throw new FirestoreApiError(`A community with slug c/${slug} already exists.`, 409);
+  }
+
+  const defaultAllowed: PostType[] =
+    d.division === 'entertainment'
+      ? ['text', 'media', 'link', 'poll']
+      : ['text', 'media', 'link', 'code', 'poll', 'showcase', 'vibe_prompt', 'devlog'];
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'communities', slug), {
+    id: slug,
+    slug,
+    name: d.name,
+    division: d.division,
+    category: d.category,
+    description: d.description,
+    iconUrl: '',
+    bannerUrl: '',
+    welcomeMessage: '',
+    flairs: [],
+    isArchived: false,
+    visibility: d.visibility,
+    joinPolicy: d.joinPolicy,
+    postApprovalRequired: d.postApprovalRequired,
+    allowedPostTypes: defaultAllowed,
+    rules: [],
+    ownerUid: userRow.uid,
+    memberCount: 1,
+    postCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  const memberId = `${slug}_${userRow.uid}`;
+  batch.set(doc(db, 'communityMembers', memberId), {
+    id: memberId,
+    communitySlug: slug,
+    uid: userRow.uid,
+    username: String(userRow.username),
+    displayName: String(userRow.displayName),
+    avatarUrl: String(userRow.avatarUrl || ''),
+    role: 'owner',
+    status: 'active',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  const nextAchievements = buildAchievements({
+    existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+    reputation: Number(userRow.reputation || 0),
+    postCount: Number(userRow.postCount || 0),
+    communitiesOwned: 1,
+  });
+
+  batch.update(doc(db, 'users', userRow.uid), {
+    joinedCommunitiesCount: Number(userRow.joinedCommunitiesCount || 0) + 1,
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `communities/${slug}`));
+
+  await writeModLog({
+    communityId: slug,
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: 'community_created',
+    targetType: 'community',
+    targetId: slug,
+    details: `Created c/${slug}`,
+  });
+
+  const snap = await getDoc(doc(db, 'communities', slug));
+  return {
+    community: mapCommunityDoc(snap.data()!, { role: 'owner', status: 'active' }),
+  };
+}
+
+export async function getCommunityDetail(slugInput: string) {
+  const slug = slugInput.toLowerCase();
+  const viewerUid = auth.currentUser?.uid;
+
+  const comSnap = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!comSnap.exists()) {
+    throw new FirestoreApiError('Community not found', 404);
+  }
+  const comData = comSnap.data();
+
+  let membership: { role: 'member' | 'moderator' | 'owner'; status: 'active' | 'pending' | 'banned' } | null = null;
+  if (viewerUid) {
+    const mSnap = await getDoc(doc(db, 'communityMembers', `${slug}_${viewerUid}`)).catch(() => null);
+    if (mSnap?.exists()) {
+      const md = mSnap.data();
+      membership = { role: md.role, status: md.status };
+    }
+  }
+
+  const activeSnap = await getDocs(
+    query(collection(db, 'communityMembers'), where('status', '==', 'active')),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'communityMembers'));
+
+  const moderators = activeSnap.docs
+    .map((d) => d.data())
+    .filter((m) => m.communitySlug === slug && (m.role === 'owner' || m.role === 'moderator'))
+    .map((m) => ({
+      uid: String(m.uid),
+      username: String(m.username),
+      displayName: String(m.displayName),
+      avatarUrl: String(m.avatarUrl || ''),
+      role: m.role as 'owner' | 'moderator',
+    }));
+
+  return {
+    community: mapCommunityDoc(comData, membership),
+    moderators,
+  };
+}
+
+export async function joinCommunity(slugInput: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+
+  const comSnap = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!comSnap.exists()) throw new FirestoreApiError('Community not found', 404);
+  const comData = comSnap.data();
+
+  const memberId = `${slug}_${userRow.uid}`;
+  const memRef = doc(db, 'communityMembers', memberId);
+  const memSnap = await getDoc(memRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communityMembers/${memberId}`),
+  );
+
+  if (memSnap.exists()) {
+    const cur = memSnap.data();
+    if (cur.status === 'banned') {
+      throw new FirestoreApiError('You are banned from this community.', 403);
+    }
+    return { status: cur.status, role: cur.role };
+  }
+
+  const nextStatus = comData.joinPolicy === 'approval_required' ? 'pending' : 'active';
+  const batch = writeBatch(db);
+  batch.set(memRef, {
+    id: memberId,
+    communitySlug: slug,
+    uid: userRow.uid,
+    username: String(userRow.username),
+    displayName: String(userRow.displayName),
+    avatarUrl: String(userRow.avatarUrl || ''),
+    role: 'member',
+    status: nextStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (nextStatus === 'active') {
+    batch.update(doc(db, 'communities', slug), {
+      memberCount: Number(comData.memberCount || 0) + 1,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', userRow.uid), {
+      joinedCommunitiesCount: Number(userRow.joinedCommunitiesCount || 0) + 1,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.WRITE, `communityMembers/${memberId}`));
+  return { status: nextStatus, role: 'member' };
+}
+
+export async function leaveCommunity(slugInput: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+
+  const comSnap = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!comSnap.exists()) throw new FirestoreApiError('Community not found', 404);
+  const comData = comSnap.data();
+
+  const memberId = `${slug}_${userRow.uid}`;
+  const memSnap = await getDoc(doc(db, 'communityMembers', memberId)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communityMembers/${memberId}`),
+  );
+  if (!memSnap.exists()) throw new FirestoreApiError('You are not a member of this community.', 400);
+
+  const mem = memSnap.data();
+  if (mem.role === 'owner') {
+    throw new FirestoreApiError('Community owners must transfer ownership before leaving.', 400);
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'communityMembers', memberId));
+  if (mem.status === 'active') {
+    batch.update(doc(db, 'communities', slug), {
+      memberCount: Math.max(0, Number(comData.memberCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', userRow.uid), {
+      joinedCommunitiesCount: Math.max(0, Number(userRow.joinedCommunitiesCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `communityMembers/${memberId}`));
+  return { left: true };
+}
+
+async function assertCommunityMod(slug: string, uid: string) {
+  const isAdmin = await isCurrentUserAdmin();
+  const comSnap = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!comSnap.exists()) throw new FirestoreApiError('Community not found', 404);
+
+  if (isAdmin) return { comData: comSnap.data(), isAdmin: true };
+
+  const memSnap = await getDoc(doc(db, 'communityMembers', `${slug}_${uid}`)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communityMembers/${slug}_${uid}`),
+  );
+  if (!memSnap.exists()) throw new FirestoreApiError('Moderator or Owner permissions required', 403);
+  const mem = memSnap.data();
+  if (mem.status !== 'active' || (mem.role !== 'owner' && mem.role !== 'moderator')) {
+    throw new FirestoreApiError('Moderator or Owner permissions required', 403);
+  }
+  return { comData: comSnap.data(), isAdmin: false };
+}
+
+export async function updateCommunity(slugInput: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const { comData } = await assertCommunityMod(slug, userRow.uid);
+
+  const parsed = updateCommunitySchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid community settings', 400);
+  }
+  const d = parsed.data;
+
+  await updateDoc(doc(db, 'communities', slug), {
+    name: d.name,
+    description: d.description,
+    iconUrl: d.iconUrl || '',
+    bannerUrl: d.bannerUrl || '',
+    welcomeMessage: d.welcomeMessage || '',
+    flairs: d.flairs || [],
+    isArchived: Boolean(d.isArchived),
+    visibility: d.visibility,
+    joinPolicy: d.joinPolicy,
+    postApprovalRequired: d.postApprovalRequired,
+    allowedPostTypes: d.allowedPostTypes,
+    rules: d.rules,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `communities/${slug}`));
+
+  await writeModLog({
+    communityId: slug,
+    communityOwnerUid: String(comData.ownerUid),
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: 'update_settings',
+    targetType: 'community',
+    targetId: slug,
+    details: `Updated settings for c/${slug}`,
+  });
+
+  const updated = await getDoc(doc(db, 'communities', slug));
+  return { community: mapCommunityDoc(updated.data()!) };
+}
+
+export async function deleteCommunity(slugInput: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const isAdmin = await isCurrentUserAdmin();
+  const comRef = doc(db, 'communities', slug);
+  const comSnap = await getDoc(comRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!comSnap.exists()) throw new FirestoreApiError('Community not found', 404);
+  const comData = comSnap.data();
+
+  if (comData.ownerUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the community owner or a platform admin can delete this community.', 403);
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(comRef);
+  const ownerMemberRef = doc(db, 'communityMembers', `${slug}_${comData.ownerUid}`);
+  const ownerMemSnap = await getDoc(ownerMemberRef).catch(() => null);
+  if (ownerMemSnap?.exists()) {
+    batch.delete(ownerMemberRef);
+  }
+  if (comData.ownerUid === userRow.uid) {
+    batch.update(doc(db, 'users', userRow.uid), {
+      joinedCommunitiesCount: Math.max(0, Number(userRow.joinedCommunitiesCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `communities/${slug}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: 'community_deleted',
+    targetType: 'community',
+    targetId: slug,
+    details: `Deleted community c/${slug}`,
+  });
+
+  return { deleted: true };
+}
+
+export async function getCommunityManage(slugInput: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const { comData, isAdmin } = await assertCommunityMod(slug, userRow.uid);
+
+  const isOwnerOrAdmin = isAdmin || comData.ownerUid === userRow.uid;
+
+  const [postsSnap, membersSnap, reportsSnap, actorLogsSnap, ownerLogsSnap] = await Promise.all([
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(
+      query(collection(db, 'communityMembers'), where('status', 'in', ['active', 'pending', 'muted', 'banned'])),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'communityMembers')),
+    getDocs(
+      isAdmin
+        ? collection(db, 'reports')
+        : isOwnerOrAdmin
+        ? query(collection(db, 'reports'), where('communityOwnerUid', '==', userRow.uid))
+        : query(collection(db, 'reports'), where('reporterUid', '==', userRow.uid)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'reports')),
+    getDocs(
+      isAdmin
+        ? collection(db, 'modLogs')
+        : query(collection(db, 'modLogs'), where('actorUid', '==', userRow.uid)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'modLogs')),
+    isOwnerOrAdmin && !isAdmin
+      ? getDocs(query(collection(db, 'modLogs'), where('communityOwnerUid', '==', userRow.uid))).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const communityPosts = postsSnap.docs
+    .map((d) => d.data())
+    .filter((p) => p.communitySlug === slug)
+    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
+    .map((p) => mapPostDoc(p));
+
+  const pendingPosts = communityPosts.filter((p) => p.approvalStatus === 'pending');
+
+  const members = membersSnap.docs
+    .map((d) => d.data())
+    .filter((m) => m.communitySlug === slug)
+    .map((m) => ({
+      uid: String(m.uid),
+      username: String(m.username),
+      displayName: String(m.displayName),
+      role: m.role as 'member' | 'moderator' | 'owner',
+      status: m.status as 'active' | 'pending' | 'muted' | 'banned',
+      joinedAt: toIso(m.createdAt),
+    }))
+    .sort((a, b) => {
+      const rank = (r: string) => (r === 'owner' ? 0 : r === 'moderator' ? 1 : 2);
+      return rank(a.role) - rank(b.role);
+    });
+
+  const viewerMembership = members.find((m) => m.uid === userRow.uid);
+
+  const reports = reportsSnap.docs
+    .map((d) => d.data())
+    .filter((r) => r.communityId === slug)
+    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
+    .map((r) => ({
+      id: String(r.id),
+      reporterUid: String(r.reporterUid),
+      reporterUsername: String(r.reporterUsername),
+      targetType: r.targetType,
+      targetId: String(r.targetId),
+      communityId: r.communityId ?? null,
+      reason: String(r.reason),
+      details: String(r.details || ''),
+      status: r.status,
+      resolvedBy: r.resolvedBy ?? null,
+      createdAt: toIso(r.createdAt),
+    }));
+
+  const logDocMap = new Map<string, DocumentData>();
+  actorLogsSnap.docs.forEach((d) => logDocMap.set(d.id, d.data()));
+  ownerLogsSnap?.docs.forEach((d) => logDocMap.set(d.id, d.data()));
+
+  const modLogs = Array.from(logDocMap.values())
+    .filter((l) => l.communityId === slug)
+    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
+    .map((l) => ({
+      id: String(l.id),
+      communityId: l.communityId ?? null,
+      actorUid: String(l.actorUid),
+      actorUsername: String(l.actorUsername),
+      action: String(l.action),
+      targetType: String(l.targetType),
+      targetId: String(l.targetId),
+      details: String(l.details),
+      createdAt: toIso(l.createdAt),
+    }));
+
+  return {
+    community: mapCommunityDoc(
+      comData,
+      viewerMembership
+        ? { role: viewerMembership.role, status: viewerMembership.status }
+        : comData.ownerUid === userRow.uid
+        ? { role: 'owner', status: 'active' }
+        : null,
+    ),
+    pendingPosts,
+    allPosts: communityPosts,
+    members,
+    reports,
+    modLogs,
+  };
+}
+
+export async function resolveCommunityReport(slugInput: string, reportId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const { comData } = await assertCommunityMod(slug, userRow.uid);
+
+  const status = String((body as any)?.status || '');
+  if (status !== 'resolved' && status !== 'dismissed') {
+    throw new FirestoreApiError('Report status must be resolved or dismissed.', 400);
+  }
+
+  const reportRef = doc(db, 'reports', reportId);
+  const reportSnap = await getDoc(reportRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `reports/${reportId}`),
+  );
+  if (!reportSnap.exists() || reportSnap.data().communityId !== slug) {
+    throw new FirestoreApiError('Report not found in this community.', 404);
+  }
+
+  await updateDoc(reportRef, {
+    status,
+    resolvedBy: userRow.uid,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${reportId}`));
+
+  await writeModLog({
+    communityId: slug,
+    communityOwnerUid: String(comData.ownerUid),
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: `report_${status}`,
+    targetType: 'report',
+    targetId: reportId,
+    details: `Marked community report ${reportId} as ${status}`,
+  });
+
+  return { ok: true };
+}
+
+export async function moderateCommunityPost(slugInput: string, postId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const { comData } = await assertCommunityMod(slug, userRow.uid);
+
+  const action = String((body as any)?.action || '');
+  const postSnap = await getDoc(doc(db, 'posts', postId)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+  );
+  if (!postSnap.exists() || postSnap.data().communitySlug !== slug) {
+    throw new FirestoreApiError('Post not found in this community', 404);
+  }
+  const postData = postSnap.data();
+
+  const batch = writeBatch(db);
+  if (action === 'approve') {
+    batch.update(doc(db, 'posts', postId), {
+      approvalStatus: 'approved',
+      updatedAt: serverTimestamp(),
+    });
+    if (postData.approvalStatus !== 'approved') {
+      batch.update(doc(db, 'communities', slug), {
+        postCount: Number(comData.postCount || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'remove') {
+    batch.update(doc(db, 'posts', postId), {
+      approvalStatus: 'removed',
+      updatedAt: serverTimestamp(),
+    });
+    if (postData.approvalStatus === 'approved') {
+      batch.update(doc(db, 'communities', slug), {
+        postCount: Math.max(0, Number(comData.postCount || 1) - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'delete') {
+    batch.update(doc(db, 'posts', postId), {
+      isDeleted: true,
+      updatedAt: serverTimestamp(),
+    });
+    if (postData.approvalStatus === 'approved') {
+      batch.update(doc(db, 'communities', slug), {
+        postCount: Math.max(0, Number(comData.postCount || 1) - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'pin' || action === 'unpin') {
+    batch.update(doc(db, 'posts', postId), {
+      isPinned: action === 'pin',
+      updatedAt: serverTimestamp(),
+    });
+  } else if (action === 'lock' || action === 'unlock') {
+    batch.update(doc(db, 'posts', postId), {
+      isLocked: action === 'lock',
+      updatedAt: serverTimestamp(),
+    });
+  } else if (action === 'flair') {
+    const nextFlair = String((body as any)?.flair || '').trim().slice(0, 40);
+    batch.update(doc(db, 'posts', postId), {
+      flair: nextFlair,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    throw new FirestoreApiError('Unsupported moderation action', 400);
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `posts/${postId}`));
+
+  if (action === 'approve') {
+    await createNotificationDoc({
+      userUid: String(postData.authorUid),
+      type: 'mod',
+      actorUid: userRow.uid,
+      actorUsername: String(userRow.username),
+      actorAvatarUrl: String(userRow.avatarUrl || ''),
+      title: `Post approved in c/${slug}`,
+      body: String(postData.title),
+      link: `/c/${slug}/post/${postId}`,
+    });
+  }
+
+  await writeModLog({
+    communityId: slug,
+    communityOwnerUid: String(comData.ownerUid),
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: `post_${action}`,
+    targetType: 'post',
+    targetId: postId,
+    details: `${action} on "${String(postData.title).slice(0, 60)}"`,
+  });
+
+  return { ok: true };
+}
+
+export async function moderateCommunityMember(slugInput: string, targetUid: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const slug = slugInput.toLowerCase();
+  const { comData, isAdmin } = await assertCommunityMod(slug, userRow.uid);
+
+  const action = String((body as any)?.action || '');
+  if (targetUid === comData.ownerUid && action !== 'transfer_owner') {
+    throw new FirestoreApiError('Cannot moderate the community owner.', 400);
+  }
+  if (action === 'transfer_owner' && targetUid === comData.ownerUid) {
+    throw new FirestoreApiError('This user is already the community owner.', 400);
+  }
+
+  const memberId = `${slug}_${targetUid}`;
+  const memSnap = await getDoc(doc(db, 'communityMembers', memberId)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communityMembers/${memberId}`),
+  );
+  if (!memSnap.exists()) throw new FirestoreApiError('Member not found', 404);
+  const memData = memSnap.data();
+
+  const batch = writeBatch(db);
+  if (action === 'approve_join') {
+    batch.update(doc(db, 'communityMembers', memberId), {
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    if (memData.status !== 'active') {
+      batch.update(doc(db, 'communities', slug), {
+        memberCount: Number(comData.memberCount || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'promote_mod') {
+    if (comData.ownerUid !== userRow.uid && !isAdmin) {
+      throw new FirestoreApiError('Only the community owner can assign moderators.', 403);
+    }
+    batch.update(doc(db, 'communityMembers', memberId), {
+      role: 'moderator',
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
+  } else if (action === 'demote_member' || action === 'demote_mod') {
+    if (comData.ownerUid !== userRow.uid && !isAdmin) {
+      throw new FirestoreApiError('Only the community owner can demote moderators.', 403);
+    }
+    batch.update(doc(db, 'communityMembers', memberId), {
+      role: 'member',
+      updatedAt: serverTimestamp(),
+    });
+  } else if (action === 'mute') {
+    batch.update(doc(db, 'communityMembers', memberId), {
+      status: 'muted',
+      updatedAt: serverTimestamp(),
+    });
+  } else if (action === 'ban') {
+    batch.update(doc(db, 'communityMembers', memberId), {
+      status: 'banned',
+      role: 'member',
+      updatedAt: serverTimestamp(),
+    });
+    if (memData.status === 'active' || memData.status === 'muted') {
+      batch.update(doc(db, 'communities', slug), {
+        memberCount: Math.max(0, Number(comData.memberCount || 1) - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'unban' || action === 'unmute' || action === 'activate') {
+    batch.update(doc(db, 'communityMembers', memberId), {
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    if (memData.status !== 'active' && memData.status !== 'muted') {
+      batch.update(doc(db, 'communities', slug), {
+        memberCount: Number(comData.memberCount || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'kick') {
+    batch.delete(doc(db, 'communityMembers', memberId));
+    if (memData.status === 'active' || memData.status === 'muted') {
+      batch.update(doc(db, 'communities', slug), {
+        memberCount: Math.max(0, Number(comData.memberCount || 1) - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else if (action === 'transfer_owner') {
+    if (comData.ownerUid !== userRow.uid && !isAdmin) {
+      throw new FirestoreApiError('Only the current community owner can transfer ownership.', 403);
+    }
+    if (memData.status === 'banned') {
+      throw new FirestoreApiError('Cannot transfer ownership to a banned member.', 400);
+    }
+    const oldOwnerMemberRef = doc(db, 'communityMembers', `${slug}_${comData.ownerUid}`);
+    batch.update(doc(db, 'communities', slug), {
+      ownerUid: targetUid,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'communityMembers', memberId), {
+      role: 'owner',
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    });
+    const oldMemSnap = await getDoc(oldOwnerMemberRef).catch(() => null);
+    if (oldMemSnap?.exists()) {
+      batch.update(oldOwnerMemberRef, {
+        role: 'moderator',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else {
+    throw new FirestoreApiError('Unsupported member action', 400);
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `communityMembers/${memberId}`));
+
+  await writeModLog({
+    communityId: slug,
+    communityOwnerUid: action === 'transfer_owner' ? targetUid : String(comData.ownerUid),
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    action: `member_${action}`,
+    targetType: 'user',
+    targetId: targetUid,
+    details: `${action} applied to @${memData.username}`,
+  });
+
+  return { ok: true };
+}
+
+// =========================================================================
+// Feed, Explore, Search, Posts, Votes, Polls, Reactions, Bookmarks, Comments
+// =========================================================================
+
+function sortPosts(posts: Post[], sort: string): Post[] {
+  const copy = [...posts];
+  if (sort === 'new') {
+    return copy.sort((a, b) => (a.isPinned !== b.isPinned ? (a.isPinned ? -1 : 1) : b.createdAt.localeCompare(a.createdAt)));
+  }
+  if (sort === 'top') {
+    return copy.sort((a, b) => (a.isPinned !== b.isPinned ? (a.isPinned ? -1 : 1) : b.score - a.score || b.createdAt.localeCompare(a.createdAt)));
+  }
+  // Hot score
+  const hotVal = (p: Post) => {
+    const ageHours = Math.max(1, (Date.now() - new Date(p.createdAt).getTime()) / 3600000);
+    return (p.score + p.commentCount * 0.5) / Math.pow(ageHours + 2, 1.35);
+  };
+  return copy.sort((a, b) => (a.isPinned !== b.isPinned ? (a.isPinned ? -1 : 1) : hotVal(b) - hotVal(a)));
+}
+
+export async function getFeed(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid;
+  const sort = params.get('sort') || 'hot';
+  const division = params.get('division') || '';
+  const communitySlug = (params.get('community') || '').toLowerCase();
+  const mode = params.get('mode') || 'all';
+  const source = params.get('source') || 'all';
+
+  const [postsSnap, announcementsSnap, viewerCtx] = await Promise.all([
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(query(collection(db, 'announcements'), where('isActive', '==', true))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'announcements'),
+    ),
+    getViewerContext(viewerUid),
+  ]);
+
+  let followingUids = new Set<string>();
+  if (viewerUid && mode === 'personal') {
+    const fSnap = await getDocs(
+      query(collection(db, 'follows'), where('followerUid', '==', viewerUid)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'follows'));
+    followingUids = new Set(fSnap.docs.map((d) => String(d.data().followingUid)));
+  }
+
+  let posts = postsSnap.docs
+    .map((d) => d.data())
+    .filter((p) => {
+      if (p.approvalStatus !== 'approved') return false;
+      if (viewerCtx.blockedSet.has(String(p.authorUid))) return false;
+      const slug = String(p.communitySlug || '');
+      if (source === 'standalone' && slug !== '') return false;
+      if (source === 'community' && slug === '') return false;
+      if (communitySlug && slug !== communitySlug) return false;
+      if ((division === 'entertainment' || division === 'technology' || division === 'general') && p.communityDivision !== division) {
+        return false;
+      }
+      if (mode === 'personal' && viewerUid) {
+        const isJoined = slug ? viewerCtx.memberMap.get(slug)?.status === 'active' : false;
+        const isFollowed = followingUids.has(String(p.authorUid));
+        return isJoined || isFollowed || p.authorUid === viewerUid;
+      }
+      return true;
+    })
+    .map((p) =>
+      mapPostDoc(p, {
+        userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+        isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+        userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+      }),
+    );
+
+  posts = sortPosts(posts, sort).slice(0, 60);
+
+  const announcements: AnnouncementItem[] = announcementsSnap.docs
+    .map((d) => {
+      const a = d.data();
+      return {
+        id: String(a.id),
+        authorUid: String(a.authorUid),
+        title: String(a.title),
+        body: String(a.body),
+        isActive: Boolean(a.isActive),
+        createdAt: toIso(a.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
+
+  return { posts, announcements };
+}
+
+export async function getExplore(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid;
+  const division = params.get('division') || '';
+  const category = params.get('category') || '';
+
+  const [comSnap, postsSnap, projSnap, viewerCtx] = await Promise.all([
+    getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(
+      query(
+        collection(db, 'projects'),
+        where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+    getViewerContext(viewerUid),
+  ]);
+
+  const trendingCommunities = comSnap.docs
+    .map((d) => d.data())
+    .filter((c) => {
+      if ((division === 'entertainment' || division === 'technology') && c.division !== division) return false;
+      if (category && c.category !== category) return false;
+      return true;
+    })
+    .map((c) => mapCommunityDoc(c, viewerCtx.memberMap.get(String(c.slug)) || null))
+    .sort((a, b) => b.memberCount - a.memberCount || b.postCount - a.postCount)
+    .slice(0, 12);
+
+  const risingPosts = sortPosts(
+    postsSnap.docs
+      .map((d) => d.data())
+      .filter((p) => {
+        if (p.approvalStatus !== 'approved') return false;
+        if ((division === 'entertainment' || division === 'technology') && p.communityDivision !== division) return false;
+        if (category && p.communityCategory !== category) return false;
+        return true;
+      })
+      .map((p) =>
+        mapPostDoc(p, {
+          userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+          isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+          userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+          userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+        }),
+      ),
+    'hot',
+  ).slice(0, 20);
+
+  const showcaseHighlights = projSnap.docs
+    .map((d) => mapProjectDoc(d.data(), viewerCtx.voteMap.get(`project:${d.id}`) ?? 0))
+    .sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 6);
+
+  return { trendingCommunities, risingPosts, showcaseHighlights };
+}
+
+export async function unifiedSearch(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid;
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  if (!qText) {
+    return { posts: [], communities: [], users: [], projects: [] };
+  }
+
+  const [postsSnap, comSnap, usersSnap, projSnap, viewerCtx] = await Promise.all([
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getDocs(query(collection(db, 'users'), where('isSuspended', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'users'),
+    ),
+    getDocs(
+      query(
+        collection(db, 'projects'),
+        where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+    getViewerContext(viewerUid),
+  ]);
+
+  const posts = postsSnap.docs
+    .map((d) => d.data())
+    .filter(
+      (p) =>
+        p.approvalStatus === 'approved' &&
+        (String(p.title).toLowerCase().includes(qText) ||
+          String(p.body).toLowerCase().includes(qText) ||
+          String(p.flair).toLowerCase().includes(qText)),
+    )
+    .map((p) =>
+      mapPostDoc(p, {
+        userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+        isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+        userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+      }),
+    )
+    .slice(0, 30);
+
+  const communities = comSnap.docs
+    .map((d) => d.data())
+    .filter(
+      (c) =>
+        String(c.name).toLowerCase().includes(qText) ||
+        String(c.slug).toLowerCase().includes(qText) ||
+        String(c.description).toLowerCase().includes(qText) ||
+        String(c.category).toLowerCase().includes(qText),
+    )
+    .map((c) => mapCommunityDoc(c, viewerCtx.memberMap.get(String(c.slug)) || null))
+    .slice(0, 30);
+
+  const users = usersSnap.docs
+    .map((d) => d.data())
+    .filter(
+      (u) =>
+        u.username &&
+        (String(u.username).toLowerCase().includes(qText) ||
+          String(u.displayName).toLowerCase().includes(qText) ||
+          String(u.bio).toLowerCase().includes(qText)),
+    )
+    .map((u) => mapUserDoc(u))
+    .slice(0, 30);
+
+  const projects = projSnap.docs
+    .map((d) => d.data())
+    .filter(
+      (pr) =>
+        String(pr.title).toLowerCase().includes(qText) ||
+        String(pr.tagline).toLowerCase().includes(qText) ||
+        (Array.isArray(pr.techStack) && pr.techStack.join(' ').toLowerCase().includes(qText)),
+    )
+    .map((pr) => mapProjectDoc(pr, viewerCtx.voteMap.get(`project:${pr.id}`) ?? 0))
+    .slice(0, 30);
+
+  return { posts, communities, users, projects };
+}
+
+export async function createPost(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = createPostSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid post payload', 400);
+  }
+  const d = parsed.data;
+  const slug = (d.communityId || '').trim().toLowerCase();
+
+  let com: DocumentData | null = null;
+  if (slug) {
+    const comSnap = await getDoc(doc(db, 'communities', slug)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+    );
+    if (!comSnap.exists()) throw new FirestoreApiError('Community not found', 404);
+    com = comSnap.data();
+
+    const memSnap = await getDoc(doc(db, 'communityMembers', `${slug}_${userRow.uid}`)).catch(() => null);
+    const mem = memSnap?.exists() ? memSnap.data() : null;
+    if (mem?.status === 'banned') {
+      throw new FirestoreApiError('You are banned from posting in this community.', 403);
+    }
+    if (mem?.status === 'muted') {
+      throw new FirestoreApiError('You are currently muted in this community.', 403);
+    }
+    if (com.isArchived && com.ownerUid !== userRow.uid) {
+      throw new FirestoreApiError('This community is archived and paused for new posts.', 403);
+    }
+    if (com.visibility !== 'public' && (!mem || mem.status !== 'active')) {
+      throw new FirestoreApiError('Only active members can post in this community.', 403);
+    }
+
+    const allowedPostTypes = Array.isArray(com.allowedPostTypes) ? com.allowedPostTypes : ['text'];
+    if (!allowedPostTypes.includes(d.postType)) {
+      throw new FirestoreApiError(`Post type "${d.postType}" is disabled in c/${slug}.`, 400);
+    }
+  }
+
+  const postId = newId('pst');
+  const approvalStatus = com?.postApprovalRequired ? 'pending' : 'approved';
+  const postDivision: PostDivision = com
+    ? (com.division as DivisionId)
+    : d.division || 'general';
+  const postCategory = com
+    ? String(com.category)
+    : d.category?.trim() ||
+      (postDivision === 'entertainment'
+        ? 'Entertainment'
+        : postDivision === 'technology'
+        ? 'Technology'
+        : 'Personal');
+
+  const pollPayload =
+    d.postType === 'poll' && d.poll
+      ? {
+          options: d.poll.options.map((label, idx) => ({
+            id: `opt_${idx + 1}`,
+            label,
+            votes: 0,
+          })),
+          expiresAt: new Date(Date.now() + d.poll.durationHours * 3600000).toISOString(),
+          totalVotes: 0,
+        }
+      : null;
+
+  const postDoc: Record<string, unknown> = {
+    id: postId,
+    communityId: slug,
+    communitySlug: slug,
+    communityName: com ? String(com.name) : '',
+    communityDivision: postDivision,
+    communityCategory: postCategory,
+    authorUid: userRow.uid,
+    authorUsername: String(userRow.username),
+    authorDisplayName: String(userRow.displayName),
+    authorAvatarUrl: String(userRow.avatarUrl || ''),
+    postType: d.postType,
+    title: d.title,
+    body: d.body,
+    flair: d.flair || '',
+    isSpoiler: Boolean(d.isSpoiler),
+    isPinned: false,
+    isLocked: false,
+    approvalStatus,
+    mediaUrls: d.mediaUrls || [],
+    linkUrl: d.linkUrl || '',
+    score: 1,
+    upvotes: 1,
+    downvotes: 0,
+    commentCount: 0,
+    reactions: { helpful: 0, insightful: 0, fire: 0, heart: 0 },
+    isDeleted: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (d.codeSnippet) postDoc.codeSnippet = stripUndefined(d.codeSnippet);
+  if (pollPayload) postDoc.poll = pollPayload;
+  if (d.vibePrompt) postDoc.vibePrompt = stripUndefined(d.vibePrompt);
+  if (d.devlog) postDoc.devlog = stripUndefined(d.devlog);
+  if (d.driveAttachment) postDoc.driveAttachment = stripUndefined(d.driveAttachment);
+
+  const nextPostCount = Number(userRow.postCount || 0) + 1;
+  const nextAchievements = buildAchievements({
+    existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+    reputation: Number(userRow.reputation || 0),
+    postCount: nextPostCount,
+  });
+
+  const voteId = `post_${postId}_${userRow.uid}`;
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'posts', postId), postDoc);
+  batch.set(doc(db, 'votes', voteId), {
+    id: voteId,
+    targetType: 'post',
+    targetId: postId,
+    uid: userRow.uid,
+    value: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'users', userRow.uid), {
+    postCount: nextPostCount,
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  });
+  if (com && slug && approvalStatus === 'approved') {
+    batch.update(doc(db, 'communities', slug), {
+      postCount: Number(com.postCount || 0) + 1,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `posts/${postId}`));
+
+  await notifyMentions({
+    text: `${d.title} ${d.body}`,
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    actorAvatarUrl: String(userRow.avatarUrl || ''),
+    title: `@${userRow.username} mentioned you in a post`,
+    link: slug ? `/c/${slug}/post/${postId}` : `/post/${postId}`,
+  });
+
+  const createdSnap = await getDoc(doc(db, 'posts', postId));
+  return {
+    post: mapPostDoc(createdSnap.data()!, { userVote: 1, isBookmarked: false }),
+  };
+}
+
+export async function getPostDetail(postId: string, params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid;
+  const commentSort = params.get('commentSort') || 'top';
+
+  const postSnap = await getDoc(doc(db, 'posts', postId)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+  );
+  if (!postSnap.exists() || postSnap.data().isDeleted) {
+    throw new FirestoreApiError('Post not found', 404);
+  }
+  const postData = postSnap.data();
+  const slug = String(postData.communitySlug || '');
+
+  const [comSnap, commentsSnap, viewerCtx] = await Promise.all([
+    slug
+      ? getDoc(doc(db, 'communities', slug)).catch((e) =>
+          handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+        )
+      : Promise.resolve(null),
+    getDocs(query(collection(db, 'comments'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'comments'),
+    ),
+    getViewerContext(viewerUid),
+  ]);
+
+  if (slug && (!comSnap || !comSnap.exists())) {
+    throw new FirestoreApiError('Community not found', 404);
+  }
+
+  const comments = commentsSnap.docs
+    .map((d) => d.data())
+    .filter((c) => c.postId === postId)
+    .map((c) => mapCommentDoc(c, viewerCtx.voteMap.get(`comment:${c.id}`) ?? 0))
+    .sort((a, b) => {
+      if (commentSort === 'new') return b.createdAt.localeCompare(a.createdAt);
+      return b.score - a.score || a.createdAt.localeCompare(b.createdAt);
+    });
+
+  return {
+    post: mapPostDoc(postData, {
+      userVote: viewerCtx.voteMap.get(`post:${postId}`) ?? 0,
+      isBookmarked: viewerCtx.bookmarkSet.has(postId),
+      userReaction: viewerCtx.reactionMap.get(postId) ?? null,
+      userPollOptionId: viewerCtx.pollVoteMap.get(postId) ?? null,
+    }),
+    community:
+      comSnap && comSnap.exists()
+        ? mapCommunityDoc(comSnap.data()!, viewerCtx.memberMap.get(slug) || null)
+        : null,
+    comments,
+  };
+}
+
+export async function updatePost(postId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const postRef = doc(db, 'posts', postId);
+  const snap = await getDoc(postRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Post not found', 404);
+  const p = snap.data();
+
+  const isAdmin = await isCurrentUserAdmin();
+  if (p.authorUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('You can only edit your own posts.', 403);
+  }
+
+  const input = body as { title?: string; body?: string; flair?: string; isSpoiler?: boolean };
+  const title = (input.title ?? p.title).trim();
+  if (title.length < 3 || title.length > 200) {
+    throw new FirestoreApiError('Title must be between 3 and 200 characters.', 400);
+  }
+
+  await updateDoc(postRef, {
+    title,
+    body: String(input.body ?? p.body).slice(0, 20000),
+    flair: String(input.flair ?? p.flair).slice(0, 40),
+    isSpoiler: Boolean(input.isSpoiler ?? p.isSpoiler),
+    editedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `posts/${postId}`));
+
+  return { ok: true };
+}
+
+export async function deletePost(postId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const postRef = doc(db, 'posts', postId);
+  const snap = await getDoc(postRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Post not found', 404);
+  const p = snap.data();
+  const slug = String(p.communitySlug || '');
+
+  const isAdmin = await isCurrentUserAdmin();
+  if (p.authorUid !== userRow.uid && !isAdmin) {
+    if (!slug) {
+      throw new FirestoreApiError('You can only delete your own posts.', 403);
+    }
+    await assertCommunityMod(slug, userRow.uid);
+  }
+
+  const comSnap = slug ? await getDoc(doc(db, 'communities', slug)) : null;
+  const batch = writeBatch(db);
+  batch.update(postRef, {
+    isDeleted: true,
+    updatedAt: serverTimestamp(),
+  });
+  if (slug && comSnap?.exists() && p.approvalStatus === 'approved') {
+    batch.update(doc(db, 'communities', slug), {
+      postCount: Math.max(0, Number(comSnap.data().postCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `posts/${postId}`));
+  return { deleted: true };
+}
+
+export async function castVote(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const { targetType, targetId, value } = body as {
+    targetType?: 'post' | 'comment' | 'project';
+    targetId?: string;
+    value?: 1 | -1 | 0;
+  };
+  if (!targetType || !['post', 'comment', 'project'].includes(targetType) || !targetId) {
+    throw new FirestoreApiError('Invalid vote target', 400);
+  }
+  if (value !== 1 && value !== -1 && value !== 0) {
+    throw new FirestoreApiError('Vote value must be 1, -1, or 0', 400);
+  }
+
+  const colName = targetType === 'post' ? 'posts' : targetType === 'comment' ? 'comments' : 'projects';
+  const targetRef = doc(db, colName, targetId);
+  const voteId = `${targetType}_${targetId}_${userRow.uid}`;
+  const voteRef = doc(db, 'votes', voteId);
+
+  const result = await runTransaction(db, async (tx) => {
+    const [targetSnap, voteSnap] = await Promise.all([tx.get(targetRef), tx.get(voteRef)]);
+    if (!targetSnap.exists()) throw new FirestoreApiError('Target not found', 404);
+
+    const tData = targetSnap.data();
+    const prevValue: -1 | 0 | 1 = voteSnap.exists() ? (voteSnap.data().value === -1 ? -1 : 1) : 0;
+    const nextValue: -1 | 0 | 1 = prevValue === value ? 0 : value;
+    const delta = nextValue - prevValue;
+
+    if (nextValue === 0 && voteSnap.exists()) {
+      tx.delete(voteRef);
+    } else if (nextValue !== 0) {
+      if (voteSnap.exists()) {
+        tx.update(voteRef, { value: nextValue, updatedAt: serverTimestamp() });
+      } else {
+        tx.set(voteRef, {
+          id: voteId,
+          targetType,
+          targetId,
+          uid: userRow.uid,
+          value: nextValue,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const nextScore = Number(tData.score || 0) + delta;
+    if (targetType === 'post') {
+      const prevUp = Number(tData.upvotes || 0);
+      const prevDown = Number(tData.downvotes || 0);
+      const upDelta = (nextValue === 1 ? 1 : 0) - (prevValue === 1 ? 1 : 0);
+      const downDelta = (nextValue === -1 ? 1 : 0) - (prevValue === -1 ? 1 : 0);
+      tx.update(targetRef, {
+        score: nextScore,
+        upvotes: Math.max(0, prevUp + upDelta),
+        downvotes: Math.max(0, prevDown + downDelta),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      tx.update(targetRef, {
+        score: nextScore,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const authorUid = String(tData.authorUid || tData.ownerUid || '');
+    return { score: nextScore, userVote: nextValue, delta, authorUid, title: String(tData.title || '') };
+  }).catch((e) => {
+    if (e instanceof FirestoreApiError) throw e;
+    return handleFirestoreError(e, OperationType.WRITE, `${colName}/${targetId}`);
+  });
+
+  if (result.delta !== 0 && result.authorUid && result.authorUid !== userRow.uid) {
+    const authorRef = doc(db, 'users', result.authorUid);
+    const authorSnap = await getDoc(authorRef).catch(() => null);
+    if (authorSnap?.exists()) {
+      await updateDoc(authorRef, {
+        reputation: Number(authorSnap.data().reputation || 0) + result.delta,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+    if (result.delta > 0 && targetType === 'post') {
+      await createNotificationDoc({
+        userUid: result.authorUid,
+        type: 'vote',
+        actorUid: userRow.uid,
+        actorUsername: String(userRow.username),
+        actorAvatarUrl: String(userRow.avatarUrl || ''),
+        title: `@${userRow.username} upvoted your post`,
+        body: result.title,
+        link: `/post/${targetId}`,
+      });
+    }
+  }
+
+  return { score: result.score, userVote: result.userVote };
+}
+
+export async function votePoll(postId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const optionId = String((body as any)?.optionId || '');
+  if (!optionId) throw new FirestoreApiError('Option ID required', 400);
+
+  const voteId = `${postId}_${userRow.uid}`;
+  const postRef = doc(db, 'posts', postId);
+  const pollVoteRef = doc(db, 'pollVotes', voteId);
+
+  const poll = await runTransaction(db, async (tx) => {
+    const [postSnap, pvSnap] = await Promise.all([tx.get(postRef), tx.get(pollVoteRef)]);
+    if (!postSnap.exists()) throw new FirestoreApiError('Post not found', 404);
+    if (pvSnap.exists()) throw new FirestoreApiError('You have already voted in this poll.', 409);
+
+    const pData = postSnap.data();
+    const curPoll = pData.poll;
+    if (!curPoll || !Array.isArray(curPoll.options)) {
+      throw new FirestoreApiError('This post does not contain a poll.', 400);
+    }
+    if (!curPoll.options.some((o: any) => o.id === optionId)) {
+      throw new FirestoreApiError('Invalid poll option', 400);
+    }
+
+    const updatedPoll = {
+      ...curPoll,
+      totalVotes: Number(curPoll.totalVotes || 0) + 1,
+      options: curPoll.options.map((o: any) =>
+        o.id === optionId ? { ...o, votes: Number(o.votes || 0) + 1 } : o,
+      ),
+    };
+
+    tx.set(pollVoteRef, {
+      id: voteId,
+      postId,
+      uid: userRow.uid,
+      optionId,
+      createdAt: serverTimestamp(),
+    });
+    tx.update(postRef, {
+      poll: updatedPoll,
+      updatedAt: serverTimestamp(),
+    });
+    return { ...updatedPoll, userVoteOptionId: optionId };
+  }).catch((e) => {
+    if (e instanceof FirestoreApiError) throw e;
+    return handleFirestoreError(e, OperationType.WRITE, `pollVotes/${voteId}`);
+  });
+
+  return { poll };
+}
+
+export async function reactPost(postId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const reaction = String((body as any)?.reaction || '') as ReactionType;
+  if (!REACTION_TYPES.includes(reaction)) {
+    throw new FirestoreApiError('Invalid reaction type', 400);
+  }
+
+  const reactionId = `${postId}_${userRow.uid}`;
+  const postRef = doc(db, 'posts', postId);
+  const reactRef = doc(db, 'postReactions', reactionId);
+
+  const result = await runTransaction(db, async (tx) => {
+    const [postSnap, reactSnap] = await Promise.all([tx.get(postRef), tx.get(reactRef)]);
+    if (!postSnap.exists()) throw new FirestoreApiError('Post not found', 404);
+
+    const pData = postSnap.data();
+    const counts: Record<ReactionType, number> = {
+      helpful: Number(pData.reactions?.helpful || 0),
+      insightful: Number(pData.reactions?.insightful || 0),
+      fire: Number(pData.reactions?.fire || 0),
+      heart: Number(pData.reactions?.heart || 0),
+    };
+
+    let nextUserReaction: ReactionType | null = reaction;
+    if (reactSnap.exists()) {
+      const prev = reactSnap.data().reaction as ReactionType;
+      if (prev === reaction) {
+        tx.delete(reactRef);
+        counts[prev] = Math.max(0, counts[prev] - 1);
+        nextUserReaction = null;
+      } else {
+        tx.update(reactRef, { reaction, updatedAt: serverTimestamp() });
+        counts[prev] = Math.max(0, counts[prev] - 1);
+        counts[reaction] = counts[reaction] + 1;
+      }
+    } else {
+      tx.set(reactRef, {
+        id: reactionId,
+        postId,
+        uid: userRow.uid,
+        reaction,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      counts[reaction] = counts[reaction] + 1;
+    }
+
+    tx.update(postRef, { reactions: counts, updatedAt: serverTimestamp() });
+    return { reactions: counts, userReaction: nextUserReaction };
+  }).catch((e) => {
+    if (e instanceof FirestoreApiError) throw e;
+    return handleFirestoreError(e, OperationType.WRITE, `postReactions/${reactionId}`);
+  });
+
+  return result;
+}
+
+export async function listBookmarks() {
+  const userRow = await getCurrentUserPublicRow();
+  const viewerCtx = await getViewerContext(userRow.uid);
+
+  const bmSnap = await getDocs(
+    query(collection(db, 'bookmarks'), where('uid', '==', userRow.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'bookmarks'));
+
+  const postIds = bmSnap.docs
+    .map((d) => ({ postId: String(d.data().postId), createdAt: toIso(d.data().createdAt) }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((b) => b.postId);
+
+  const postSnaps = await Promise.all(
+    postIds.map((id) => getDoc(doc(db, 'posts', id)).catch(() => null)),
+  );
+
+  const posts = postSnaps
+    .filter((s): s is NonNullable<typeof s> => Boolean(s && s.exists() && !s.data()?.isDeleted))
+    .map((s) =>
+      mapPostDoc(s.data()!, {
+        userVote: viewerCtx.voteMap.get(`post:${s.id}`) ?? 0,
+        isBookmarked: true,
+        userReaction: viewerCtx.reactionMap.get(s.id) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(s.id) ?? null,
+      }),
+    );
+
+  return { posts };
+}
+
+export async function toggleBookmark(postId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const bookmarkId = `${userRow.uid}_${postId}`;
+  const bmRef = doc(db, 'bookmarks', bookmarkId);
+  const snap = await getDoc(bmRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `bookmarks/${bookmarkId}`),
+  );
+  if (snap.exists()) {
+    await deleteDoc(bmRef).catch((e) =>
+      handleFirestoreError(e, OperationType.DELETE, `bookmarks/${bookmarkId}`),
+    );
+    return { bookmarked: false };
+  }
+  await setDoc(bmRef, {
+    id: bookmarkId,
+    uid: userRow.uid,
+    postId,
+    createdAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `bookmarks/${bookmarkId}`));
+  return { bookmarked: true };
+}
+
+export async function createComment(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = createCommentSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid comment', 400);
+  }
+  const d = parsed.data;
+
+  const postRef = doc(db, 'posts', d.postId);
+  const postSnap = await getDoc(postRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${d.postId}`),
+  );
+  if (!postSnap.exists() || postSnap.data().isDeleted) {
+    throw new FirestoreApiError('Post not found', 404);
+  }
+  const postData = postSnap.data();
+  if (postData.isLocked) {
+    throw new FirestoreApiError('Comments are locked on this post.', 403);
+  }
+
+  let depth = 0;
+  let rootCommentId: string | null = null;
+  let parentAuthorUid: string | null = null;
+  if (d.parentId) {
+    const parentSnap = await getDoc(doc(db, 'comments', d.parentId)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `comments/${d.parentId}`),
+    );
+    if (!parentSnap.exists() || parentSnap.data().postId !== d.postId) {
+      throw new FirestoreApiError('Parent comment not found', 404);
+    }
+    const pCom = parentSnap.data();
+    depth = Math.min(12, Number(pCom.depth || 0) + 1);
+    rootCommentId = pCom.rootCommentId || pCom.id;
+    parentAuthorUid = String(pCom.authorUid);
+  }
+
+  const postSlug = String(postData.communitySlug || '');
+  const postLink = postSlug ? `/c/${postSlug}/post/${d.postId}` : `/post/${d.postId}`;
+
+  const commentId = newId('cmt');
+  const voteId = `comment_${commentId}_${userRow.uid}`;
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'comments', commentId), {
+    id: commentId,
+    postId: d.postId,
+    communitySlug: postSlug,
+    parentId: d.parentId || null,
+    rootCommentId,
+    depth,
+    authorUid: userRow.uid,
+    authorUsername: String(userRow.username),
+    authorDisplayName: String(userRow.displayName),
+    authorAvatarUrl: String(userRow.avatarUrl || ''),
+    body: d.body,
+    score: 1,
+    replyCount: 0,
+    isDeleted: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'votes', voteId), {
+    id: voteId,
+    targetType: 'comment',
+    targetId: commentId,
+    uid: userRow.uid,
+    value: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(postRef, {
+    commentCount: Number(postData.commentCount || 0) + 1,
+    updatedAt: serverTimestamp(),
+  });
+  if (d.parentId) {
+    const parentSnap = await getDoc(doc(db, 'comments', d.parentId));
+    if (parentSnap.exists()) {
+      batch.update(doc(db, 'comments', d.parentId), {
+        replyCount: Number(parentSnap.data().replyCount || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `comments/${commentId}`));
+
+  const notifyUid = parentAuthorUid || String(postData.authorUid);
+  if (notifyUid !== userRow.uid) {
+    await createNotificationDoc({
+      userUid: notifyUid,
+      type: 'reply',
+      actorUid: userRow.uid,
+      actorUsername: String(userRow.username),
+      actorAvatarUrl: String(userRow.avatarUrl || ''),
+      title: parentAuthorUid
+        ? `@${userRow.username} replied to your comment`
+        : `@${userRow.username} commented on your post`,
+      body: d.body.slice(0, 140),
+      link: postLink,
+    });
+  }
+
+  await notifyMentions({
+    text: d.body,
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    actorAvatarUrl: String(userRow.avatarUrl || ''),
+    title: `@${userRow.username} mentioned you in a comment`,
+    link: postLink,
+  });
+
+  const cSnap = await getDoc(doc(db, 'comments', commentId));
+  return { comment: mapCommentDoc(cSnap.data()!, 1) };
+}
+
+export async function updateComment(commentId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const nextBody = String((body as any)?.body || '').trim();
+  if (!nextBody || nextBody.length > 5000) {
+    throw new FirestoreApiError('Comment body must be 1–5000 characters.', 400);
+  }
+  const ref = doc(db, 'comments', commentId);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `comments/${commentId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Comment not found', 404);
+  if (snap.data().authorUid !== userRow.uid) {
+    throw new FirestoreApiError('You can only edit your own comments.', 403);
+  }
+
+  await updateDoc(ref, {
+    body: nextBody,
+    editedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `comments/${commentId}`));
+
+  return { ok: true };
+}
+
+export async function deleteComment(commentId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const ref = doc(db, 'comments', commentId);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `comments/${commentId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Comment not found', 404);
+  const c = snap.data();
+
+  const isAdmin = await isCurrentUserAdmin();
+  if (c.authorUid !== userRow.uid && !isAdmin) {
+    const slug = String(c.communitySlug || '');
+    if (!slug) {
+      throw new FirestoreApiError('You can only delete your own comments.', 403);
+    }
+    await assertCommunityMod(slug, userRow.uid);
+  }
+
+  await updateDoc(ref, {
+    isDeleted: true,
+    body: '[deleted]',
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `comments/${commentId}`));
+  return { deleted: true };
+}
+
+// =========================================================================
+// Watchlists, Projects, Users, Follows, Blocks
+// =========================================================================
+
+export async function createWatchlistItem(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = watchlistEntrySchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid watchlist entry', 400);
+  }
+  const d = parsed.data;
+  const id = newId('wl');
+
+  await setDoc(doc(db, 'watchlists', id), {
+    id,
+    userUid: userRow.uid,
+    mediaType: d.mediaType,
+    title: d.title,
+    coverUrl: d.coverUrl || '',
+    status: d.status,
+    progress: d.progress,
+    totalEpisodes: d.totalEpisodes ?? null,
+    rating: d.rating ?? null,
+    notes: d.notes || '',
+    isFavourite: Boolean(d.isFavourite),
+    visibility: d.visibility,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `watchlists/${id}`));
+
+  const existingLists = await getDocs(
+    query(collection(db, 'watchlists'), where('userUid', '==', userRow.uid)),
+  ).catch(() => null);
+  const nextAchievements = buildAchievements({
+    existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+    reputation: Number(userRow.reputation || 0),
+    postCount: Number(userRow.postCount || 0),
+    watchlistsCount: existingLists?.size || 1,
+  });
+  await updateDoc(doc(db, 'users', userRow.uid), {
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+
+  const snap = await getDoc(doc(db, 'watchlists', id));
+  return { item: mapWatchlistDoc(snap.data()!) };
+}
+
+export async function updateWatchlistItem(id: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = updateWatchlistSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid watchlist update', 400);
+  }
+  const ref = doc(db, 'watchlists', id);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `watchlists/${id}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Watchlist item not found', 404);
+  if (snap.data().userUid !== userRow.uid) {
+    throw new FirestoreApiError('Cannot edit another user’s watchlist item', 403);
+  }
+
+  const cur = snap.data();
+  const d = parsed.data;
+  const nextProgress = d.progress !== undefined ? d.progress : Number(cur.progress || 0);
+  const nextTotal = d.totalEpisodes !== undefined ? d.totalEpisodes : (cur.totalEpisodes ?? null);
+  let nextStatus = d.status ?? cur.status;
+  if (d.status === undefined && nextTotal && nextProgress >= Number(nextTotal) && cur.status === 'watching') {
+    nextStatus = 'completed';
+  }
+
+  await updateDoc(
+    ref,
+    stripUndefined({
+      status: nextStatus,
+      progress: nextProgress,
+      totalEpisodes: nextTotal,
+      rating: d.rating !== undefined ? d.rating : (cur.rating ?? null),
+      notes: d.notes !== undefined ? d.notes : String(cur.notes || ''),
+      isFavourite: d.isFavourite !== undefined ? d.isFavourite : Boolean(cur.isFavourite),
+      visibility: d.visibility !== undefined ? d.visibility : (cur.visibility || 'public'),
+      updatedAt: serverTimestamp(),
+    }),
+  ).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `watchlists/${id}`));
+
+  const updated = await getDoc(ref);
+  return { item: mapWatchlistDoc(updated.data()!) };
+}
+
+export async function deleteWatchlistItem(id: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const ref = doc(db, 'watchlists', id);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `watchlists/${id}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Watchlist item not found', 404);
+  if (snap.data().userUid !== userRow.uid) {
+    throw new FirestoreApiError('Cannot delete another user’s watchlist item', 403);
+  }
+  await deleteDoc(ref).catch((e) => handleFirestoreError(e, OperationType.DELETE, `watchlists/${id}`));
+  return { deleted: true };
+}
+
+export async function setPinnedProfilePost(postId: string | null) {
+  const userRow = await getCurrentUserPublicRow();
+  if (postId) {
+    const pSnap = await getDoc(doc(db, 'posts', postId)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+    );
+    if (!pSnap.exists() || pSnap.data().isDeleted) {
+      throw new FirestoreApiError('Post not found', 404);
+    }
+    if (pSnap.data().authorUid !== userRow.uid) {
+      throw new FirestoreApiError('You can only pin your own posts.', 403);
+    }
+  }
+  await updateDoc(doc(db, 'users', userRow.uid), {
+    pinnedPostId: postId || null,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${userRow.uid}`));
+  return { pinnedPostId: postId || null };
+}
+
+export async function getUserConnections(uid: string, type: 'followers' | 'following') {
+  const field = type === 'followers' ? 'followingUid' : 'followerUid';
+  const targetField = type === 'followers' ? 'followerUid' : 'followingUid';
+
+  const snap = await getDocs(
+    query(collection(db, 'follows'), where(field, '==', uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'follows'));
+
+  const targetUids = Array.from(
+    new Set(snap.docs.map((d) => String(d.data()[targetField] || '')).filter(Boolean)),
+  ).slice(0, 100);
+
+  const userSnaps = await Promise.all(
+    targetUids.map((id) => getDoc(doc(db, 'users', id)).catch(() => null)),
+  );
+
+  const users = userSnaps
+    .filter((s): s is NonNullable<typeof s> => Boolean(s && s.exists() && !s.data()?.isSuspended))
+    .map((s) => mapUserDoc(s.data()!));
+
+  return { users };
+}
+
+export async function listProjects(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid;
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  const category = (params.get('category') || '').trim().toLowerCase();
+  const status = (params.get('status') || '').trim();
+  const sourceType = (params.get('sourceType') || '').trim();
+  const sort = params.get('sort') || 'top';
+
+  const [projSnap, viewerCtx] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'projects'),
+        where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+    getViewerContext(viewerUid),
+  ]);
+
+  let projects = projSnap.docs
+    .map((d) => mapProjectDoc(d.data(), viewerCtx.voteMap.get(`project:${d.id}`) ?? 0))
+    .filter((p) => {
+      if (status && p.status !== status) return false;
+      if (category && p.category.toLowerCase() !== category) return false;
+      if (sourceType && (p.sourceType || 'manual') !== sourceType) return false;
+      if (qText) {
+        const hay = `${p.title} ${p.tagline} ${p.description} ${p.category} ${p.techStack.join(' ')} @${p.ownerUsername}`.toLowerCase();
+        if (!hay.includes(qText)) return false;
+      }
+      return true;
+    });
+
+  if (sort === 'new') {
+    projects = projects.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } else {
+    projects = projects.sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  return { projects };
+}
+
+export async function createProject(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = projectSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid project showcase', 400);
+  }
+  const d = parsed.data;
+  const id = newId('prj');
+  const voteId = `project_${id}_${userRow.uid}`;
+
+  const projectDoc: Record<string, unknown> = {
+    id,
+    ownerUid: userRow.uid,
+    ownerUsername: String(userRow.username),
+    ownerDisplayName: String(userRow.displayName),
+    ownerAvatarUrl: String(userRow.avatarUrl || ''),
+    communityId: d.communityId || null,
+    communitySlug: d.communityId || '',
+    title: d.title,
+    tagline: d.tagline,
+    description: d.description,
+    techStack: d.techStack,
+    category: d.category,
+    status: d.status,
+    githubUrl: d.githubUrl || '',
+    demoUrl: d.demoUrl || '',
+    githubRepoFullName: d.githubRepoFullName || null,
+    publishedSiteUrl: d.publishedSiteUrl || '',
+    sourceType: d.sourceType || 'manual',
+    screenshots: d.screenshots || [],
+    score: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (d.driveAttachment) projectDoc.driveAttachment = stripUndefined(d.driveAttachment);
+
+  const nextAchievements = buildAchievements({
+    existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+    reputation: Number(userRow.reputation || 0),
+    postCount: Number(userRow.postCount || 0),
+    projectsCount: 1,
+  });
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'projects', id), projectDoc);
+  batch.set(doc(db, 'votes', voteId), {
+    id: voteId,
+    targetType: 'project',
+    targetId: id,
+    uid: userRow.uid,
+    value: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'users', userRow.uid), {
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `projects/${id}`));
+  const snap = await getDoc(doc(db, 'projects', id));
+  return { project: mapProjectDoc(snap.data()!, 1) };
+}
+
+export async function updateProject(id: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const ref = doc(db, 'projects', id);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `projects/${id}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Project not found', 404);
+  if (snap.data().ownerUid !== userRow.uid) {
+    throw new FirestoreApiError('You can only update your own showcase projects.', 403);
+  }
+  const parsed = projectSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid project update', 400);
+  }
+  const d = parsed.data;
+  await updateDoc(
+    ref,
+    stripUndefined({
+      communityId: d.communityId || null,
+      communitySlug: d.communityId || '',
+      title: d.title,
+      tagline: d.tagline,
+      description: d.description,
+      techStack: d.techStack,
+      category: d.category,
+      status: d.status,
+      githubUrl: d.githubUrl || '',
+      demoUrl: d.demoUrl || '',
+      githubRepoFullName: d.githubRepoFullName || null,
+      publishedSiteUrl: d.publishedSiteUrl || '',
+      sourceType: d.sourceType || 'manual',
+      screenshots: d.screenshots || [],
+      ...(d.driveAttachment !== undefined ? { driveAttachment: d.driveAttachment ? stripUndefined(d.driveAttachment) : null } : {}),
+      updatedAt: serverTimestamp(),
+    }),
+  ).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `projects/${id}`));
+
+  const updated = await getDoc(ref);
+  return { project: mapProjectDoc(updated.data()!, 1) };
+}
+
+export async function deleteProject(id: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const ref = doc(db, 'projects', id);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `projects/${id}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Project not found', 404);
+  const isAdmin = await isCurrentUserAdmin();
+  if (snap.data().ownerUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('You can only delete your own showcase projects.', 403);
+  }
+  await deleteDoc(ref).catch((e) => handleFirestoreError(e, OperationType.DELETE, `projects/${id}`));
+  return { deleted: true };
+}
+
+export async function searchUsers(params: URLSearchParams) {
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  const selfUid = auth.currentUser?.uid;
+
+  const snap = await getDocs(
+    query(collection(db, 'users'), where('isSuspended', '==', false)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'users'));
+
+  const users = snap.docs
+    .map((d) => d.data())
+    .filter((u) => {
+      if (!u.username || u.uid === selfUid) return false;
+      if (!qText) return true;
+      return (
+        String(u.username).toLowerCase().includes(qText) ||
+        String(u.displayName).toLowerCase().includes(qText)
+      );
+    })
+    .sort((a, b) => Number(b.reputation || 0) - Number(a.reputation || 0))
+    .slice(0, 15)
+    .map((u) => mapUserDoc(u));
+
+  return { users };
+}
+
+export async function getUserProfileByUsername(username: string) {
+  const unameLower = username.toLowerCase();
+  const viewerUid = auth.currentUser?.uid;
+
+  const handleSnap = await getDoc(doc(db, 'usernames', unameLower)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `usernames/${unameLower}`),
+  );
+  if (!handleSnap.exists()) {
+    throw new FirestoreApiError('User not found', 404);
+  }
+  const targetUid = String(handleSnap.data().uid);
+
+  const [pubSnap, isFollowSnap, isBlockSnap] = await Promise.all([
+    getDoc(doc(db, 'users', targetUid)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+    ),
+    viewerUid
+      ? getDoc(doc(db, 'follows', `${viewerUid}_${targetUid}`)).catch(() => null)
+      : Promise.resolve(null),
+    viewerUid
+      ? getDoc(doc(db, 'blocks', `${viewerUid}_${targetUid}`)).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  if (!pubSnap.exists()) throw new FirestoreApiError('User not found', 404);
+  const pubData = pubSnap.data();
+
+  const [postsSnap, commentsSnap, watchlistsSnap, projectsSnap, membersSnap, comSnap, viewerCtx] =
+    await Promise.all([
+      getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'posts'),
+      ),
+      getDocs(query(collection(db, 'comments'), where('isDeleted', '==', false))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'comments'),
+      ),
+      getDocs(
+        viewerUid === targetUid
+          ? query(collection(db, 'watchlists'), where('userUid', '==', targetUid))
+          : query(collection(db, 'watchlists'), where('visibility', '==', 'public')),
+      ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'watchlists')),
+      getDocs(
+        query(
+          collection(db, 'projects'),
+          where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+        ),
+      ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+      getDocs(query(collection(db, 'communityMembers'), where('status', '==', 'active'))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'communityMembers'),
+      ),
+      getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch(
+        (e) => handleFirestoreError(e, OperationType.LIST, 'communities'),
+      ),
+      getViewerContext(viewerUid),
+    ]);
+
+  const joinedSlugs = new Set(
+    membersSnap.docs
+      .map((d) => d.data())
+      .filter((m) => m.uid === targetUid)
+      .map((m) => String(m.communitySlug)),
+  );
+
+  const profile = mapUserDoc(pubData, null, {
+    isFollowing: Boolean(isFollowSnap?.exists()),
+    isBlocked: Boolean(isBlockSnap?.exists()),
+  });
+
+  const posts = postsSnap.docs
+    .map((d) => d.data())
+    .filter((p) => p.authorUid === targetUid && p.approvalStatus === 'approved')
+    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
+    .slice(0, 40)
+    .map((p) =>
+      mapPostDoc(p, {
+        userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+        isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+        userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+      }),
+    );
+
+  const comments = commentsSnap.docs
+    .map((d) => d.data())
+    .filter((c) => c.authorUid === targetUid)
+    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
+    .slice(0, 40)
+    .map((c) => mapCommentDoc(c, viewerCtx.voteMap.get(`comment:${c.id}`) ?? 0));
+
+  const watchlists = watchlistsSnap.docs
+    .map((d) => d.data())
+    .filter((w) => w.userUid === targetUid)
+    .map(mapWatchlistDoc)
+    .sort((a, b) => Number(b.isFavourite) - Number(a.isFavourite) || b.updatedAt.localeCompare(a.updatedAt));
+
+  const projects = projectsSnap.docs
+    .map((d) => d.data())
+    .filter((pr) => pr.ownerUid === targetUid)
+    .map((pr) => mapProjectDoc(pr, viewerCtx.voteMap.get(`project:${pr.id}`) ?? 0))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const communities = comSnap.docs
+    .map((d) => d.data())
+    .filter((c) => joinedSlugs.has(String(c.slug)))
+    .map((c) => mapCommunityDoc(c, viewerCtx.memberMap.get(String(c.slug)) || null))
+    .sort((a, b) => b.memberCount - a.memberCount);
+
+  return { profile, restricted: false, posts, comments, watchlists, projects, communities };
+}
+
+export async function toggleFollow(targetUid: string) {
+  const userRow = await getCurrentUserPublicRow();
+  if (targetUid === userRow.uid) {
+    throw new FirestoreApiError('Cannot follow yourself', 400);
+  }
+  const followId = `${userRow.uid}_${targetUid}`;
+  const followRef = doc(db, 'follows', followId);
+  const targetRef = doc(db, 'users', targetUid);
+
+  const [fSnap, tSnap] = await Promise.all([
+    getDoc(followRef).catch((e) => handleFirestoreError(e, OperationType.GET, `follows/${followId}`)),
+    getDoc(targetRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${targetUid}`)),
+  ]);
+  if (!tSnap.exists()) throw new FirestoreApiError('User not found', 404);
+  const tData = tSnap.data();
+
+  const batch = writeBatch(db);
+  if (fSnap.exists()) {
+    batch.delete(followRef);
+    batch.update(targetRef, {
+      followersCount: Math.max(0, Number(tData.followersCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'users', userRow.uid), {
+      followingCount: Math.max(0, Number(userRow.followingCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `follows/${followId}`));
+    return { following: false };
+  }
+
+  batch.set(followRef, {
+    id: followId,
+    followerUid: userRow.uid,
+    followingUid: targetUid,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(targetRef, {
+    followersCount: Number(tData.followersCount || 0) + 1,
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'users', userRow.uid), {
+    followingCount: Number(userRow.followingCount || 0) + 1,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `follows/${followId}`));
+
+  await createNotificationDoc({
+    userUid: targetUid,
+    type: 'follow',
+    actorUid: userRow.uid,
+    actorUsername: String(userRow.username),
+    actorAvatarUrl: String(userRow.avatarUrl || ''),
+    title: `@${userRow.username} started following you`,
+    body: 'View their profile and posts.',
+    link: `/u/${userRow.username}`,
+  });
+
+  return { following: true };
+}
+
+export async function toggleBlock(targetUid: string) {
+  const userRow = await getCurrentUserPublicRow();
+  if (targetUid === userRow.uid) {
+    throw new FirestoreApiError('Cannot block yourself', 400);
+  }
+  const blockId = `${userRow.uid}_${targetUid}`;
+  const blockRef = doc(db, 'blocks', blockId);
+  const bSnap = await getDoc(blockRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `blocks/${blockId}`),
+  );
+
+  if (bSnap.exists()) {
+    await deleteDoc(blockRef).catch((e) =>
+      handleFirestoreError(e, OperationType.DELETE, `blocks/${blockId}`),
+    );
+    return { blocked: false };
+  }
+
+  await setDoc(blockRef, {
+    id: blockId,
+    blockerUid: userRow.uid,
+    blockedUid: targetUid,
+    createdAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `blocks/${blockId}`));
+  return { blocked: true };
+}
+
+// =========================================================================
+// Messaging & Real-Time Subscriptions
+// =========================================================================
+
+export async function listConversations() {
+  const userRow = await getCurrentUserPublicRow();
+  const snap = await getDocs(
+    query(collection(db, 'conversations'), where('participantUids', 'array-contains', userRow.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'conversations'));
+
+  const conversations = snap.docs
+    .map((d) => mapConversationDoc(d.data(), userRow.uid))
+    .sort((a, b) => (b.lastMessageAt || b.createdAt).localeCompare(a.lastMessageAt || a.createdAt));
+
+  return { conversations };
+}
+
+export async function createConversation(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = createConversationSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid conversation payload', 400);
+  }
+  const d = parsed.data;
+  const participantUids = Array.from(new Set([userRow.uid, ...d.participantUids])).slice(0, 50);
+  if (participantUids.length < 2) {
+    throw new FirestoreApiError('Select at least one other member to message.', 400);
+  }
+
+  if (d.type === 'direct' && participantUids.length === 2) {
+    const existingSnap = await getDocs(
+      query(collection(db, 'conversations'), where('participantUids', 'array-contains', userRow.uid)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'conversations'));
+
+    const otherUid = participantUids.find((id) => id !== userRow.uid)!;
+    const found = existingSnap.docs.find((docSnap) => {
+      const data = docSnap.data();
+      return (
+        data.type === 'direct' &&
+        Array.isArray(data.participantUids) &&
+        data.participantUids.length === 2 &&
+        data.participantUids.includes(otherUid)
+      );
+    });
+    if (found) {
+      return { conversation: mapConversationDoc(found.data(), userRow.uid) };
+    }
+  }
+
+  const userSnaps = await Promise.all(
+    participantUids.map((uid) => getDoc(doc(db, 'users', uid)).catch(() => null)),
+  );
+  const participants = userSnaps
+    .filter((s): s is NonNullable<typeof s> => Boolean(s && s.exists()))
+    .map((s) => {
+      const u = s.data()!;
+      return {
+        uid: String(u.uid),
+        username: String(u.username || 'member'),
+        displayName: String(u.displayName || 'Aqua Member'),
+        avatarUrl: String(u.avatarUrl || ''),
+        role: u.uid === userRow.uid ? 'admin' : 'member',
+      };
+    });
+
+  const convId = newId('cnv');
+  await setDoc(doc(db, 'conversations', convId), {
+    id: convId,
+    type: d.type,
+    title: d.type === 'group' ? d.title || 'Group Chat' : '',
+    creatorUid: userRow.uid,
+    participantUids,
+    participants,
+    lastReadBy: { [userRow.uid]: serverTimestamp() },
+    typingBy: {},
+    lastMessagePreview: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `conversations/${convId}`));
+
+  const snap = await getDoc(doc(db, 'conversations', convId));
+  return { conversation: mapConversationDoc(snap.data()!, userRow.uid) };
+}
+
+export async function listMessages(conversationId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const convRef = doc(db, 'conversations', conversationId);
+  const convSnap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!convSnap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const convData = convSnap.data();
+  if (!Array.isArray(convData.participantUids) || !convData.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+
+  const msgSnap = await getDocs(
+    query(
+      collection(db, 'conversations', conversationId, 'messages'),
+      where('participantUids', 'array-contains', userRow.uid),
+    ),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, `conversations/${conversationId}/messages`));
+
+  await updateDoc(convRef, {
+    [`lastReadBy.${userRow.uid}`]: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+
+  const messages = msgSnap.docs
+    .map((d) => mapChatMessageDoc(d.data()))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  return {
+    conversation: mapConversationDoc(convData, userRow.uid),
+    messages,
+  };
+}
+
+export async function sendMessage(conversationId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = sendMessageSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid message', 400);
+  }
+  const d = parsed.data;
+
+  const convRef = doc(db, 'conversations', conversationId);
+  const convSnap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!convSnap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const convData = convSnap.data();
+  if (!Array.isArray(convData.participantUids) || !convData.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+
+  let replyToPreview: string | null = null;
+  if (d.replyToId) {
+    const rSnap = await getDoc(doc(db, 'conversations', conversationId, 'messages', d.replyToId)).catch(
+      () => null,
+    );
+    if (rSnap?.exists()) {
+      replyToPreview = String(rSnap.data().body || '').slice(0, 140);
+    }
+  }
+
+  const msgId = newId('msg');
+  const preview = (d.body || d.attachmentName || d.driveAttachment?.name || 'Attachment').slice(0, 120);
+
+  const msgDoc: Record<string, unknown> = {
+    id: msgId,
+    conversationId,
+    senderUid: userRow.uid,
+    senderUsername: String(userRow.username),
+    senderDisplayName: String(userRow.displayName),
+    senderAvatarUrl: String(userRow.avatarUrl || ''),
+    participantUids: convData.participantUids,
+    body: d.body,
+    attachmentUrl: d.attachmentUrl || null,
+    attachmentName: d.attachmentName || null,
+    replyToId: d.replyToId || null,
+    replyToPreview,
+    isDeleted: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (d.driveAttachment) msgDoc.driveAttachment = stripUndefined(d.driveAttachment);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'conversations', conversationId, 'messages', msgId), msgDoc);
+  batch.update(convRef, {
+    lastMessageAt: serverTimestamp(),
+    lastMessagePreview: preview,
+    [`lastReadBy.${userRow.uid}`]: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `conversations/${conversationId}/messages/${msgId}`),
+  );
+
+  for (const targetUid of convData.participantUids as string[]) {
+    if (targetUid !== userRow.uid) {
+      await createNotificationDoc({
+        userUid: targetUid,
+        type: 'message',
+        actorUid: userRow.uid,
+        actorUsername: String(userRow.username),
+        actorAvatarUrl: String(userRow.avatarUrl || ''),
+        title: `New message from @${userRow.username}`,
+        body: preview,
+        link: `/messages/${conversationId}`,
+      });
+    }
+  }
+
+  const saved = await getDoc(doc(db, 'conversations', conversationId, 'messages', msgId));
+  return { message: mapChatMessageDoc(saved.data()!) };
+}
+
+export async function editMessage(conversationId: string, msgId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const nextBody = String((body as any)?.body || '').trim();
+  if (!nextBody || nextBody.length > 4000) {
+    throw new FirestoreApiError('Message body must be 1–4000 characters.', 400);
+  }
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', msgId);
+  const snap = await getDoc(msgRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Message not found', 404);
+  if (snap.data().senderUid !== userRow.uid) {
+    throw new FirestoreApiError('You can only edit your own messages.', 403);
+  }
+
+  await updateDoc(msgRef, {
+    body: nextBody,
+    editedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  return { ok: true };
+}
+
+export async function deleteMessage(conversationId: string, msgId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', msgId);
+  const snap = await getDoc(msgRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Message not found', 404);
+  if (snap.data().senderUid !== userRow.uid) {
+    throw new FirestoreApiError('You can only delete your own messages.', 403);
+  }
+
+  await updateDoc(msgRef, {
+    isDeleted: true,
+    body: '[message deleted]',
+    attachmentUrl: null,
+    attachmentName: null,
+    driveAttachment: null,
+    updatedAt: serverTimestamp(),
+  }).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  return { deleted: true };
+}
+
+export async function leaveConversation(conversationId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const convRef = doc(db, 'conversations', conversationId);
+  const snap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const data = snap.data();
+
+  const nextUids = (data.participantUids as string[]).filter((u) => u !== userRow.uid);
+  const nextParticipants = (data.participants as any[]).filter((p) => p.uid !== userRow.uid);
+
+  await updateDoc(convRef, {
+    participantUids: nextUids.length > 0 ? nextUids : [data.creatorUid],
+    participants: nextParticipants.length > 0 ? nextParticipants : data.participants,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
+
+  return { left: true };
+}
+
+export function subscribeUserNotifications(
+  uid: string,
+  onData: (items: NotificationItem[], unreadCount: number) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'notifications'), where('userUid', '==', uid));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => mapNotificationDoc(d.data()))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 80);
+      const unread = items.filter((n) => !n.isRead).length;
+      onData(items, unread);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'notifications');
+    },
+  );
+}
+
+export function subscribeUserConversations(
+  uid: string,
+  onChange: () => void,
+): Unsubscribe {
+  const q = query(collection(db, 'conversations'), where('participantUids', 'array-contains', uid));
+  return onSnapshot(
+    q,
+    () => onChange(),
+    (err) => handleFirestoreError(err, OperationType.LIST, 'conversations'),
+  );
+}
+
+export function subscribeConversationMessages(
+  conversationId: string,
+  uid: string,
+  onMessages: (messages: ChatMessage[]) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, 'conversations', conversationId, 'messages'),
+    where('participantUids', 'array-contains', uid),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const msgs = snap.docs
+        .map((d) => mapChatMessageDoc(d.data()))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      onMessages(msgs);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, `conversations/${conversationId}/messages`);
+    },
+  );
+}
+
+export async function sendTypingSignal(conversationId: string, uid: string) {
+  const until = new Date(Date.now() + 5000).toISOString();
+  await updateDoc(doc(db, 'conversations', conversationId), {
+    [`typingBy.${uid}`]: until,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+}
+
+// =========================================================================
+// Notifications, Reports, Support Tickets, Platform Stats, Admin
+// =========================================================================
+
+export async function listNotifications() {
+  const u = requireSignedInUser();
+  const snap = await getDocs(
+    query(collection(db, 'notifications'), where('userUid', '==', u.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'notifications'));
+
+  const notifications = snap.docs
+    .map((d) => mapNotificationDoc(d.data()))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 80);
+
+  return {
+    notifications,
+    unreadCount: notifications.filter((n) => !n.isRead).length,
+  };
+}
+
+export async function markAllNotificationsRead() {
+  const u = requireSignedInUser();
+  const snap = await getDocs(
+    query(collection(db, 'notifications'), where('userUid', '==', u.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'notifications'));
+
+  const batch = writeBatch(db);
+  snap.docs.forEach((d) => {
+    if (!d.data().isRead) {
+      batch.update(d.ref, { isRead: true, updatedAt: serverTimestamp() });
+    }
+  });
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, 'notifications'));
+  return { ok: true };
+}
+
+export async function markNotificationRead(id: string) {
+  requireSignedInUser();
+  await updateDoc(doc(db, 'notifications', id), {
+    isRead: true,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `notifications/${id}`));
+  return { ok: true };
+}
+
+export async function createReport(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const parsed = reportSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid report', 400);
+  }
+  const d = parsed.data;
+  const id = newId('rpt');
+
+  let communityId: string | null = null;
+  let communityOwnerUid: string | null = null;
+  if (d.targetType === 'post') {
+    const pSnap = await getDoc(doc(db, 'posts', d.targetId)).catch(() => null);
+    const slug = pSnap?.exists() ? String(pSnap.data().communitySlug || '').trim() : '';
+    communityId = slug ? slug.slice(0, 32) : null;
+  } else if (d.targetType === 'comment') {
+    const cSnap = await getDoc(doc(db, 'comments', d.targetId)).catch(() => null);
+    const slug = cSnap?.exists() ? String(cSnap.data().communitySlug || '').trim() : '';
+    communityId = slug ? slug.slice(0, 32) : null;
+  } else if (d.targetType === 'community') {
+    communityId = d.targetId.slice(0, 32);
+  }
+
+  if (communityId) {
+    const comSnap = await getDoc(doc(db, 'communities', communityId)).catch(() => null);
+    if (comSnap?.exists()) {
+      communityOwnerUid = String(comSnap.data().ownerUid || '');
+    }
+  }
+
+  await setDoc(
+    doc(db, 'reports', id),
+    stripUndefined({
+      id,
+      reporterUid: userRow.uid,
+      reporterUsername: String(userRow.username),
+      targetType: d.targetType,
+      targetId: d.targetId,
+      communityId,
+      ...(communityOwnerUid ? { communityOwnerUid } : {}),
+      reason: d.reason,
+      details: d.details || '',
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }),
+  ).catch((e) => handleFirestoreError(e, OperationType.CREATE, `reports/${id}`));
+
+  return { id, ok: true };
+}
+
+export async function createSupportTicket(body: unknown) {
+  const u = requireSignedInUser();
+  const parsed = supportTicketSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid support ticket', 400);
+  }
+  const d = parsed.data;
+  const id = newId('tkt');
+
+  await setDoc(doc(db, 'supportTickets', id), {
+    id,
+    userUid: u.uid,
+    email: d.email,
+    subject: d.subject,
+    category: d.category,
+    message: d.message,
+    status: 'open',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `supportTickets/${id}`));
+
+  return { id, ok: true };
+}
+
+export async function getPlatformStats() {
+  const [usersSnap, comSnap, postsSnap, projSnap] = await Promise.all([
+    getDocs(query(collection(db, 'users'), where('isSuspended', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'users'),
+    ),
+    getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(
+      query(
+        collection(db, 'projects'),
+        where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+  ]);
+
+  return {
+    members: usersSnap.docs.filter((d) => Boolean(d.data().username)).length,
+    communities: comSnap.size,
+    posts: postsSnap.size,
+    projects: projSnap.size,
+  };
+}
+
+async function assertAdmin() {
+  const userRow = await getCurrentUserPublicRow();
+  const ok = await isCurrentUserAdmin();
+  if (!ok) {
+    throw new FirestoreApiError('Platform administrator access required', 403);
+  }
+  return userRow;
+}
+
+export async function getAdminOverview() {
+  await assertAdmin();
+
+  const [usersSnap, privSnap, comSnap, postsSnap, reportsSnap, ticketsSnap, annSnap, logsSnap] =
+    await Promise.all([
+      getDocs(collection(db, 'users')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'users'),
+      ),
+      getDocs(collection(db, 'usersPrivate')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'usersPrivate'),
+      ),
+      getDocs(collection(db, 'communities')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'communities'),
+      ),
+      getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'posts'),
+      ),
+      getDocs(collection(db, 'reports')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'reports'),
+      ),
+      getDocs(collection(db, 'supportTickets')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'supportTickets'),
+      ),
+      getDocs(collection(db, 'announcements')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'announcements'),
+      ),
+      getDocs(collection(db, 'modLogs')).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'modLogs'),
+      ),
+    ]);
+
+  const privMap = new Map(privSnap.docs.map((d) => [d.id, d.data()]));
+  const users = usersSnap.docs
+    .map((d) => mapUserDoc(d.data(), privMap.get(d.id) || null, { includeEmail: true }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const communities = comSnap.docs
+    .map((d) => mapCommunityDoc(d.data()))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const reports: ReportItem[] = reportsSnap.docs
+    .map((d) => {
+      const r = d.data();
+      return {
+        id: String(r.id),
+        reporterUid: String(r.reporterUid),
+        reporterUsername: String(r.reporterUsername),
+        targetType: r.targetType,
+        targetId: String(r.targetId),
+        communityId: r.communityId ?? null,
+        reason: String(r.reason),
+        details: String(r.details || ''),
+        status: r.status,
+        resolvedBy: r.resolvedBy ?? null,
+        createdAt: toIso(r.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const tickets: SupportTicket[] = ticketsSnap.docs
+    .map((d) => {
+      const t = d.data();
+      return {
+        id: String(t.id),
+        userUid: t.userUid ?? null,
+        email: String(t.email),
+        subject: String(t.subject),
+        category: String(t.category),
+        message: String(t.message),
+        status: t.status,
+        createdAt: toIso(t.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const announcements: AnnouncementItem[] = annSnap.docs
+    .map((d) => {
+      const a = d.data();
+      return {
+        id: String(a.id),
+        authorUid: String(a.authorUid),
+        title: String(a.title),
+        body: String(a.body),
+        isActive: Boolean(a.isActive),
+        createdAt: toIso(a.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const auditLogs: ModLogItem[] = logsSnap.docs
+    .map((d) => {
+      const l = d.data();
+      return {
+        id: String(l.id),
+        communityId: l.communityId ?? null,
+        actorUid: String(l.actorUid),
+        actorUsername: String(l.actorUsername),
+        action: String(l.action),
+        targetType: String(l.targetType),
+        targetId: String(l.targetId),
+        details: String(l.details),
+        createdAt: toIso(l.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  return {
+    stats: {
+      users: users.length,
+      communities: communities.length,
+      posts: postsSnap.size,
+      openReports: reports.filter((r) => r.status === 'open').length,
+      openTickets: tickets.filter((t) => t.status !== 'resolved').length,
+    },
+    users,
+    communities,
+    reports,
+    tickets,
+    announcements,
+    auditLogs,
+  };
+}
+
+export async function adminSuspendUser(targetUid: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  if (targetUid === adminRow.uid) {
+    throw new FirestoreApiError('You cannot suspend yourself.', 400);
+  }
+  const suspended = Boolean((body as any)?.suspended);
+  await updateDoc(doc(db, 'users', targetUid), {
+    isSuspended: suspended,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${targetUid}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: suspended ? 'user_suspend' : 'user_unsuspend',
+    targetType: 'user',
+    targetId: targetUid,
+    details: `${suspended ? 'Suspended' : 'Restored'} user ${targetUid}`,
+  });
+
+  return { ok: true };
+}
+
+export async function adminResolveReport(id: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const status = (body as any)?.status;
+  if (status !== 'resolved' && status !== 'dismissed') {
+    throw new FirestoreApiError('Invalid report status', 400);
+  }
+  await updateDoc(doc(db, 'reports', id), {
+    status,
+    resolvedBy: adminRow.uid,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${id}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: `report_${status}`,
+    targetType: 'report',
+    targetId: id,
+    details: `Marked report ${id} as ${status}`,
+  });
+  return { ok: true };
+}
+
+export async function adminUpdateTicket(id: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const status = (body as any)?.status;
+  if (status !== 'open' && status !== 'in_progress' && status !== 'resolved') {
+    throw new FirestoreApiError('Invalid ticket status', 400);
+  }
+  await updateDoc(doc(db, 'supportTickets', id), {
+    status,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `supportTickets/${id}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: `ticket_${status}`,
+    targetType: 'support_ticket',
+    targetId: id,
+    details: `Updated ticket ${id} to ${status}`,
+  });
+  return { ok: true };
+}
+
+export async function adminCreateAnnouncement(body: unknown) {
+  const adminRow = await assertAdmin();
+  const { title, body: msgBody } = body as { title?: string; body?: string };
+  if (!title?.trim() || title.trim().length < 2 || !msgBody?.trim() || msgBody.trim().length < 2) {
+    throw new FirestoreApiError('Title and body must be at least 2 characters.', 400);
+  }
+  const id = newId('ann');
+  await setDoc(doc(db, 'announcements', id), {
+    id,
+    authorUid: adminRow.uid,
+    title: title.trim().slice(0, 120),
+    body: msgBody.trim().slice(0, 500),
+    isActive: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.CREATE, `announcements/${id}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: 'announcement_create',
+    targetType: 'announcement',
+    targetId: id,
+    details: `Published announcement "${title.trim().slice(0, 60)}"`,
+  });
+  return { id, ok: true };
+}
+
+export async function adminToggleAnnouncement(id: string, body: unknown) {
+  await assertAdmin();
+  const isActive = Boolean((body as any)?.isActive);
+  await updateDoc(doc(db, 'announcements', id), {
+    isActive,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `announcements/${id}`));
+  return { ok: true };
+}

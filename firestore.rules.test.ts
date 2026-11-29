@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Phase 0 / Phase 5 Security Invariant Verification Suite
+ * Verifies that firestore.rules contains all Eight Pillars guards,
+ * Dirty Dozen protections, and covers every collection in firebase-blueprint.json.
+ */
+const rootDir = process.cwd();
+const blueprint = JSON.parse(
+  fs.readFileSync(path.join(rootDir, 'firebase-blueprint.json'), 'utf8'),
+) as {
+  entities: Record<string, unknown>;
+  firestore: Record<string, unknown>;
+};
+const rules = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
+
+// 1. Default deny catch-all must appear first
+assert(
+  rules.includes('match /{document=**} {\n      allow read, write: if false;\n    }'),
+  'Global default-deny catch-all rule missing',
+);
+
+// 2. Verified email & anti-spoofing admin checks
+assert(
+  rules.includes('request.auth.token.email_verified == true'),
+  'Email verification gate missing',
+);
+assert(
+  rules.includes("request.auth.token.email == 'srasmarkhor7289@gmail.com' && request.auth.token.email_verified == true"),
+  'Bootstrapped admin check must enforce email_verified == true',
+);
+
+// 3. Path variable ID poisoning guard
+assert(
+  rules.includes("id.matches('^[a-zA-Z0-9_\\\\-]+$')"),
+  'isValidId regex guard missing',
+);
+
+// 4. Temporal integrity (request.time)
+assert(
+  rules.includes('request.time'),
+  'Server timestamp enforcement missing',
+);
+
+// 5. Every collection path in firebase-blueprint.json must have a match block in firestore.rules
+for (const collectionPath of Object.keys(blueprint.firestore)) {
+  const normalized = collectionPath.replace(/^\//, '');
+  const segments = normalized.split('/');
+  const leafCollection = segments[segments.length - 2];
+  assert(
+    rules.includes(`match /${leafCollection}/`),
+    `Missing match block in firestore.rules for blueprint path ${collectionPath}`,
+  );
+}
+
+console.log('All Dirty Dozen structural invariants and blueprint coverage checks passed.');

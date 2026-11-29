@@ -1,0 +1,325 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Code2, Gamepad2, Megaphone, MessageSquarePlus, Plus, Sparkles } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { apiFetch } from '../lib/api';
+import { getInitials } from '../lib/format';
+import { DIVISION_META } from '../shared/taxonomy';
+import type { AnnouncementItem, Post } from '../shared/types';
+import { PostCard } from '../components/feed/PostCard';
+import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
+import { AquaLogo } from '../components/ui/AquaLogo';
+import { EmptyState } from '../components/ui/EmptyState';
+
+export function HomePage() {
+  const { profile } = useAuth();
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
+  const [division, setDivision] = useState<'all' | 'entertainment' | 'technology'>('all');
+  const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
+  const [source, setSource] = useState<'all' | 'community' | 'standalone'>('all');
+  const [loading, setLoading] = useState(true);
+
+  const loadFeed = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ sort, mode: feedMode, source });
+      if (division !== 'all') qs.set('division', division);
+      const data = await apiFetch<{ posts: Post[]; announcements: AnnouncementItem[] }>(
+        `/api/feed?${qs.toString()}`,
+      );
+      setPosts(data.posts || []);
+      setAnnouncements(data.announcements || []);
+    } finally {
+      setLoading(false);
+    }
+  }, [sort, division, feedMode, source]);
+
+  useEffect(() => {
+    loadFeed();
+  }, [loadFeed]);
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="space-y-4">
+        {/* Announcements */}
+        {announcements.map((ann) => (
+          <div
+            key={ann.id}
+            className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/30"
+          >
+            <div className="flex items-start gap-3">
+              <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {ann.title}
+                </h2>
+                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">{ann.body}</p>
+              </div>
+            </div>
+          </div>
+        ))}
+
+        {/* Quick Post Composer Bar */}
+        {profile && (
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center gap-3">
+              {profile.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-9 w-9 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white">
+                  {getInitials(profile.displayName)}
+                </div>
+              )}
+              <Link
+                to="/submit"
+                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-500 transition-colors hover:border-sky-400 hover:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400 dark:hover:border-sky-500"
+              >
+                Share a post — with or without a community...
+              </Link>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <Link
+                to="/submit?type=text"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                Discussion
+              </Link>
+              <Link
+                to="/submit?type=vibe_prompt"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                Vibe Prompt
+              </Link>
+              <Link
+                to="/submit?type=code"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Code2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                Code Snippet
+              </Link>
+              <Link
+                to="/submit?type=devlog"
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Gamepad2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                Game Devlog
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Feed Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center gap-2">
+            {profile && (
+              <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setFeedMode('all')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    feedMode === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  All Feed
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFeedMode('personal')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    feedMode === 'personal'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  Following
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {([
+                ['all', 'All Posts'],
+                ['community', 'Communities'],
+                ['standalone', 'Personal'],
+              ] as const).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setSource(val)}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    source === val
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {(['all', 'entertainment', 'technology'] as const).map((div) => (
+                <button
+                  key={div}
+                  type="button"
+                  onClick={() => setDivision(div)}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium capitalize transition-colors whitespace-nowrap shrink-0 ${
+                    division === div
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {div === 'all' ? 'All Divisions' : div}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+            {(['hot', 'new', 'top'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSort(s)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors whitespace-nowrap shrink-0 ${
+                  sort === s
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Feed Stream */}
+        {loading ? (
+          <div className="space-y-4">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              />
+            ))}
+          </div>
+        ) : posts.length === 0 ? (
+          <EmptyState
+            title={
+              feedMode === 'personal'
+                ? 'Your personalized feed is waiting'
+                : source === 'standalone'
+                ? 'No personal posts yet'
+                : 'No posts in this feed yet'
+            }
+            description={
+              feedMode === 'personal'
+                ? 'Join communities or follow creators to populate your personal feed, or switch to All Feed.'
+                : 'Publish a personal post directly or start a discussion inside a community.'
+            }
+            actionLabel={profile ? 'Create Post' : 'Browse Communities'}
+            actionTo={profile ? '/submit' : '/c'}
+          />
+        ) : (
+          <div className="space-y-4">
+            {posts.map((post) => (
+              <PostCard
+                key={post.id}
+                post={post}
+                compact
+                onUpdated={(next) =>
+                  setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Right Context Column */}
+      <aside className="space-y-4">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+          <div className="relative h-32">
+            <img
+              src="/src/assets/images/aqua_hero_banner_1795875406970.jpg"
+              alt="Aqua Community by Aqua Studio"
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />
+            <div className="absolute bottom-3 left-4 flex items-center gap-2.5 text-white">
+              <AquaLogo className="h-7 w-7 shadow-sm" />
+              <span className="text-sm font-bold tracking-tight">Aqua Community</span>
+            </div>
+          </div>
+          <div className="p-4">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Welcome to Aqua Community
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              An independent space by Aqua Studio uniting anime, manga, and drama communities with vibe coders, software engineers, and indie game creators.
+            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <Link
+                to="/submit"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+              >
+                <Plus className="h-4 w-4" />
+                Create Post
+              </Link>
+              <Link
+                to="/c"
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Explore Communities
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        <TrendingTopicsWidget posts={posts} loadingFeed={loading} />
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Platform Divisions
+          </h3>
+          <div className="mt-3 space-y-3 text-sm">
+            <div>
+              <Link
+                to="/explore?division=entertainment"
+                className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                {DIVISION_META.entertainment.label}
+              </Link>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Anime, Manga, Manhwa, Donghua, K-drama, J-drama, C-drama & global series
+              </p>
+            </div>
+            <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+              <Link
+                to="/explore?division=technology"
+                className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                {DIVISION_META.technology.label}
+              </Link>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Vibe Coding, AI programming, Web, Mobile, Game Dev & Open Source
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}

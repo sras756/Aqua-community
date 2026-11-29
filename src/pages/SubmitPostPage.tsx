@@ -1,0 +1,778 @@
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Eye, FileText, Plus, RotateCcw, Trash2, Upload, User } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { apiFetch, uploadMediaFile } from '../lib/api';
+import {
+  DIVISION_META,
+  GAME_ENGINES,
+  POST_TYPES,
+  POST_TYPE_LABELS,
+  type PostDivision,
+  type PostType,
+} from '../shared/taxonomy';
+import type { Community, DriveAttachment, Post } from '../shared/types';
+import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
+import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
+
+const DRAFT_STORAGE_KEY = 'aqua_post_draft_v1';
+
+interface SavedDraft {
+  title?: string;
+  body?: string;
+  postType?: PostType;
+  flair?: string;
+  division?: PostDivision;
+  category?: string;
+}
+
+function loadSavedDraft(): SavedDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as SavedDraft;
+  } catch {
+    return null;
+  }
+}
+
+export function SubmitPostPage() {
+  const { profile, loginWithGoogle } = useAuth();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const requestedCommunity = searchParams.get('community') || '';
+  const requestedType = searchParams.get('type') as PostType | null;
+  const initialDraft = loadSavedDraft();
+
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [communityId, setCommunityId] = useState(requestedCommunity);
+  const [division, setDivision] = useState<PostDivision>(initialDraft?.division || 'general');
+  const [category, setCategory] = useState<string>(initialDraft?.category || 'Personal');
+  const [postType, setPostType] = useState<PostType>(
+    requestedType && POST_TYPES.includes(requestedType)
+      ? requestedType
+      : initialDraft?.postType && POST_TYPES.includes(initialDraft.postType)
+      ? initialDraft.postType
+      : 'text',
+  );
+  const [title, setTitle] = useState(initialDraft?.title || '');
+  const [body, setBody] = useState(initialDraft?.body || '');
+  const [flair, setFlair] = useState(initialDraft?.flair || '');
+  const [isSpoiler, setIsSpoiler] = useState(false);
+  const [previewMode, setPreviewMode] = useState(false);
+
+  // Media
+  const [mediaUrls, setMediaUrls] = useState<string[]>([]);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  // Link
+  const [linkUrl, setLinkUrl] = useState('');
+
+  // Code
+  const [codeLang, setCodeLang] = useState('typescript');
+  const [codeFilename, setCodeFilename] = useState('');
+  const [codeText, setCodeText] = useState('');
+
+  // Poll
+  const [pollOptions, setPollOptions] = useState(['', '']);
+  const [pollDurationHours, setPollDurationHours] = useState(72);
+
+  // Vibe Prompt
+  const [vibeGoal, setVibeGoal] = useState('');
+  const [vibePromptText, setVibePromptText] = useState('');
+  const [vibeTool, setVibeTool] = useState('Gemini');
+  const [vibeTag, setVibeTag] = useState<'Prompt Share' | 'AI Debug' | 'Workflow' | 'Tool Review' | 'Tutorial'>('Prompt Share');
+  const [vibeOutcome, setVibeOutcome] = useState('');
+  const [vibeRepoUrl, setVibeRepoUrl] = useState('');
+
+  // Devlog
+  const [devlogEngine, setDevlogEngine] = useState<string>('Godot');
+  const [devlogMilestone, setDevlogMilestone] = useState('');
+  const [devlogPlayableUrl, setDevlogPlayableUrl] = useState('');
+  const [devlogPlaytest, setDevlogPlaytest] = useState(false);
+
+  // Google Drive Attachment
+  const [driveAttachment, setDriveAttachment] = useState<DriveAttachment | null>(null);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiFetch<{ communities: Community[] }>('/api/communities?sort=members')
+      .then((data) => {
+        setCommunities(data.communities || []);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Autosave basic draft fields locally
+  useEffect(() => {
+    const hasContent = Boolean(title.trim() || body.trim() || flair.trim());
+    try {
+      if (hasContent) {
+        localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({ title, body, postType, flair, division, category }),
+        );
+      } else {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [title, body, postType, flair, division, category]);
+
+  const handleClearDraft = () => {
+    setTitle('');
+    setBody('');
+    setFlair('');
+    setPostType('text');
+    setDivision('general');
+    setCategory('Personal');
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
+  if (!profile) {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Sign in to create a post
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          Publish personal posts or community discussions, code snippets, vibe coding prompts, polls, or game devlogs on Aqua Community.
+        </p>
+        <div className="mt-5 flex justify-center">
+          <GoogleSignInButton onClick={loginWithGoogle} />
+        </div>
+      </div>
+    );
+  }
+
+  const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setUploadingMedia(true);
+    setError('');
+    try {
+      for (const file of files.slice(0, 4)) {
+        const uploaded = await uploadMediaFile(file);
+        setMediaUrls((prev) => [...prev, uploaded.url]);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Media upload failed');
+    } finally {
+      setUploadingMedia(false);
+    }
+  };
+
+  const handleDivisionChange = (nextDiv: PostDivision) => {
+    setDivision(nextDiv);
+    if (nextDiv === 'general') {
+      setCategory('Personal');
+    } else {
+      setCategory(DIVISION_META[nextDiv].categories[0]);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const payload: Record<string, any> = {
+        communityId: communityId.trim(),
+        postType,
+        title: title.trim(),
+        body: body.trim(),
+        flair: flair.trim(),
+        isSpoiler,
+        mediaUrls,
+        driveAttachment,
+      };
+
+      if (!communityId.trim()) {
+        payload.division = division;
+        payload.category = category.trim() || (division === 'general' ? 'Personal' : DIVISION_META[division].categories[0]);
+      }
+
+      if (postType === 'link') payload.linkUrl = linkUrl.trim();
+      if (postType === 'code') {
+        payload.codeSnippet = {
+          language: codeLang.trim() || 'text',
+          filename: codeFilename.trim() || undefined,
+          code: codeText,
+        };
+      }
+      if (postType === 'poll') {
+        const cleaned = pollOptions.map((o) => o.trim()).filter(Boolean);
+        if (cleaned.length < 2) {
+          throw new Error('Provide at least 2 poll options.');
+        }
+        payload.poll = { options: cleaned, durationHours: Number(pollDurationHours) };
+      }
+      if (postType === 'vibe_prompt') {
+        payload.vibePrompt = {
+          goal: vibeGoal.trim(),
+          prompt: vibePromptText,
+          modelOrTool: vibeTool.trim(),
+          tag: vibeTag,
+          outcomeNotes: vibeOutcome.trim(),
+          repoOrDemoUrl: vibeRepoUrl.trim(),
+        };
+      }
+      if (postType === 'devlog') {
+        payload.devlog = {
+          engine: devlogEngine,
+          milestone: devlogMilestone.trim(),
+          playableUrl: devlogPlayableUrl.trim(),
+          playtestRequested: devlogPlaytest,
+        };
+      }
+
+      const data = await apiFetch<{ post: Post }>('/api/posts', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      try {
+        localStorage.removeItem(DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore
+      }
+
+      navigate(data.post.communitySlug ? `/c/${data.post.communitySlug}/post/${data.post.id}` : `/post/${data.post.id}`);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to publish post');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const hasDraft = Boolean(title.trim() || body.trim() || flair.trim());
+  const selectedCommunity = communities.find((c) => c.id === communityId) || null;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Create Post</h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Publish directly to your profile feed or choose a community.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {hasDraft && (
+            <button
+              type="button"
+              onClick={handleClearDraft}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Clear Draft
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPreviewMode((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {previewMode ? 'Edit Draft' : 'Preview Draft'}
+          </button>
+        </div>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        {error && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        {selectedCommunity?.isArchived && selectedCommunity.ownerUid !== profile.uid && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            c/{selectedCommunity.slug} is currently archived by its owner and does not accept new posts.
+          </div>
+        )}
+
+        {/* Destination (Community or Personal Profile) & Flair */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Publish Destination
+              </label>
+              <Link to="/c?create=1" className="text-xs text-sky-600 hover:underline dark:text-sky-400">
+                + New Community
+              </Link>
+            </div>
+            <select
+              value={communityId}
+              onChange={(e) => setCommunityId(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="">Personal Profile (No Community)</option>
+              {communities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  c/{c.slug} — {c.name} ({c.category})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Flair / Tag (optional)
+            </label>
+            <input
+              type="text"
+              maxLength={40}
+              value={flair}
+              onChange={(e) => setFlair(e.target.value)}
+              placeholder="Episode Discussion, Tutorial, Release..."
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
+            {selectedCommunity?.flairs && selectedCommunity.flairs.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {selectedCommunity.flairs.map((fl) => (
+                  <button
+                    key={fl}
+                    type="button"
+                    onClick={() => setFlair(fl)}
+                    className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                      flair === fl
+                        ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                        : 'border-slate-200 text-slate-600 hover:border-sky-400 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {fl}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Standalone Post Topic Controls */}
+        {!communityId && (
+          <div className="rounded-lg border border-sky-200/80 bg-sky-50/50 p-3.5 dark:border-sky-900/50 dark:bg-sky-950/20">
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+              <User className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <span>Publishing directly as @{profile.username} without a community</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Feed Division
+                </label>
+                <select
+                  value={division}
+                  onChange={(e) => handleDivisionChange(e.target.value as PostDivision)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="general">General / Personal</option>
+                  <option value="entertainment">Entertainment</option>
+                  <option value="technology">Technology</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Topic Category
+                </label>
+                {division === 'general' ? (
+                  <input
+                    type="text"
+                    maxLength={50}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Personal, Journal, Showcase..."
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  />
+                ) : (
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {DIVISION_META[division].categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Post Type Tabs */}
+        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          {POST_TYPES.map((pt) => (
+            <button
+              key={pt}
+              type="button"
+              onClick={() => setPostType(pt)}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                postType === pt
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+              }`}
+            >
+              {POST_TYPE_LABELS[pt]}
+            </button>
+          ))}
+        </div>
+
+        {/* Title */}
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+            Title
+          </label>
+          <input
+            type="text"
+            required
+            minLength={3}
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Write a clear, descriptive title..."
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          />
+        </div>
+
+        {/* Specialized Sections */}
+        {postType === 'media' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+              <Upload className="h-4 w-4" />
+              <span>{uploadingMedia ? 'Uploading...' : 'Upload Images or Video (max 10MB)'}</span>
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
+                onChange={handleUploadFiles}
+                className="hidden"
+              />
+            </label>
+            {mediaUrls.length > 0 && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {mediaUrls.map((url, idx) => (
+                  <div key={url} className="relative overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+                    <img src={url} alt={`Upload ${idx + 1}`} className="h-32 w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setMediaUrls((prev) => prev.filter((u) => u !== url))}
+                      className="absolute right-2 top-2 rounded bg-slate-900/80 p-1 text-white"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {postType === 'link' && (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              External URL (https://)
+            </label>
+            <input
+              type="url"
+              required
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://github.com/..."
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+        )}
+
+        {postType === 'code' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Language</label>
+                <input
+                  type="text"
+                  required
+                  value={codeLang}
+                  onChange={(e) => setCodeLang(e.target.value)}
+                  placeholder="typescript, python, gdscript..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Filename (optional)</label>
+                <input
+                  type="text"
+                  value={codeFilename}
+                  onChange={(e) => setCodeFilename(e.target.value)}
+                  placeholder="player_controller.gd"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <textarea
+              rows={8}
+              required
+              value={codeText}
+              onChange={(e) => setCodeText(e.target.value)}
+              placeholder="Paste your code snippet..."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+            />
+          </div>
+        )}
+
+        {postType === 'poll' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium">Poll Options (2–6)</span>
+              <select
+                value={pollDurationHours}
+                onChange={(e) => setPollDurationHours(Number(e.target.value))}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+              >
+                <option value={24}>24 hours</option>
+                <option value={72}>3 days</option>
+                <option value={168}>7 days</option>
+              </select>
+            </div>
+            {pollOptions.map((opt, idx) => (
+              <div key={idx} className="flex gap-2">
+                <input
+                  type="text"
+                  required
+                  value={opt}
+                  onChange={(e) =>
+                    setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                  }
+                  placeholder={`Option ${idx + 1}`}
+                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+                {pollOptions.length > 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                    className="rounded-lg p-2 text-slate-400 hover:text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {pollOptions.length < 6 && (
+              <button
+                type="button"
+                onClick={() => setPollOptions((prev) => [...prev, ''])}
+                className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Option
+              </button>
+            )}
+          </div>
+        )}
+
+        {postType === 'vibe_prompt' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Workflow Tag</label>
+                <select
+                  value={vibeTag}
+                  onChange={(e) => setVibeTag(e.target.value as any)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option>Prompt Share</option>
+                  <option>AI Debug</option>
+                  <option>Workflow</option>
+                  <option>Tool Review</option>
+                  <option>Tutorial</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Model / Tool Used</label>
+                <input
+                  type="text"
+                  required
+                  value={vibeTool}
+                  onChange={(e) => setVibeTool(e.target.value)}
+                  placeholder="Gemini, Cursor, Claude Code..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Goal</label>
+              <input
+                type="text"
+                required
+                value={vibeGoal}
+                onChange={(e) => setVibeGoal(e.target.value)}
+                placeholder="What problem does this prompt/workflow solve?"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">System / User Prompt</label>
+              <textarea
+                rows={5}
+                required
+                value={vibePromptText}
+                onChange={(e) => setVibePromptText(e.target.value)}
+                placeholder="Paste the exact prompt template..."
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="text"
+                value={vibeOutcome}
+                onChange={(e) => setVibeOutcome(e.target.value)}
+                placeholder="Outcome notes (optional)"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+              <input
+                type="url"
+                value={vibeRepoUrl}
+                onChange={(e) => setVibeRepoUrl(e.target.value)}
+                placeholder="Demo or GitHub URL (optional)"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+          </div>
+        )}
+
+        {postType === 'devlog' && (
+          <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Game Engine</label>
+                <select
+                  value={devlogEngine}
+                  onChange={(e) => setDevlogEngine(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                >
+                  {GAME_ENGINES.map((eng) => (
+                    <option key={eng} value={eng}>
+                      {eng}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Milestone</label>
+                <input
+                  type="text"
+                  required
+                  value={devlogMilestone}
+                  onChange={(e) => setDevlogMilestone(e.target.value)}
+                  placeholder="Combat prototype v0.3, Shader pass..."
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                />
+              </div>
+            </div>
+            <input
+              type="url"
+              value={devlogPlayableUrl}
+              onChange={(e) => setDevlogPlayableUrl(e.target.value)}
+              placeholder="Playable build URL (optional)"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={devlogPlaytest}
+                onChange={(e) => setDevlogPlaytest(e.target.checked)}
+              />
+              Request structured playtest feedback
+            </label>
+          </div>
+        )}
+
+        {/* Body / Markdown */}
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Body (Markdown, ||inline spoilers||, @mentions)
+            </label>
+            {hasDraft && (
+              <span className="text-xs text-slate-400 dark:text-slate-500">Draft saved locally</span>
+            )}
+          </div>
+          {previewMode ? (
+            <div className="min-h-36 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+              <h2 className="mb-2 text-lg font-bold">{title || 'Untitled Post'}</h2>
+              <MarkdownRenderer content={body || '*Nothing written yet.*'} />
+            </div>
+          ) : (
+            <textarea
+              rows={6}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Share your thoughts, technical notes, or discussion context..."
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
+          )}
+        </div>
+
+        {/* Google Drive Attachment + Spoiler Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setDrivePickerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <FileText className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              {driveAttachment ? `Attached: ${driveAttachment.name}` : 'Attach from Google Drive'}
+            </button>
+            {driveAttachment && (
+              <button
+                type="button"
+                onClick={() => setDriveAttachment(null)}
+                className="text-xs text-red-600 hover:underline"
+              >
+                Remove
+              </button>
+            )}
+
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={isSpoiler}
+                onChange={(e) => setIsSpoiler(e.target.checked)}
+              />
+              Mark as Spoiler
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-50 dark:bg-sky-500"
+          >
+            {submitting ? 'Publishing...' : 'Publish Post'}
+          </button>
+        </div>
+      </form>
+
+      <DrivePickerModal
+        open={drivePickerOpen}
+        onClose={() => setDrivePickerOpen(false)}
+        onSelect={(att) => setDriveAttachment(att)}
+      />
+    </div>
+  );
+}
