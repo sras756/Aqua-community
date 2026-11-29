@@ -20,7 +20,9 @@ export function isSafeHttpUrl(url: string): boolean {
 
 export function isSafeAssetOrHttpUrl(url: string): boolean {
   if (!url) return true;
+  if (url.includes('..')) return false;
   if (url.startsWith('/api/uploads/') || url.startsWith('/src/assets/')) return true;
+  if (/^\/[a-zA-Z0-9._-]+\/src\/assets\//.test(url)) return true;
   return isSafeHttpUrl(url);
 }
 

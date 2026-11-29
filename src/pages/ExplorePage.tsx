@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ExternalLink, ArrowBigUp } from 'lucide-react';
+import { AlertTriangle, ArrowBigUp, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { getInitials } from '../lib/format';
 import { DIVISION_META, type DivisionId } from '../shared/taxonomy';
-import { isSafeHttpUrl } from '../shared/validators';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { Community, Post, ShowcaseProject } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
@@ -18,27 +19,32 @@ export function ExplorePage() {
   const [risingPosts, setRisingPosts] = useState<Post[]>([]);
   const [showcaseHighlights, setShowcaseHighlights] = useState<ShowcaseProject[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadExplore = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams({ division });
+      if (category) qs.set('category', category);
+      const data = await apiFetch<{
+        trendingCommunities: Community[];
+        risingPosts: Post[];
+        showcaseHighlights: ShowcaseProject[];
+      }>(`/api/explore?${qs.toString()}`);
+      setTrendingCommunities(data.trendingCommunities || []);
+      setRisingPosts(data.risingPosts || []);
+      setShowcaseHighlights(data.showcaseHighlights || []);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load Explore right now.');
+    } finally {
+      setLoading(false);
+    }
+  }, [division, category]);
 
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      try {
-        const qs = new URLSearchParams({ division });
-        if (category) qs.set('category', category);
-        const data = await apiFetch<{
-          trendingCommunities: Community[];
-          risingPosts: Post[];
-          showcaseHighlights: ShowcaseProject[];
-        }>(`/api/explore?${qs.toString()}`);
-        setTrendingCommunities(data.trendingCommunities || []);
-        setRisingPosts(data.risingPosts || []);
-        setShowcaseHighlights(data.showcaseHighlights || []);
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, [division, category]);
+    loadExplore();
+  }, [loadExplore]);
 
   const handleSelectDivision = (next: DivisionId) => {
     setDivision(next);
@@ -48,18 +54,21 @@ export function ExplorePage() {
 
   const bannerImg =
     division === 'entertainment'
-      ? '/src/assets/images/division_entertainment_banner_1795875407666.jpg'
-      : '/src/assets/images/division_technology_banner_1795875407621.jpg';
+      ? `${import.meta.env.BASE_URL}src/assets/images/division_entertainment_banner_1795875407666.jpg`
+      : `${import.meta.env.BASE_URL}src/assets/images/division_technology_banner_1795875407621.jpg`;
 
   return (
     <div className="space-y-6">
       {/* Division Switcher + Hero Banner */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="relative h-48 sm:h-56">
+        <div className="relative h-48 bg-gradient-to-br from-sky-800 via-cyan-800 to-slate-900 sm:h-56">
           <img
             src={bannerImg}
             alt={DIVISION_META[division].label}
             referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
             className="h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent" />
@@ -123,6 +132,22 @@ export function ExplorePage() {
         </div>
       </div>
 
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={loadExplore}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
+          </button>
+        </div>
+      )}
+
       {/* Trending Communities */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -153,19 +178,33 @@ export function ExplorePage() {
               <Link
                 key={com.id}
                 to={`/c/${com.slug}`}
-                className="rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+                className="flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500"
               >
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  <span>{com.category}</span>
-                  <span className="mx-1.5" aria-hidden="true">·</span>
-                  <span className="tabular-nums">{com.memberCount} members</span>
+                {com.iconUrl && isSafeAssetOrHttpUrl(com.iconUrl) ? (
+                  <img
+                    src={com.iconUrl}
+                    alt={com.name}
+                    referrerPolicy="no-referrer"
+                    className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-xs font-bold text-white dark:bg-sky-500">
+                    {getInitials(com.name)}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <span>{com.category}</span>
+                    <span className="mx-1.5" aria-hidden="true">·</span>
+                    <span className="tabular-nums">{com.memberCount} members</span>
+                  </div>
+                  <h3 className="mt-0.5 truncate text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {com.name}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">
+                    {com.description}
+                  </p>
                 </div>
-                <h3 className="mt-1 text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {com.name}
-                </h3>
-                <p className="mt-1 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">
-                  {com.description}
-                </p>
               </Link>
             ))}
           </div>

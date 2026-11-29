@@ -20,12 +20,17 @@ export function AboutPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <img
-          src="/src/assets/images/aqua_hero_banner_1795875406970.jpg"
-          alt="Aqua Studio Architecture"
-          referrerPolicy="no-referrer"
-          className="h-56 w-full object-cover"
-        />
+        <div className="h-56 w-full bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
+          <img
+            src={`${import.meta.env.BASE_URL}src/assets/images/aqua_hero_banner_1795875406970.jpg`}
+            alt="Aqua Studio Architecture"
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+            className="h-56 w-full object-cover"
+          />
+        </div>
         <div className="p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <AquaLogo className="h-9 w-9 shrink-0" />

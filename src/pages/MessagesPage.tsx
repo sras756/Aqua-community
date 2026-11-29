@@ -49,26 +49,35 @@ export function MessagesPage() {
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [editText, setEditText] = useState('');
   const [deleteMsgTarget, setDeleteMsgTarget] = useState<ChatMessage | null>(null);
+  const [threadError, setThreadError] = useState('');
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const loadConversations = useCallback(async () => {
     if (!profile) return;
-    const data = await apiFetch<{ conversations: Conversation[] }>('/api/conversations');
-    setConversations(data.conversations || []);
-    if (!activeId && data.conversations.length > 0 && !conversationId) {
-      setActiveId(data.conversations[0].id);
+    try {
+      const data = await apiFetch<{ conversations: Conversation[] }>('/api/conversations');
+      setConversations(data.conversations || []);
+      if (!activeId && data.conversations.length > 0 && !conversationId) {
+        setActiveId(data.conversations[0].id);
+      }
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to load conversations.');
     }
   }, [profile, activeId, conversationId]);
 
   const loadMessages = useCallback(async (id: string) => {
-    const data = await apiFetch<{ conversation: Conversation; messages: ChatMessage[] }>(
-      `/api/conversations/${id}/messages`,
-    );
-    setMessages(data.messages || []);
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...data.conversation, unreadCount: 0 } : c)),
-    );
+    try {
+      const data = await apiFetch<{ conversation: Conversation; messages: ChatMessage[] }>(
+        `/api/conversations/${id}/messages`,
+      );
+      setMessages(data.messages || []);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...data.conversation, unreadCount: 0 } : c)),
+      );
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to load messages.');
+    }
   }, []);
 
   useEffect(() => {
@@ -134,9 +143,9 @@ export function MessagesPage() {
 
   useEffect(() => {
     if (!newChatOpen) return;
-    apiFetch<{ users: UserProfile[] }>(`/api/users/search?q=${encodeURIComponent(userSearch)}`).then(
-      (d) => setFoundUsers(d.users || []),
-    );
+    apiFetch<{ users: UserProfile[] }>(`/api/users/search?q=${encodeURIComponent(userSearch)}`)
+      .then((d) => setFoundUsers(d.users || []))
+      .catch(() => setFoundUsers([]));
   }, [newChatOpen, userSearch]);
 
   if (!profile) {
@@ -192,54 +201,80 @@ export function MessagesPage() {
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeId || (!text.trim() && !attachment && !driveAttachment)) return;
-    await apiFetch(`/api/conversations/${activeId}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({
-        body: text.trim(),
-        attachmentUrl: attachment?.url || '',
-        attachmentName: attachment?.name || undefined,
-        driveAttachment,
-        replyToId: replyTo?.id || null,
-      }),
-    });
-    setText('');
-    setReplyTo(null);
-    setAttachment(null);
-    setDriveAttachment(null);
+    setThreadError('');
+    try {
+      await apiFetch(`/api/conversations/${activeId}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          body: text.trim(),
+          attachmentUrl: attachment?.url || '',
+          attachmentName: attachment?.name || undefined,
+          driveAttachment,
+          replyToId: replyTo?.id || null,
+        }),
+      });
+      setText('');
+      setReplyTo(null);
+      setAttachment(null);
+      setDriveAttachment(null);
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to send message.');
+    }
   };
 
   const handleUploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const uploaded = await uploadMediaFile(file);
-    setAttachment({ url: uploaded.url, name: uploaded.name });
+    setThreadError('');
+    try {
+      const uploaded = await uploadMediaFile(file);
+      setAttachment({ url: uploaded.url, name: uploaded.name });
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to upload attachment.');
+    }
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeId || !editingMsg) return;
-    await apiFetch(`/api/conversations/${activeId}/messages/${editingMsg.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ body: editText }),
-    });
-    setEditingMsg(null);
+    setThreadError('');
+    try {
+      await apiFetch(`/api/conversations/${activeId}/messages/${editingMsg.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: editText }),
+      });
+      setEditingMsg(null);
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to edit message.');
+    }
   };
 
   const handleDeleteMsg = async () => {
     if (!activeId || !deleteMsgTarget) return;
-    await apiFetch(`/api/conversations/${activeId}/messages/${deleteMsgTarget.id}`, {
-      method: 'DELETE',
-    });
-    setDeleteMsgTarget(null);
+    setThreadError('');
+    try {
+      await apiFetch(`/api/conversations/${activeId}/messages/${deleteMsgTarget.id}`, {
+        method: 'DELETE',
+      });
+      setDeleteMsgTarget(null);
+    } catch (err: any) {
+      setDeleteMsgTarget(null);
+      setThreadError(err?.message || 'Unable to delete message.');
+    }
   };
 
   const handleLeaveGroup = async () => {
     if (!activeId) return;
-    await apiFetch(`/api/conversations/${activeId}/leave`, { method: 'DELETE' });
-    setActiveId(null);
-    setMessages([]);
-    loadConversations();
-    navigate('/messages');
+    setThreadError('');
+    try {
+      await apiFetch(`/api/conversations/${activeId}/leave`, { method: 'DELETE' });
+      setActiveId(null);
+      setMessages([]);
+      loadConversations();
+      navigate('/messages');
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to leave group.');
+    }
   };
 
   return (
@@ -326,6 +361,12 @@ export function MessagesPage() {
                 </button>
               )}
             </div>
+
+            {threadError && (
+              <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+                {threadError}
+              </div>
+            )}
 
             <div className="flex-1 space-y-3 overflow-y-auto p-4">
               {messages.map((msg) => {

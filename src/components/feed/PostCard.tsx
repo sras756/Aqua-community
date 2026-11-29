@@ -123,7 +123,8 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
   const postUrl = post.communitySlug ? `/c/${post.communitySlug}/post/${post.id}` : `/post/${post.id}`;
 
   const handleShare = async () => {
-    const url = `${window.location.origin}${postUrl}`;
+    const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+    const url = `${window.location.origin}${base}${postUrl}`;
     if (navigator.share) {
       try {
         await navigator.share({ title: post.title, url });
@@ -132,9 +133,13 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
         // Fallback to clipboard copy
       }
     }
-    await navigator.clipboard.writeText(url);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setErrorMsg('Unable to copy link to clipboard');
+    }
   };
 
   const submitReport = async (e: React.FormEvent) => {

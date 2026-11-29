@@ -1,10 +1,5 @@
 import { getDriveAccessToken, getFreshIdToken } from './firebase';
 import {
-  adminCreateAnnouncement,
-  adminResolveReport,
-  adminSuspendUser,
-  adminToggleAnnouncement,
-  adminUpdateTicket,
   castVote,
   completeOnboarding,
   createComment,
@@ -24,7 +19,6 @@ import {
   deleteWatchlistItem,
   editMessage,
   FirestoreApiError,
-  getAdminOverview,
   getCommunityDetail,
   getCommunityManage,
   getExplore,
@@ -221,18 +215,6 @@ async function dispatchFirestoreRoute(
 
   if (path === '/api/reports' && method === 'POST') return createReport(body);
   if (path === '/api/support-tickets' && method === 'POST') return createSupportTicket(body);
-
-  // Admin
-  if (path === '/api/admin/overview' && method === 'GET') return getAdminOverview();
-  m = path.match(/^\/api\/admin\/users\/([^/]+)\/suspend$/);
-  if (m && method === 'POST') return adminSuspendUser(decodeURIComponent(m[1]), body);
-  m = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
-  if (m && method === 'POST') return adminResolveReport(decodeURIComponent(m[1]), body);
-  m = path.match(/^\/api\/admin\/tickets\/([^/]+)$/);
-  if (m && method === 'POST') return adminUpdateTicket(decodeURIComponent(m[1]), body);
-  if (path === '/api/admin/announcements' && method === 'POST') return adminCreateAnnouncement(body);
-  m = path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
-  if (m && method === 'PATCH') return adminToggleAnnouncement(decodeURIComponent(m[1]), body);
 
   return undefined;
 }

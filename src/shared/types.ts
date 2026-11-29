@@ -393,3 +393,31 @@ export interface GitHubRepoItem {
   updatedAt: string;
   isPrivate: boolean;
 }
+
+export interface AiAdminFlaggedItem {
+  targetType: 'post' | 'report';
+  targetId: string;
+  title: string;
+  riskLevel: 'low' | 'medium' | 'high';
+  reason: string;
+  recommendedAction: 'approve' | 'remove' | 'lock' | 'resolve' | 'dismiss' | 'keep';
+}
+
+export interface AiAdminAuditResult {
+  healthStatus: 'healthy' | 'attention' | 'critical';
+  executiveSummary: string;
+  flaggedItems: AiAdminFlaggedItem[];
+  policySuggestions: string[];
+  analyzedPosts: number;
+  analyzedReports: number;
+  generatedAt: string;
+}
+
+export interface AiAdminAssistResult {
+  reply: string;
+  suggestedWelcomeMessage: string;
+  suggestedRule: { title: string; description: string } | null;
+  suggestedFlairs: string[];
+  generatedAt: string;
+}
+

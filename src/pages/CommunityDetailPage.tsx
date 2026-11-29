@@ -26,6 +26,7 @@ export function CommunityDetailPage() {
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const loadCommunity = useCallback(async () => {
     if (!slug) return;
@@ -56,12 +57,17 @@ export function CommunityDetailPage() {
       await loginWithGoogle();
       return;
     }
-    if (community.membershipStatus === 'active') {
-      await apiFetch(`/api/communities/${community.slug}/leave`, { method: 'POST' });
-    } else {
-      await apiFetch(`/api/communities/${community.slug}/join`, { method: 'POST' });
+    setActionError('');
+    try {
+      if (community.membershipStatus === 'active') {
+        await apiFetch(`/api/communities/${community.slug}/leave`, { method: 'POST' });
+      } else {
+        await apiFetch(`/api/communities/${community.slug}/join`, { method: 'POST' });
+      }
+      await loadCommunity();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update community membership.');
     }
-    await loadCommunity();
   };
 
   if (loading) {
@@ -189,6 +195,12 @@ export function CommunityDetailPage() {
       {/* Main Content + Sidebar */}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-4">
+          {actionError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              {actionError}
+            </div>
+          )}
+
           {community.isArchived && (
             <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
               <Archive className="h-4 w-4 shrink-0" />

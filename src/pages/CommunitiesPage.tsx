@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search } from 'lucide-react';
+import { AlertTriangle, Plus, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { DIVISION_META, type DivisionId } from '../shared/taxonomy';
@@ -18,6 +18,7 @@ export function CommunitiesPage() {
   const [division, setDivision] = useState<'all' | DivisionId>('all');
   const [sort, setSort] = useState<'members' | 'activity' | 'new'>('members');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const [createOpen, setCreateOpen] = useState(searchParams.get('create') === '1');
   const [formDivision, setFormDivision] = useState<DivisionId>('technology');
@@ -34,12 +35,15 @@ export function CommunitiesPage() {
 
   const loadCommunities = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const qs = new URLSearchParams({ sort });
       if (division !== 'all') qs.set('division', division);
       if (query.trim()) qs.set('q', query.trim());
       const data = await apiFetch<{ communities: Community[] }>(`/api/communities?${qs.toString()}`);
       setCommunities(data.communities || []);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load communities right now.');
     } finally {
       setLoading(false);
     }
@@ -157,13 +161,29 @@ export function CommunitiesPage() {
       </div>
 
       {/* Directory Grid */}
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={loadCommunities}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
             <div key={n} className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
           ))}
         </div>
-      ) : communities.length === 0 ? (
+      ) : communities.length === 0 && !error ? (
         <EmptyState
           title="No communities found"
           description="Create the first community in Entertainment or Technology to get started."

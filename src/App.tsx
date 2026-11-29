@@ -1,11 +1,11 @@
 import React from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { EmptyState } from './components/ui/EmptyState';
 import { AuthProvider } from './contexts/AuthContext';
 import { RealtimeProvider } from './contexts/RealtimeContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { AdminPage } from './pages/AdminPage';
+import { AiAdminPage } from './pages/AiAdminPage';
 import { BookmarksPage } from './pages/BookmarksPage';
 import { CommunitiesPage } from './pages/CommunitiesPage';
 import { CommunityDetailPage } from './pages/CommunityDetailPage';
@@ -63,7 +63,7 @@ class ErrorBoundary extends React.Component<
             </p>
             <button
               type="button"
-              onClick={() => window.location.assign('/')}
+              onClick={() => window.location.assign(import.meta.env.BASE_URL || '/')}
               className="mt-4 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700"
             >
               Return Home
@@ -112,7 +112,8 @@ export default function App() {
                   <Route path="/bookmarks" element={<BookmarksPage />} />
                   <Route path="/search" element={<SearchPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/admin" element={<AdminPage />} />
+                  <Route path="/ai-admin" element={<AiAdminPage />} />
+                  <Route path="/admin" element={<Navigate to="/ai-admin" replace />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/guidelines" element={<GuidelinesPage />} />
                   <Route path="/terms" element={<TermsPage />} />

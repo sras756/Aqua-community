@@ -20,6 +20,7 @@ export function PostDetailPage() {
   const [commentSort, setCommentSort] = useState<'best' | 'new' | 'old'>('best');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -55,43 +56,64 @@ export function PostDetailPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!post) return;
-    await apiFetch(`/api/posts/${post.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        title: editTitle,
-        body: editBody,
-        flair: editFlair,
-        isSpoiler: editSpoiler,
-      }),
-    });
-    setEditOpen(false);
-    loadPost();
+    setActionError('');
+    try {
+      await apiFetch(`/api/posts/${post.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle,
+          body: editBody,
+          flair: editFlair,
+          isSpoiler: editSpoiler,
+        }),
+      });
+      setEditOpen(false);
+      loadPost();
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update post.');
+    }
   };
 
   const handleDeletePost = async () => {
     if (!post) return;
-    await apiFetch(`/api/posts/${post.id}`, { method: 'DELETE' });
-    setDeleteOpen(false);
-    navigate(community ? `/c/${community.slug}` : `/u/${post.authorUsername}`);
+    setActionError('');
+    try {
+      await apiFetch(`/api/posts/${post.id}`, { method: 'DELETE' });
+      setDeleteOpen(false);
+      navigate(community ? `/c/${community.slug}` : `/u/${post.authorUsername}`);
+    } catch (err: any) {
+      setDeleteOpen(false);
+      setActionError(err?.message || 'Failed to delete post.');
+    }
   };
 
   const handleModAction = async (action: 'pin' | 'unpin' | 'lock' | 'unlock') => {
     if (!post || !community) return;
-    await apiFetch(`/api/communities/${community.slug}/mod/posts/${post.id}`, {
-      method: 'POST',
-      body: JSON.stringify({ action }),
-    });
-    loadPost();
+    setActionError('');
+    try {
+      await apiFetch(`/api/communities/${community.slug}/mod/posts/${post.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      });
+      loadPost();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to apply moderation action.');
+    }
   };
 
   const handleToggleProfilePin = async () => {
     if (!post) return;
-    const isPinnedToProfile = profile?.pinnedPostId === post.id;
-    await apiFetch('/api/users/me/pin-post', {
-      method: 'POST',
-      body: JSON.stringify({ postId: isPinnedToProfile ? null : post.id }),
-    });
-    await refreshProfile();
+    setActionError('');
+    try {
+      const isPinnedToProfile = profile?.pinnedPostId === post.id;
+      await apiFetch('/api/users/me/pin-post', {
+        method: 'POST',
+        body: JSON.stringify({ postId: isPinnedToProfile ? null : post.id }),
+      });
+      await refreshProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update pinned post.');
+    }
   };
 
   if (loading) {
@@ -201,6 +223,12 @@ export function PostDetailPage() {
           )}
         </div>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
 
       <PostCard post={post} onUpdated={setPost} />
 

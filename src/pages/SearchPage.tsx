@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import type { Community, Post, ShowcaseProject, UserProfile } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
@@ -17,8 +17,10 @@ export function SearchPage() {
     projects: ShowcaseProject[];
   }>({ posts: [], communities: [], users: [], projects: [] });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const runSearch = async (qText: string) => {
+    setError('');
     if (!qText.trim()) {
       setResults({ posts: [], communities: [], users: [], projects: [] });
       return;
@@ -27,6 +29,8 @@ export function SearchPage() {
     try {
       const data = await apiFetch<typeof results>(`/api/search?q=${encodeURIComponent(qText.trim())}`);
       setResults(data);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to complete search right now.');
     } finally {
       setLoading(false);
     }
@@ -87,6 +91,22 @@ export function SearchPage() {
           </button>
         ))}
       </div>
+
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={() => runSearch(searchParams.get('q') || query)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />

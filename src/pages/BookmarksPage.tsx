@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Bookmark, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, Bookmark, RefreshCw, Search } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import type { Post } from '../shared/types';
@@ -13,14 +13,28 @@ export function BookmarksPage() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadBookmarks = useCallback(async () => {
+    if (!profile) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const d = await apiFetch<{ posts: Post[] }>('/api/bookmarks');
+      setPosts(d.posts || []);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load saved bookmarks.');
+    } finally {
+      setLoading(false);
+    }
+  }, [profile]);
 
   useEffect(() => {
-    if (!profile) return;
-    setLoading(true);
-    apiFetch<{ posts: Post[] }>('/api/bookmarks')
-      .then((d) => setPosts(d.posts || []))
-      .finally(() => setLoading(false));
-  }, [profile]);
+    loadBookmarks();
+  }, [loadBookmarks]);
 
   if (!profile) {
     return (
@@ -80,9 +94,25 @@ export function BookmarksPage() {
         </select>
       </div>
 
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {error}
+          </span>
+          <button
+            type="button"
+            onClick={loadBookmarks}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 && !error ? (
         <EmptyState
           title="No saved posts"
           description="Use the Save button on any post to keep tutorials, prompts, and discussions handy."

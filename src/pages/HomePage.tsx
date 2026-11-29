@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Code2, Gamepad2, Megaphone, MessageSquarePlus, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, Code2, Gamepad2, Megaphone, MessageSquarePlus, Plus, RefreshCw, Sparkles } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
@@ -20,9 +20,11 @@ export function HomePage() {
   const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
   const [source, setSource] = useState<'all' | 'community' | 'standalone'>('all');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const qs = new URLSearchParams({ sort, mode: feedMode, source });
       if (division !== 'all') qs.set('division', division);
@@ -31,6 +33,8 @@ export function HomePage() {
       );
       setPosts(data.posts || []);
       setAnnouncements(data.announcements || []);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load feed right now.');
     } finally {
       setLoading(false);
     }
@@ -205,6 +209,22 @@ export function HomePage() {
         </div>
 
         {/* Feed Stream */}
+        {error && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {error}
+            </span>
+            <button
+              type="button"
+              onClick={loadFeed}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Retry
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <div className="space-y-4">
             {[1, 2, 3].map((n) => (
@@ -214,7 +234,7 @@ export function HomePage() {
               />
             ))}
           </div>
-        ) : posts.length === 0 ? (
+        ) : posts.length === 0 && !error ? (
           <EmptyState
             title={
               feedMode === 'personal'
@@ -250,11 +270,14 @@ export function HomePage() {
       {/* Right Context Column */}
       <aside className="space-y-4">
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <div className="relative h-32">
+          <div className="relative h-32 bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
             <img
-              src="/src/assets/images/aqua_hero_banner_1795875406970.jpg"
+              src={`${import.meta.env.BASE_URL}src/assets/images/aqua_hero_banner_1795875406970.jpg`}
               alt="Aqua Community by Aqua Studio"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
               className="h-full w-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/20 to-transparent" />

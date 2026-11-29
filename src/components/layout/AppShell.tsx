@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
+  Bot,
   Compass,
   FolderGit2,
   Home,
@@ -12,7 +13,6 @@ import {
   Moon,
   Plus,
   Settings,
-  Shield,
   Sun,
   Tv,
   Users,
@@ -45,10 +45,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: '/messages', label: 'Messages', icon: MessageCircle },
           { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
           { to: '/settings', label: 'Settings', icon: Settings },
+          { to: '/ai-admin', label: 'AI Admin', icon: Bot },
         ]
-      : []),
-    ...(profile?.role === 'admin'
-      ? [{ to: '/admin', label: 'Admin Console', icon: Shield }]
       : []),
   ];
 
@@ -83,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               end
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'text-sky-600 dark:text-sky-400' : ''
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
@@ -93,7 +91,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               to="/explore"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'text-sky-600 dark:text-sky-400' : ''
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
@@ -103,27 +101,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               to="/c"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'text-sky-600 dark:text-sky-400' : ''
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
               Communities
             </NavLink>
             <NavLink
-              to="/messages"
+              to="/showcase"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'text-sky-600 dark:text-sky-400' : ''
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
-              Messages
+              Showcase
             </NavLink>
             <NavLink
               to="/search"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'text-sky-600 dark:text-sky-400' : ''
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
@@ -155,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Left Workspace Sidebar */}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block bg-white p-4 dark:bg-slate-950' : 'hidden'
+            mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 dark:bg-slate-950' : 'hidden'
           } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:h-[calc(100vh-7rem)] lg:w-60 lg:bg-transparent lg:p-0`}
         >
           <div className="flex h-full flex-col justify-between">

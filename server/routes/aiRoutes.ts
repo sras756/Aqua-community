@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { Router } from 'express';
 import { z } from 'zod';
+import { requireAuth, type AuthRequest } from '../auth.ts';
 import type { TrendingTopicItem } from '../../src/shared/types.ts';
 
 export const aiRoutes = Router();
@@ -171,45 +172,7 @@ aiRoutes.post('/ai/trending-topics', async (req, res) => {
       },
     };
 
-    const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
-      { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-      { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
-      { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
-    ];
-
-    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
-    let lastError: any = null;
-
-    for (let i = 0; i < attempts.length; i++) {
-      const attempt = attempts[i];
-      try {
-        response = await ai.models.generateContent({
-          model: attempt.model,
-          contents: prompt,
-          config: {
-            ...schemaConfig,
-            thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
-          },
-        });
-        break;
-      } catch (err: any) {
-        lastError = err;
-        const status = typeof err?.status === 'number' ? err.status : 0;
-        const msg = String(err?.message || '');
-        const isTransient = status === 503 || status === 429 || msg.includes('503') || msg.includes('UNAVAILABLE');
-        if (!isTransient || i === attempts.length - 1) {
-          throw err;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 400 * (i + 1)));
-      }
-    }
-
-    if (!response) {
-      throw lastError ?? new Error('Gemini topic analysis failed');
-    }
-
-    const rawText = (response.text ?? '{"topics":[]}').trim();
-    const json = JSON.parse(rawText) as { topics?: any[] };
+    const json = await generateStructuredJson<{ topics?: any[] }>(ai, prompt, schemaConfig);
     const items = Array.isArray(json.topics) ? json.topics : [];
 
     const topics: TrendingTopicItem[] = items
@@ -259,3 +222,341 @@ aiRoutes.post('/ai/trending-topics', async (req, res) => {
     return res.status(status).json({ error: message });
   }
 });
+
+async function generateStructuredJson<T>(
+  ai: GoogleGenAI,
+  prompt: string,
+  schemaConfig: Record<string, any>,
+): Promise<T> {
+  const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel }> = [
+    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW },
+    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL },
+  ];
+
+  let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+  let lastError: any = null;
+
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    try {
+      response = await ai.models.generateContent({
+        model: attempt.model,
+        contents: prompt,
+        config: {
+          ...schemaConfig,
+          thinkingConfig: { thinkingLevel: attempt.thinkingLevel },
+        },
+      });
+      break;
+    } catch (err: any) {
+      lastError = err;
+      const status = typeof err?.status === 'number' ? err.status : 0;
+      const msg = String(err?.message || '');
+      const isTransient = status === 503 || status === 429 || msg.includes('503') || msg.includes('UNAVAILABLE');
+      if (!isTransient || i === attempts.length - 1) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400 * (i + 1)));
+    }
+  }
+
+  if (!response) {
+    throw lastError ?? new Error('Gemini request failed');
+  }
+
+  const rawText = (response.text ?? '{}').trim();
+  return JSON.parse(rawText) as T;
+}
+
+const adminAuditSchema = z.object({
+  scopeName: z.string().min(1).max(120),
+  posts: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(120),
+        title: z.string().min(1).max(250),
+        body: z.string().max(1200).optional().default(''),
+        authorUsername: z.string().max(60).optional().default('member'),
+        approvalStatus: z.string().max(40).optional().default('approved'),
+        isSpoiler: z.boolean().optional().default(false),
+        isLocked: z.boolean().optional().default(false),
+        score: z.number().optional().default(0),
+        commentCount: z.number().optional().default(0),
+      }),
+    )
+    .max(40),
+  reports: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(120),
+        targetType: z.string().max(40),
+        targetId: z.string().max(120),
+        reason: z.string().max(240),
+        details: z.string().max(500).optional().default(''),
+        status: z.string().max(40).optional().default('open'),
+      }),
+    )
+    .max(30)
+    .optional()
+    .default([]),
+});
+
+aiRoutes.post('/ai/admin-audit', requireAuth, async (req: AuthRequest, res) => {
+  const parsed = adminAuditSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid audit payload' });
+  }
+
+  const { scopeName, posts, reports } = parsed.data;
+  if (posts.length === 0 && reports.length === 0) {
+    return res.json({
+      healthStatus: 'healthy',
+      executiveSummary: `No posts or open reports were found in ${scopeName} to audit yet.`,
+      flaggedItems: [],
+      policySuggestions: [],
+      analyzedPosts: 0,
+      analyzedReports: 0,
+      generatedAt: new Date().toISOString(),
+    });
+  }
+
+  let ai: GoogleGenAI;
+  try {
+    ai = getGeminiClient();
+  } catch {
+    return res.status(503).json({
+      error: 'Gemini API key is not configured on the server.',
+    });
+  }
+
+  try {
+    const cleanPosts = posts.slice(0, 35).map((p) => ({
+      id: p.id,
+      title: p.title.trim(),
+      body: p.body.trim().slice(0, 350),
+      author: p.authorUsername,
+      approvalStatus: p.approvalStatus,
+      isSpoiler: p.isSpoiler,
+      isLocked: p.isLocked,
+      score: Math.round(p.score),
+      comments: Math.round(p.commentCount),
+    }));
+    const cleanReports = reports.slice(0, 25).map((r) => ({
+      id: r.id,
+      targetType: r.targetType,
+      targetId: r.targetId,
+      reason: r.reason.trim(),
+      details: r.details.trim().slice(0, 250),
+      status: r.status,
+    }));
+
+    const prompt = [
+      `You are the AI Community Admin for "${scopeName}" on Aqua Community.`,
+      'Audit ONLY the real posts and reports provided below for safety, spam, unmarked spoilers, harassment, pending approvals, or rule issues.',
+      'Rules:',
+      '- Never invent fake posts, fake usernames, or fake IDs. Every flagged item MUST reference an exact id from the supplied posts or reports.',
+      '- If everything looks healthy and safe, return an empty flaggedItems array and healthStatus "healthy".',
+      '- For pending posts that look constructive and safe, you may include them with riskLevel "low" and recommendedAction "approve".',
+      '- For open reports, recommend "resolve" or "dismiss" based on evidence.',
+      '- Keep executiveSummary concise (1-3 sentences) and policySuggestions strictly practical (max 3 items).',
+      '',
+      'Posts JSON:',
+      JSON.stringify(cleanPosts),
+      '',
+      'Reports JSON:',
+      JSON.stringify(cleanReports),
+    ].join('\n');
+
+    const schemaConfig = {
+      systemInstruction:
+        'You are an objective, accurate AI community moderator and administrator. Output strictly valid JSON matching the schema.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          healthStatus: { type: Type.STRING, description: 'healthy, attention, or critical' },
+          executiveSummary: { type: Type.STRING },
+          flaggedItems: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                targetType: { type: Type.STRING, description: 'post or report' },
+                targetId: { type: Type.STRING },
+                title: { type: Type.STRING },
+                riskLevel: { type: Type.STRING, description: 'low, medium, or high' },
+                reason: { type: Type.STRING },
+                recommendedAction: {
+                  type: Type.STRING,
+                  description: 'approve, remove, lock, resolve, dismiss, or keep',
+                },
+              },
+              required: ['targetType', 'targetId', 'title', 'riskLevel', 'reason', 'recommendedAction'],
+            },
+          },
+          policySuggestions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: ['healthStatus', 'executiveSummary', 'flaggedItems', 'policySuggestions'],
+      },
+    };
+
+    const raw = await generateStructuredJson<{
+      healthStatus?: string;
+      executiveSummary?: string;
+      flaggedItems?: any[];
+      policySuggestions?: string[];
+    }>(ai, prompt, schemaConfig);
+
+    const validPostIds = new Set(cleanPosts.map((p) => p.id));
+    const validReportIds = new Set(cleanReports.map((r) => r.id));
+
+    const flaggedItems = (Array.isArray(raw.flaggedItems) ? raw.flaggedItems : [])
+      .map((item) => {
+        const targetType: 'post' | 'report' = item?.targetType === 'report' ? 'report' : 'post';
+        const targetId = String(item?.targetId || '').trim();
+        const exists = targetType === 'post' ? validPostIds.has(targetId) : validReportIds.has(targetId);
+        if (!exists) return null;
+
+        const riskLevel =
+          item?.riskLevel === 'high' || item?.riskLevel === 'medium' ? item.riskLevel : 'low';
+        const allowedActions = ['approve', 'remove', 'lock', 'resolve', 'dismiss', 'keep'] as const;
+        const recommendedAction = allowedActions.includes(item?.recommendedAction)
+          ? (item.recommendedAction as (typeof allowedActions)[number])
+          : 'keep';
+
+        return {
+          targetType,
+          targetId,
+          title: String(item?.title || targetId).trim().slice(0, 140),
+          riskLevel,
+          reason: String(item?.reason || '').trim().slice(0, 260),
+          recommendedAction,
+        };
+      })
+      .filter((v): v is NonNullable<typeof v> => Boolean(v))
+      .slice(0, 12);
+
+    const healthStatus =
+      raw.healthStatus === 'critical' || raw.healthStatus === 'attention'
+        ? raw.healthStatus
+        : 'healthy';
+
+    return res.json({
+      healthStatus,
+      executiveSummary: String(raw.executiveSummary || 'Audit complete.').trim().slice(0, 500),
+      flaggedItems,
+      policySuggestions: (Array.isArray(raw.policySuggestions) ? raw.policySuggestions : [])
+        .map((s) => String(s).trim().slice(0, 200))
+        .filter(Boolean)
+        .slice(0, 4),
+      analyzedPosts: cleanPosts.length,
+      analyzedReports: cleanReports.length,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    const message = err?.message || 'AI Admin audit failed';
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+    return res.status(status).json({ error: message });
+  }
+});
+
+const adminAssistSchema = z.object({
+  instruction: z.string().trim().min(3).max(800),
+  community: z
+    .object({
+      name: z.string().max(80),
+      division: z.string().max(40),
+      category: z.string().max(80),
+      description: z.string().max(500).optional().default(''),
+      welcomeMessage: z.string().max(500).optional().default(''),
+      flairs: z.array(z.string().max(40)).max(20).optional().default([]),
+      rules: z
+        .array(z.object({ title: z.string().max(100), description: z.string().max(300) }))
+        .max(20)
+        .optional()
+        .default([]),
+    })
+    .optional(),
+});
+
+aiRoutes.post('/ai/admin-assist', requireAuth, async (req: AuthRequest, res) => {
+  const parsed = adminAssistSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid assistant request' });
+  }
+
+  let ai: GoogleGenAI;
+  try {
+    ai = getGeminiClient();
+  } catch {
+    return res.status(503).json({
+      error: 'Gemini API key is not configured on the server.',
+    });
+  }
+
+  const { instruction, community } = parsed.data;
+  try {
+    const prompt = [
+      'You are the AI Admin Copilot for Aqua Community (a platform for anime/drama fans and software/game creators).',
+      'Help the user with community administration, moderation policies, welcome messages, or post flairs.',
+      community
+        ? `Target Community Context:\n${JSON.stringify(community)}`
+        : 'Context: General Aqua Community administration.',
+      '',
+      `User Request: ${instruction}`,
+      '',
+      'Provide a concise helpful reply. Only fill suggestedWelcomeMessage, suggestedRule, or suggestedFlairs if relevant to the user request; otherwise leave them empty/null.',
+    ].join('\n');
+
+    const schemaConfig = {
+      systemInstruction:
+        'You are a practical, clear AI Community Admin assistant. Return strictly valid JSON matching the schema.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          reply: { type: Type.STRING },
+          suggestedWelcomeMessage: { type: Type.STRING },
+          suggestedRuleTitle: { type: Type.STRING },
+          suggestedRuleDescription: { type: Type.STRING },
+          suggestedFlairs: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+        required: ['reply', 'suggestedWelcomeMessage', 'suggestedRuleTitle', 'suggestedRuleDescription', 'suggestedFlairs'],
+      },
+    };
+
+    const raw = await generateStructuredJson<{
+      reply?: string;
+      suggestedWelcomeMessage?: string;
+      suggestedRuleTitle?: string;
+      suggestedRuleDescription?: string;
+      suggestedFlairs?: string[];
+    }>(ai, prompt, schemaConfig);
+
+    const ruleTitle = String(raw.suggestedRuleTitle || '').trim().slice(0, 80);
+    const ruleDesc = String(raw.suggestedRuleDescription || '').trim().slice(0, 280);
+
+    return res.json({
+      reply: String(raw.reply || '').trim().slice(0, 1500),
+      suggestedWelcomeMessage: String(raw.suggestedWelcomeMessage || '').trim().slice(0, 400),
+      suggestedRule: ruleTitle && ruleDesc ? { title: ruleTitle, description: ruleDesc } : null,
+      suggestedFlairs: (Array.isArray(raw.suggestedFlairs) ? raw.suggestedFlairs : [])
+        .map((f) => String(f).trim().slice(0, 32))
+        .filter(Boolean)
+        .slice(0, 8),
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    const message = err?.message || 'AI Admin copilot failed';
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+    return res.status(status).json({ error: message });
+  }
+});
+

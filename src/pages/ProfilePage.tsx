@@ -61,6 +61,7 @@ export function ProfilePage() {
   const [communities, setCommunities] = useState<Community[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
 
   // Connections (Followers / Following) Modal
   const [connectionsModal, setConnectionsModal] = useState<'followers' | 'following' | null>(null);
@@ -151,14 +152,24 @@ export function ProfilePage() {
       await loginWithGoogle();
       return;
     }
-    await apiFetch(`/api/users/${userProfile.uid}/follow`, { method: 'POST' });
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch(`/api/users/${userProfile.uid}/follow`, { method: 'POST' });
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update follow status.');
+    }
   };
 
   const handleBlock = async () => {
     if (!userProfile || !selfProfile) return;
-    await apiFetch(`/api/users/${userProfile.uid}/block`, { method: 'POST' });
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch(`/api/users/${userProfile.uid}/block`, { method: 'POST' });
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update block status.');
+    }
   };
 
   const handleMessage = async () => {
@@ -167,33 +178,43 @@ export function ProfilePage() {
       await loginWithGoogle();
       return;
     }
-    const data = await apiFetch<{ conversation: { id: string } }>('/api/conversations', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'direct', participantUids: [userProfile.uid] }),
-    });
-    navigate(`/messages/${data.conversation.id}`);
+    setActionError('');
+    try {
+      const data = await apiFetch<{ conversation: { id: string } }>('/api/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'direct', participantUids: [userProfile.uid] }),
+      });
+      navigate(`/messages/${data.conversation.id}`);
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to start direct message.');
+    }
   };
 
   const handleAddWatchlist = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/watchlists', {
-      method: 'POST',
-      body: JSON.stringify({
-        mediaType: wMediaType,
-        title: wTitle.trim(),
-        status: wStatus,
-        progress: Number(wProgress) || 0,
-        totalEpisodes: wTotal ? Number(wTotal) : null,
-        rating: wRating ? Number(wRating) : null,
-        notes: wNotes.trim(),
-        isFavourite: wFav,
-        visibility: wVisibility,
-      }),
-    });
-    setWatchlistModalOpen(false);
-    setWTitle('');
-    setWNotes('');
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch('/api/watchlists', {
+        method: 'POST',
+        body: JSON.stringify({
+          mediaType: wMediaType,
+          title: wTitle.trim(),
+          status: wStatus,
+          progress: Number(wProgress) || 0,
+          totalEpisodes: wTotal ? Number(wTotal) : null,
+          rating: wRating ? Number(wRating) : null,
+          notes: wNotes.trim(),
+          isFavourite: wFav,
+          visibility: wVisibility,
+        }),
+      });
+      setWatchlistModalOpen(false);
+      setWTitle('');
+      setWNotes('');
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to save watchlist entry.');
+    }
   };
 
   const handleUpdateWatchlist = async (
@@ -213,45 +234,60 @@ export function ProfilePage() {
   };
 
   const handleDeleteWatchlist = async (id: string) => {
-    await apiFetch(`/api/watchlists/${id}`, { method: 'DELETE' });
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch(`/api/watchlists/${id}`, { method: 'DELETE' });
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to remove watchlist entry.');
+    }
   };
 
   const handleTogglePinPost = async (postId: string | null) => {
-    await apiFetch('/api/users/me/pin-post', {
-      method: 'POST',
-      body: JSON.stringify({ postId }),
-    });
-    await refreshProfile();
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch('/api/users/me/pin-post', {
+        method: 'POST',
+        body: JSON.stringify({ postId }),
+      });
+      await refreshProfile();
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update pinned post.');
+    }
   };
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/projects', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: pTitle.trim(),
-        tagline: pTagline.trim(),
-        description: pDesc.trim(),
-        techStack: pStack
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        category: pCategory,
-        status: pStatus,
-        githubUrl: pGithub.trim(),
-        demoUrl: pDemo.trim(),
-        driveAttachment: pDrive,
-      }),
-    });
-    setProjectModalOpen(false);
-    setPTitle('');
-    setPTagline('');
-    setPDesc('');
-    setPStack('');
-    setPDrive(null);
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch('/api/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: pTitle.trim(),
+          tagline: pTagline.trim(),
+          description: pDesc.trim(),
+          techStack: pStack
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          category: pCategory,
+          status: pStatus,
+          githubUrl: pGithub.trim(),
+          demoUrl: pDemo.trim(),
+          driveAttachment: pDrive,
+        }),
+      });
+      setProjectModalOpen(false);
+      setPTitle('');
+      setPTagline('');
+      setPDesc('');
+      setPStack('');
+      setPDrive(null);
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to publish project.');
+    }
   };
 
   const handleVoteProject = async (project: ShowcaseProject) => {
@@ -259,17 +295,27 @@ export function ProfilePage() {
       await loginWithGoogle();
       return;
     }
-    const nextVal = project.userVote === 1 ? 0 : 1;
-    await apiFetch('/api/votes', {
-      method: 'POST',
-      body: JSON.stringify({ targetType: 'project', targetId: project.id, value: nextVal }),
-    });
-    loadProfile();
+    setActionError('');
+    try {
+      const nextVal = project.userVote === 1 ? 0 : 1;
+      await apiFetch('/api/votes', {
+        method: 'POST',
+        body: JSON.stringify({ targetType: 'project', targetId: project.id, value: nextVal }),
+      });
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to cast vote.');
+    }
   };
 
   const handleDeleteProject = async (id: string) => {
-    await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
-    loadProfile();
+    setActionError('');
+    try {
+      await apiFetch(`/api/projects/${id}`, { method: 'DELETE' });
+      loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to delete project.');
+    }
   };
 
   if (loading) {
@@ -442,6 +488,12 @@ export function ProfilePage() {
           )}
         </div>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">

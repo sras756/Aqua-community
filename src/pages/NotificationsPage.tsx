@@ -12,6 +12,7 @@ export function NotificationsPage() {
   const { profile, loginWithGoogle } = useAuth();
   const { notifications, refreshNotifications } = useRealtime();
   const [filter, setFilter] = useState<'all' | 'unread' | 'reply' | 'message' | 'mod'>('all');
+  const [actionError, setActionError] = useState('');
 
   if (!profile) {
     return (
@@ -36,13 +37,22 @@ export function NotificationsPage() {
   });
 
   const handleMarkAllRead = async () => {
-    await apiFetch('/api/notifications/read-all', { method: 'POST' });
-    refreshNotifications();
+    setActionError('');
+    try {
+      await apiFetch('/api/notifications/read-all', { method: 'POST' });
+      refreshNotifications();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to mark notifications as read.');
+    }
   };
 
   const handleMarkOne = async (id: string) => {
-    await apiFetch(`/api/notifications/${id}/read`, { method: 'POST' });
-    refreshNotifications();
+    try {
+      await apiFetch(`/api/notifications/${id}/read`, { method: 'POST' });
+      refreshNotifications();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update notification status.');
+    }
   };
 
   return (
@@ -61,6 +71,12 @@ export function NotificationsPage() {
           Mark all read
         </button>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
         {([
