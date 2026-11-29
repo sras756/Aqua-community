@@ -1,13 +1,33 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { initializeApp, getApps } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import type { NextFunction, Request, Response } from 'express';
-import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 import { sqlite } from './db.ts';
 
+function resolveFirebaseProjectId(): string {
+  const fromEnv = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  if (fromEnv) return fromEnv;
+
+  const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(configPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
+      if (parsed.projectId) return parsed.projectId;
+    } catch {
+      // ignore invalid local config
+    }
+  }
+  return '';
+}
+
 if (!getApps().length) {
-  initializeApp({
-    projectId: firebaseConfig.projectId,
-  });
+  const projectId = resolveFirebaseProjectId();
+  initializeApp(projectId ? { projectId } : undefined);
 }
 
 export const adminAuth = getAuth();
