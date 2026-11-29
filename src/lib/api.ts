@@ -237,6 +237,12 @@ async function dispatchFirestoreRoute(
   return undefined;
 }
 
+function resolveServerUrl(path: string): string {
+  const base = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!base) return path;
+  return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { requireDriveToken?: boolean } = {},
@@ -281,7 +287,7 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(resolveServerUrl(path), {
     ...rest,
     headers,
   });
@@ -314,7 +320,7 @@ export async function uploadMediaFile(file: File): Promise<{
     throw new ApiError('Sign in to upload media.', 401);
   }
   const buffer = await file.arrayBuffer();
-  const res = await fetch('/api/uploads', {
+  const res = await fetch(resolveServerUrl('/api/uploads'), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -323,9 +329,10 @@ export async function uploadMediaFile(file: File): Promise<{
     },
     body: buffer,
   });
-  const data = await res.json();
+  const contentType = res.headers.get('content-type') || '';
+  const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    throw new ApiError(data?.error || 'Upload failed', res.status);
+    throw new ApiError(data?.error || `Upload failed (${res.status})`, res.status);
   }
   return data;
 }

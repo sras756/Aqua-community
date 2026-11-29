@@ -93,7 +93,7 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <RealtimeProvider>
-            <BrowserRouter>
+            <BrowserRouter basename={import.meta.env.BASE_URL}>
               <AppShell>
                 <Routes>
                   <Route path="/" element={<HomePage />} />
