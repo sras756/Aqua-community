@@ -17,7 +17,7 @@ export function NotificationsPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-xl font-bold">Notifications</h1>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Notifications</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Sign in to receive real-time alerts for replies, mentions, follows, and messages.
         </p>
@@ -58,7 +58,7 @@ export function NotificationsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-2xl font-bold">
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
           <Bell className="h-5 w-5 text-sky-600 dark:text-sky-400" />
           Notifications
         </h1>

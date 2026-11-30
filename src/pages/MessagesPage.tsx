@@ -151,7 +151,7 @@ export function MessagesPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-xl font-bold">Real-Time Messaging</h1>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Real-Time Messaging</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Sign in with Google to exchange private direct messages and group conversations.
         </p>
@@ -282,7 +282,7 @@ export function MessagesPage() {
       {/* Left Conversation List */}
       <div className="flex flex-col border-b border-slate-200 md:border-b-0 md:border-r dark:border-slate-800">
         <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800">
-          <h1 className="text-base font-semibold">Messages</h1>
+          <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">Messages</h1>
           <button
             type="button"
             onClick={() => setNewChatOpen(true)}
@@ -516,7 +516,7 @@ export function MessagesPage() {
                     if (activeId) sendTyping(activeId);
                   }}
                   placeholder="Write a message..."
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
                 <button
                   type="submit"
@@ -551,7 +551,7 @@ export function MessagesPage() {
                 className={`flex-1 rounded-lg border px-3 py-2 text-xs font-medium capitalize ${
                   chatType === t
                     ? 'border-sky-600 bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
-                    : 'border-slate-200 dark:border-slate-700'
+                    : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
                 {t === 'direct' ? 'Direct (1-on-1)' : 'Group Chat'}
@@ -566,7 +566,7 @@ export function MessagesPage() {
               value={groupTitle}
               onChange={(e) => setGroupTitle(e.target.value)}
               placeholder="Group title..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           )}
 
@@ -575,7 +575,7 @@ export function MessagesPage() {
             value={userSearch}
             onChange={(e) => setUserSearch(e.target.value)}
             placeholder="Search members by @username..."
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
           <div className="max-h-48 space-y-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
@@ -597,14 +597,14 @@ export function MessagesPage() {
                         );
                       }
                     }}
-                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${
-                      picked ? 'bg-sky-50 dark:bg-sky-950/40' : ''
+                    className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm text-slate-900 dark:text-slate-100 ${
+                      picked ? 'bg-sky-50 dark:bg-sky-950/40' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
                     }`}
                   >
                     <span>
                       @{u.username} · {u.displayName}
                     </span>
-                    <span className="text-xs text-sky-600">{picked ? 'Selected' : 'Select'}</span>
+                    <span className="text-xs text-sky-600 dark:text-sky-400">{picked ? 'Selected' : 'Select'}</span>
                   </button>
                 );
               })
@@ -628,17 +628,17 @@ export function MessagesPage() {
             rows={3}
             value={editText}
             onChange={(e) => setEditText(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setEditingMsg(null)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm dark:border-slate-700"
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Cancel
             </button>
-            <button type="submit" className="rounded-lg bg-sky-600 px-4 py-2 text-sm text-white">
+            <button type="submit" className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700">
               Save
             </button>
           </div>

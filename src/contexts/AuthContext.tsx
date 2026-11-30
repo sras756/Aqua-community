@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   auth,
   hasDriveAccessToken,
+  isFirebaseConfigured,
   signInWithGoogle,
   signOutUser,
 } from '../lib/firebase';
@@ -37,18 +38,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [driveConnected, setDriveConnected] = useState(false);
-  const { setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
+  const syncedUidRef = React.useRef<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
-    if (!auth.currentUser) {
+    if (!auth?.currentUser) {
+      syncedUidRef.current = null;
       setProfile(null);
       return;
     }
     try {
       const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
       setProfile(data.user);
-      if (data.user.theme === 'dark' || data.user.theme === 'light') {
-        setTheme(data.user.theme);
+      if (syncedUidRef.current !== data.user.uid) {
+        syncedUidRef.current = data.user.uid;
+        if (data.user.theme === 'dark' || data.user.theme === 'light') {
+          setTheme(data.user.theme);
+        }
       }
     } catch {
       setProfile(null);
@@ -56,12 +62,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setTheme]);
 
   useEffect(() => {
+    if (!profile || syncedUidRef.current !== profile.uid) return;
+    if (profile.theme === theme) return;
+
+    setProfile((prev) => (prev ? { ...prev, theme } : prev));
+    apiFetch<{ theme: 'light' | 'dark' }>('/api/settings/theme', {
+      method: 'PATCH',
+      body: JSON.stringify({ theme }),
+    }).catch(() => {});
+  }, [theme, profile]);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setLoading(false);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       setDriveConnected(hasDriveAccessToken());
       if (user) {
         await refreshProfile();
       } else {
+        syncedUidRef.current = null;
         setProfile(null);
       }
       setLoading(false);

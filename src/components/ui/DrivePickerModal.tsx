@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText, FolderOpen, Loader2, Search } from 'lucide-react';
 import { Modal } from './Modal';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiFetch } from '../../lib/api';
+import { getDriveAccessToken } from '../../lib/firebase';
+import { openGooglePicker } from '../../lib/googlePicker';
 import { formatBytes } from '../../lib/format';
 import type { DriveAttachment, DriveFileItem } from '../../shared/types';
 
@@ -18,9 +20,12 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
   const [query, setQuery] = useState('');
   const [files, setFiles] = useState<DriveFileItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [pickerLaunching, setPickerLaunching] = useState(false);
+  const [pickerFailed, setPickerFailed] = useState(false);
   const [error, setError] = useState('');
+  const autoLaunchedRef = useRef(false);
 
-  const loadFiles = async (searchText = '') => {
+  const loadFiles = useCallback(async (searchText = '') => {
     setLoading(true);
     setError('');
     try {
@@ -34,36 +39,124 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  const launchPicker = useCallback(async () => {
+    const token = getDriveAccessToken();
+    if (!token) {
+      return;
+    }
+    setPickerLaunching(true);
+    setPickerFailed(false);
+    setError('');
+    try {
+      const picked = await openGooglePicker(token);
+      if (picked) {
+        onSelect(picked);
+        onClose();
+      } else {
+        onClose();
+      }
+    } catch (err: any) {
+      setPickerFailed(true);
+      setError(err?.message || 'Google Picker could not open. You can browse your Drive files below.');
+      void loadFiles(query);
+    } finally {
+      setPickerLaunching(false);
+    }
+  }, [loadFiles, onClose, onSelect, query]);
 
   useEffect(() => {
-    if (open && driveConnected) {
-      loadFiles();
+    if (!open) {
+      autoLaunchedRef.current = false;
+      setPickerFailed(false);
+      setPickerLaunching(false);
+      setError('');
+      return;
     }
-  }, [open, driveConnected]);
+
+    if (driveConnected && getDriveAccessToken() && !autoLaunchedRef.current) {
+      autoLaunchedRef.current = true;
+      void launchPicker();
+    }
+  }, [open, driveConnected, launchPicker]);
+
+  const handleConnectAndOpenPicker = async () => {
+    setError('');
+    try {
+      await loginWithGoogle();
+      if (getDriveAccessToken()) {
+        autoLaunchedRef.current = true;
+        await launchPicker();
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Google sign-in failed.');
+    }
+  };
+
+  if (!open) return null;
+
+  // When Google Picker dialog is active, keep our React modal hidden so Picker renders cleanly on top
+  if (pickerLaunching && !pickerFailed) {
+    return null;
+  }
 
   return (
-    <Modal open={open} onClose={onClose} title="Attach from Google Drive" maxWidth="max-w-xl">
-      {!driveConnected ? (
+    <Modal open={open} onClose={onClose} title="Google Picker — Attach from Drive" maxWidth="max-w-xl">
+      {!driveConnected || !getDriveAccessToken() ? (
         <div className="space-y-4 py-4 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+            <FolderOpen className="h-5 w-5" />
+          </div>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Connect your Google account to browse and attach files directly from Google Drive.
+            Sign in with Google to open Google Picker and browse, upload, or attach files from your Google Drive.
           </p>
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+              {error}
+            </div>
+          )}
           <div className="flex justify-center">
             <GoogleSignInButton
-              label="Connect Google Drive"
-              onClick={async () => {
-                await loginWithGoogle();
-              }}
+              label="Sign in with Google"
+              onClick={handleConnectAndOpenPicker}
             />
           </div>
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-3 dark:border-sky-900/60 dark:bg-sky-950/30">
+            <div className="text-xs text-slate-700 dark:text-slate-200">
+              <p className="font-semibold">Google Picker</p>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                Browse or upload files with the native Google Picker widget.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void launchPicker()}
+              disabled={pickerLaunching}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-600"
+            >
+              {pickerLaunching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FolderOpen className="h-3.5 w-3.5" />
+              )}
+              Open Google Picker
+            </button>
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
+              {error}
+            </div>
+          )}
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              loadFiles(query);
+              void loadFiles(query);
             }}
             className="flex gap-2"
           >
@@ -73,7 +166,7 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search your Google Drive files..."
+                placeholder="Or search your Google Drive files directly..."
                 className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
@@ -85,17 +178,15 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
             </button>
           </form>
 
-          {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-              {error}
-            </div>
-          )}
-
-          <div className="max-h-72 space-y-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="max-h-64 space-y-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {loading ? (
-              <p className="py-8 text-center text-sm text-slate-500">Loading Google Drive files...</p>
+              <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                Loading Google Drive files...
+              </p>
             ) : files.length === 0 ? (
-              <p className="py-8 text-center text-sm text-slate-500">No matching files found in Drive.</p>
+              <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                Click Open Google Picker above or search by filename.
+              </p>
             ) : (
               files.map((file) => (
                 <button
@@ -106,7 +197,8 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
                       fileId: file.id,
                       name: file.name,
                       mimeType: file.mimeType,
-                      webViewLink: file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`,
+                      webViewLink:
+                        file.webViewLink || `https://drive.google.com/file/d/${file.id}/view`,
                       sizeBytes: file.size ? Number(file.size) : undefined,
                     });
                     onClose();

@@ -9,6 +9,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -16,6 +17,8 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import { computeBanOutcome, evaluatePostPolicy, formatBanDurationRemaining } from '../shared/policyEngine';
+import { getUserPolicyStatus } from '../shared/ranks';
 import {
   communitySlugSchema,
   createCommentSchema,
@@ -162,6 +165,12 @@ function mapUserDoc(
     followersCount: Number(pub.followersCount || 0),
     followingCount: Number(pub.followingCount || 0),
     joinedCommunitiesCount: Number(pub.joinedCommunitiesCount || 0),
+    postCount: Number(pub.postCount || 0),
+    postBanUntil: toIsoOrNull(pub.postBanUntil),
+    postBanPermanent: Boolean(pub.postBanPermanent),
+    postBanReason: String(pub.postBanReason || ''),
+    policyStrikes: Number(pub.policyStrikes || 0),
+    lastViolationAt: toIsoOrNull(pub.lastViolationAt),
     ...(options?.isFollowing !== undefined ? { isFollowing: options.isFollowing } : {}),
     ...(options?.isBlocked !== undefined ? { isBlocked: options.isBlocked } : {}),
     privacy: priv?.privacy ? { ...DEFAULT_PRIVACY, ...priv.privacy } : { ...DEFAULT_PRIVACY },
@@ -595,7 +604,9 @@ function buildAchievements(params: {
   existing: AchievementBadge[];
   reputation: number;
   postCount: number;
+  followersCount?: number;
   projectsCount?: number;
+  hasGithubSite?: boolean;
   watchlistsCount?: number;
   communitiesOwned?: number;
 }): AchievementBadge[] {
@@ -606,12 +617,17 @@ function buildAchievements(params: {
       map.set(id, { id, label, description, earnedAt: now });
     }
   };
-  if (params.postCount >= 1) award('first_post', 'First Post', 'Published your first post on Aqua Community.');
+  if (params.postCount >= 1) award('first_post', 'First Dispatch', 'Published your first post on Aqua Community.');
+  if (params.postCount >= 5) award('prolific_writer', 'Chronicle Contributor', 'Published 5+ posts across Aqua Community.');
   if ((params.communitiesOwned || 0) >= 1) award('community_founder', 'Community Founder', 'Founded an Aqua Community space.');
-  if ((params.projectsCount || 0) >= 1) award('tech_builder', 'Tech Creator', 'Published a project showcase.');
-  if ((params.watchlistsCount || 0) >= 5) award('archivist', 'Entertainment Archivist', 'Tracked 5+ titles in Watchlists.');
+  if ((params.followersCount || 0) >= 5) award('connected_voice', 'Connected Voice', 'Reached 5+ community followers.');
+  if ((params.projectsCount || 0) >= 1) award('tech_builder', 'Tech Creator', 'Published a project to the Developer Showcase.');
+  if (params.hasGithubSite) award('github_publisher', 'Open Web Publisher', 'Published a live website from a GitHub repository.');
+  if ((params.watchlistsCount || 0) >= 5) award('archivist', 'Entertainment Archivist', 'Tracked 5+ titles in your Watchlist.');
+  if ((params.watchlistsCount || 0) >= 15) award('grand_curator', 'Grand Curator', 'Tracked 15+ titles in your Watchlist.');
   if (params.reputation >= 25) award('rising_voice', 'Rising Voice', 'Reached 25 community reputation.');
   if (params.reputation >= 100) award('pillar', 'Community Pillar', 'Reached 100 community reputation.');
+  if (params.reputation >= 250) award('luminary', 'Aqua Luminary', 'Reached 250 community reputation.');
   return Array.from(map.values()).slice(0, 25);
 }
 
@@ -690,6 +706,21 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
       handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`),
     );
     pubData.role = 'admin';
+  }
+
+  const existingAch = Array.isArray(pubData.achievements) ? (pubData.achievements as AchievementBadge[]) : [];
+  const syncedAch = buildAchievements({
+    existing: existingAch,
+    reputation: Number(pubData.reputation || 0),
+    postCount: Number(pubData.postCount || 0),
+    followersCount: Number(pubData.followersCount || 0),
+  });
+  if (syncedAch.length > existingAch.length) {
+    await updateDoc(userRef, {
+      achievements: syncedAch,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    pubData.achievements = syncedAch;
   }
 
   return {
@@ -776,6 +807,19 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
 
   await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`));
   return getOrCreateCurrentUser();
+}
+
+export async function updateUserTheme(body: unknown): Promise<{ theme: 'light' | 'dark' }> {
+  const u = requireSignedInUser();
+  const nextTheme = (body as any)?.theme === 'dark' ? 'dark' : (body as any)?.theme === 'light' ? 'light' : null;
+  if (!nextTheme) {
+    throw new FirestoreApiError('Theme must be light or dark.', 400);
+  }
+  await updateDoc(doc(db, 'usersPrivate', u.uid), {
+    theme: nextTheme,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `usersPrivate/${u.uid}`));
+  return { theme: nextTheme };
 }
 
 export async function exportUserAccountData() {
@@ -1844,12 +1888,98 @@ export async function unifiedSearch(params: URLSearchParams) {
 
 export async function createPost(body: unknown) {
   const userRow = await getCurrentUserPublicRow();
+  const policyStatus = getUserPolicyStatus({
+    postBanUntil: toIsoOrNull(userRow.postBanUntil),
+    postBanPermanent: Boolean(userRow.postBanPermanent),
+    postBanReason: String(userRow.postBanReason || ''),
+    policyStrikes: Number(userRow.policyStrikes || 0),
+    lastViolationAt: toIsoOrNull(userRow.lastViolationAt),
+  });
+
+  if (policyStatus.isPostBanned) {
+    if (policyStatus.isPermanent) {
+      throw new FirestoreApiError(
+        `Your posting privileges are permanently suspended (${policyStatus.reason}). You can still use the rest of Aqua Community, including reading, commenting, voting, watchlists, and messaging.`,
+        403,
+      );
+    }
+    const remaining = policyStatus.banUntil ? formatBanDurationRemaining(policyStatus.banUntil) : '';
+    throw new FirestoreApiError(
+      `Your posting privileges are temporarily suspended (${remaining}${policyStatus.reason ? ` — ${policyStatus.reason}` : ''}). You can still browse, comment, vote, and use all other features.`,
+      403,
+    );
+  }
+
   const parsed = createPostSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid post payload', 400);
   }
   const d = parsed.data;
   const slug = (d.communityId || '').trim().toLowerCase();
+
+  // Check automated policy & posting-velocity rules against recent activity
+  const recentPostsSnap = await getDocs(
+    query(collection(db, 'posts'), where('isDeleted', '==', false)),
+  ).catch(() => null);
+  const recentPosts = recentPostsSnap
+    ? recentPostsSnap.docs
+        .map((docSnap) => docSnap.data())
+        .filter((p) => p.authorUid === userRow.uid)
+        .map((p) => ({
+          title: String(p.title || ''),
+          createdAt: toIso(p.createdAt),
+        }))
+    : [];
+
+  const policyCheck = evaluatePostPolicy({
+    title: d.title,
+    body: d.body,
+    linkUrl: d.linkUrl,
+    vibePrompt: d.vibePrompt,
+    codeSnippet: d.codeSnippet,
+    poll: d.poll,
+    recentPosts,
+  });
+
+  if (!policyCheck.allowed) {
+    const outcome = computeBanOutcome(
+      Number(userRow.policyStrikes || 0),
+      policyCheck.severity === 'severe' ? 'severe' : 'moderate',
+    );
+    const banUntilTimestamp = outcome.postBanUntilMs
+      ? Timestamp.fromMillis(outcome.postBanUntilMs)
+      : null;
+
+    await updateDoc(doc(db, 'users', userRow.uid), {
+      policyStrikes: outcome.nextStrikes,
+      postBanPermanent: outcome.postBanPermanent,
+      postBanUntil: banUntilTimestamp,
+      postBanReason: policyCheck.reason.slice(0, 300),
+      lastViolationAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+
+    const notifId = newId('ntf');
+    await setDoc(doc(db, 'notifications', notifId), {
+      id: notifId,
+      userUid: userRow.uid,
+      type: 'system',
+      actorUid: userRow.uid,
+      actorUsername: String(userRow.username),
+      actorAvatarUrl: String(userRow.avatarUrl || ''),
+      title: `Automated Policy Action: ${outcome.banLabel}`,
+      body: `${policyCheck.reason} You can continue using the website, but uploading new posts is restricted.`.slice(0, 300),
+      link: '/settings',
+      isRead: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+
+    throw new FirestoreApiError(
+      `${policyCheck.reason} Automated system issued a ${outcome.banLabel}. You can still use the website, but uploading posts is restricted.`,
+      403,
+    );
+  }
 
   let com: DocumentData | null = null;
   if (slug) {
@@ -1949,6 +2079,7 @@ export async function createPost(body: unknown) {
     existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
     reputation: Number(userRow.reputation || 0),
     postCount: nextPostCount,
+    followersCount: Number(userRow.followersCount || 0),
   });
 
   const voteId = `post_${postId}_${userRow.uid}`;
@@ -2064,10 +2195,22 @@ export async function updatePost(postId: string, body: unknown) {
   if (title.length < 3 || title.length > 200) {
     throw new FirestoreApiError('Title must be between 3 and 200 characters.', 400);
   }
+  const nextBody = String(input.body ?? p.body).slice(0, 20000);
+
+  if (!isAdmin) {
+    const policyCheck = evaluatePostPolicy({
+      title,
+      body: nextBody,
+      linkUrl: String(p.linkUrl || ''),
+    });
+    if (!policyCheck.allowed) {
+      throw new FirestoreApiError(policyCheck.reason, 403);
+    }
+  }
 
   await updateDoc(postRef, {
     title,
-    body: String(input.body ?? p.body).slice(0, 20000),
+    body: nextBody,
     flair: String(input.flair ?? p.flair).slice(0, 40),
     isSpoiler: Boolean(input.isSpoiler ?? p.isSpoiler),
     editedAt: serverTimestamp(),
@@ -2609,6 +2752,9 @@ export async function updateWatchlistItem(id: string, body: unknown) {
   await updateDoc(
     ref,
     stripUndefined({
+      mediaType: d.mediaType !== undefined ? d.mediaType : String(cur.mediaType || 'Anime'),
+      title: d.title !== undefined ? d.title : String(cur.title || ''),
+      coverUrl: d.coverUrl !== undefined ? d.coverUrl : String(cur.coverUrl || ''),
       status: nextStatus,
       progress: nextProgress,
       totalEpisodes: nextTotal,
@@ -2761,7 +2907,9 @@ export async function createProject(body: unknown) {
     existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
     reputation: Number(userRow.reputation || 0),
     postCount: Number(userRow.postCount || 0),
+    followersCount: Number(userRow.followersCount || 0),
     projectsCount: 1,
+    hasGithubSite: d.sourceType === 'github' || Boolean(d.publishedSiteUrl),
   });
 
   const batch = writeBatch(db);

@@ -52,6 +52,12 @@ export interface UserProfile {
   followersCount: number;
   followingCount: number;
   joinedCommunitiesCount: number;
+  postCount?: number;
+  postBanUntil?: string | null;
+  postBanPermanent?: boolean;
+  postBanReason?: string;
+  policyStrikes?: number;
+  lastViolationAt?: string | null;
   isFollowing?: boolean;
   isBlocked?: boolean;
   privacy: UserPrivacySettings;
@@ -394,30 +400,39 @@ export interface GitHubRepoItem {
   isPrivate: boolean;
 }
 
-export interface AiAdminFlaggedItem {
-  targetType: 'post' | 'report';
-  targetId: string;
+export interface NewspaperArticle {
+  id: string;
   title: string;
-  riskLevel: 'low' | 'medium' | 'high';
-  reason: string;
-  recommendedAction: 'approve' | 'remove' | 'lock' | 'resolve' | 'dismiss' | 'keep';
+  summary: string;
+  url: string;
+  sourceName: string;
+  category: string;
+  publishedAt: string;
+  imageUrl: string | null;
 }
 
-export interface AiAdminAuditResult {
-  healthStatus: 'healthy' | 'attention' | 'critical';
-  executiveSummary: string;
-  flaggedItems: AiAdminFlaggedItem[];
-  policySuggestions: string[];
-  analyzedPosts: number;
-  analyzedReports: number;
+export interface AiDraftAssistResult {
+  titleSuggestions: string[];
+  suggestedFlair: string;
+  spoilerWarning: boolean;
+  spoilerReason: string;
+  clarityTips: string[];
   generatedAt: string;
 }
 
-export interface AiAdminAssistResult {
-  reply: string;
-  suggestedWelcomeMessage: string;
-  suggestedRule: { title: string; description: string } | null;
-  suggestedFlairs: string[];
+export interface AiThreadDigestResult {
+  summary: string;
+  keyTakeaways: string[];
+  mainViewpoints: string[];
+  openQuestions: string[];
+  analyzedComments: number;
   generatedAt: string;
 }
 
+export interface AiCodeReviewResult {
+  overview: string;
+  strengths: string[];
+  improvements: string[];
+  edgeCases: string[];
+  generatedAt: string;
+}

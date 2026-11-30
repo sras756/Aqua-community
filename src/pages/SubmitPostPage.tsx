@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Eye, FileText, Plus, RotateCcw, Trash2, Upload, User } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Check, Eye, FileText, Plus, RotateCcw, ShieldAlert, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
+import { formatBanDurationRemaining } from '../shared/policyEngine';
+import { getUserPolicyStatus } from '../shared/ranks';
 import {
   DIVISION_META,
   GAME_ENGINES,
@@ -11,7 +13,7 @@ import {
   type PostDivision,
   type PostType,
 } from '../shared/taxonomy';
-import type { Community, DriveAttachment, Post } from '../shared/types';
+import type { AiDraftAssistResult, Community, DriveAttachment, Post } from '../shared/types';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
@@ -37,19 +39,40 @@ function loadSavedDraft(): SavedDraft | null {
   }
 }
 
+interface PrefillState {
+  prefill?: {
+    title?: string;
+    body?: string;
+    flair?: string;
+    division?: PostDivision;
+    category?: string;
+    postType?: PostType;
+    linkUrl?: string;
+    communityId?: string;
+    devlogMilestone?: string;
+    devlogPlayableUrl?: string;
+  };
+}
+
 export function SubmitPostPage() {
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, loginWithGoogle, refreshProfile } = useAuth();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
 
-  const requestedCommunity = searchParams.get('community') || '';
-  const requestedType = searchParams.get('type') as PostType | null;
-  const initialDraft = loadSavedDraft();
+  const prefill = (location.state as PrefillState | null)?.prefill;
+  const requestedCommunity = prefill?.communityId || searchParams.get('community') || '';
+  const requestedType = prefill?.postType || (searchParams.get('type') as PostType | null);
+  const initialDraft = prefill ? null : loadSavedDraft();
 
   const [communities, setCommunities] = useState<Community[]>([]);
   const [communityId, setCommunityId] = useState(requestedCommunity);
-  const [division, setDivision] = useState<PostDivision>(initialDraft?.division || 'general');
-  const [category, setCategory] = useState<string>(initialDraft?.category || 'Personal');
+  const [division, setDivision] = useState<PostDivision>(
+    prefill?.division || initialDraft?.division || 'general',
+  );
+  const [category, setCategory] = useState<string>(
+    prefill?.category || initialDraft?.category || 'Personal',
+  );
   const [postType, setPostType] = useState<PostType>(
     requestedType && POST_TYPES.includes(requestedType)
       ? requestedType
@@ -57,9 +80,9 @@ export function SubmitPostPage() {
       ? initialDraft.postType
       : 'text',
   );
-  const [title, setTitle] = useState(initialDraft?.title || '');
-  const [body, setBody] = useState(initialDraft?.body || '');
-  const [flair, setFlair] = useState(initialDraft?.flair || '');
+  const [title, setTitle] = useState(prefill?.title || initialDraft?.title || '');
+  const [body, setBody] = useState(prefill?.body || initialDraft?.body || '');
+  const [flair, setFlair] = useState(prefill?.flair || initialDraft?.flair || '');
   const [isSpoiler, setIsSpoiler] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
 
@@ -68,7 +91,7 @@ export function SubmitPostPage() {
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
   // Link
-  const [linkUrl, setLinkUrl] = useState('');
+  const [linkUrl, setLinkUrl] = useState(prefill?.linkUrl || '');
 
   // Code
   const [codeLang, setCodeLang] = useState('typescript');
@@ -89,13 +112,18 @@ export function SubmitPostPage() {
 
   // Devlog
   const [devlogEngine, setDevlogEngine] = useState<string>('Godot');
-  const [devlogMilestone, setDevlogMilestone] = useState('');
-  const [devlogPlayableUrl, setDevlogPlayableUrl] = useState('');
+  const [devlogMilestone, setDevlogMilestone] = useState(prefill?.devlogMilestone || '');
+  const [devlogPlayableUrl, setDevlogPlayableUrl] = useState(prefill?.devlogPlayableUrl || '');
   const [devlogPlaytest, setDevlogPlaytest] = useState(false);
 
   // Google Drive Attachment
   const [driveAttachment, setDriveAttachment] = useState<DriveAttachment | null>(null);
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+
+  // AI Draft Assistant
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState<AiDraftAssistResult | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -181,8 +209,14 @@ export function SubmitPostPage() {
     }
   };
 
+  const policyStatus = getUserPolicyStatus(profile);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (policyStatus.isPostBanned) {
+      setError('Uploading new posts is currently restricted on your account. You can still browse, comment, vote, and message members.');
+      return;
+    }
     setError('');
     setSubmitting(true);
     try {
@@ -247,8 +281,10 @@ export function SubmitPostPage() {
         // Ignore
       }
 
+      await refreshProfile();
       navigate(data.post.communitySlug ? `/c/${data.post.communitySlug}/post/${data.post.id}` : `/post/${data.post.id}`);
     } catch (err: any) {
+      await refreshProfile();
       setError(err?.message || 'Unable to publish post');
     } finally {
       setSubmitting(false);
@@ -257,6 +293,37 @@ export function SubmitPostPage() {
 
   const hasDraft = Boolean(title.trim() || body.trim() || flair.trim());
   const selectedCommunity = communities.find((c) => c.id === communityId) || null;
+
+  const handleDraftAssist = async () => {
+    setAiError('');
+    setAiLoading(true);
+    try {
+      let extraContext = '';
+      if (postType === 'vibe_prompt') {
+        extraContext = `Goal: ${vibeGoal}\nTool: ${vibeTool}\nPrompt: ${vibePromptText}`;
+      } else if (postType === 'code') {
+        extraContext = `Language: ${codeLang}\nCode:\n${codeText.slice(0, 1500)}`;
+      } else if (postType === 'devlog') {
+        extraContext = `Engine: ${devlogEngine}\nMilestone: ${devlogMilestone}`;
+      }
+      const data = await apiFetch<AiDraftAssistResult>('/api/ai/draft-assist', {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          body,
+          postType,
+          communityName: selectedCommunity?.name || '',
+          availableFlairs: selectedCommunity?.flairs || [],
+          extraContext,
+        }),
+      });
+      setAiResult(data);
+    } catch (err: any) {
+      setAiError(err?.message || 'Unable to analyze draft right now.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -267,7 +334,16 @@ export function SubmitPostPage() {
             Publish directly to your profile feed or choose a community.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={aiLoading || (!title.trim() && !body.trim())}
+            onClick={handleDraftAssist}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-950/70"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {aiLoading ? 'Analyzing...' : 'AI Draft Polish'}
+          </button>
           {hasDraft && (
             <button
               type="button"
@@ -288,6 +364,123 @@ export function SubmitPostPage() {
           </button>
         </div>
       </div>
+
+      {policyStatus.isPostBanned && (
+        <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {policyStatus.isPermanent
+                  ? 'Permanent Post Upload Restriction Active'
+                  : `Temporary Post Upload Restriction (${formatBanDurationRemaining(policyStatus.banUntil)})`}
+              </p>
+              <p className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                {policyStatus.reason} Strikes on record: <span className="font-mono font-semibold">{policyStatus.strikes}</span>.
+              </p>
+              <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+                You can continue using every other part of Aqua Community — reading feeds, browsing The Aqua Chronicle newspaper, commenting, voting, watchlists, and direct messages — while post uploads are disabled. Need a review?{' '}
+                <Link to="/support" className="font-semibold underline">
+                  Submit a moderation appeal
+                </Link>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {aiError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          {aiError}
+        </div>
+      )}
+
+      {aiResult && (
+        <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-900/60 dark:bg-sky-950/25">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-sky-800 dark:text-sky-300">
+              <Sparkles className="h-4 w-4" />
+              <span>AI Draft Assistant</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAiResult(null)}
+              aria-label="Dismiss AI suggestions"
+              className="rounded p-1 text-slate-500 hover:bg-white/70 dark:text-slate-400 dark:hover:bg-slate-800"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {aiResult.spoilerWarning && !isSpoiler && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                Possible plot spoiler detected: {aiResult.spoilerReason || 'Consider marking this post as a spoiler.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSpoiler(true)}
+                className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-700"
+              >
+                Enable Spoiler Flag
+              </button>
+            </div>
+          )}
+
+          {aiResult.titleSuggestions.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Suggested Titles
+              </p>
+              <div className="space-y-1.5">
+                {aiResult.titleSuggestions.map((sugg) => (
+                  <div
+                    key={sugg}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <span className="text-slate-800 dark:text-slate-200">{sugg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setTitle(sugg)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-sky-200 px-2 py-0.5 text-[11px] font-medium text-sky-700 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 dark:hover:bg-sky-950/60"
+                    >
+                      <Check className="h-3 w-3" /> Use
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {aiResult.suggestedFlair && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-slate-600 dark:text-slate-300">Suggested Flair:</span>
+              <button
+                type="button"
+                onClick={() => setFlair(aiResult.suggestedFlair)}
+                className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-white px-2.5 py-1 font-medium text-sky-700 hover:bg-sky-50 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-300"
+              >
+                {aiResult.suggestedFlair} · Apply
+              </button>
+            </div>
+          )}
+
+          {aiResult.clarityTips.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Clarity Tips
+              </p>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                {aiResult.clarityTips.map((tip, idx) => (
+                  <li key={idx}>{tip}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -319,7 +512,7 @@ export function SubmitPostPage() {
             <select
               value={communityId}
               onChange={(e) => setCommunityId(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="">Personal Profile (No Community)</option>
               {communities.map((c) => (
@@ -339,7 +532,7 @@ export function SubmitPostPage() {
               value={flair}
               onChange={(e) => setFlair(e.target.value)}
               placeholder="Episode Discussion, Tutorial, Release..."
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             {selectedCommunity?.flairs && selectedCommunity.flairs.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -377,7 +570,7 @@ export function SubmitPostPage() {
                 <select
                   value={division}
                   onChange={(e) => handleDivisionChange(e.target.value as PostDivision)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="general">General / Personal</option>
                   <option value="entertainment">Entertainment</option>
@@ -395,13 +588,13 @@ export function SubmitPostPage() {
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     placeholder="Personal, Journal, Showcase..."
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 ) : (
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     {DIVISION_META[division].categories.map((cat) => (
                       <option key={cat} value={cat}>
@@ -446,7 +639,7 @@ export function SubmitPostPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Write a clear, descriptive title..."
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
@@ -494,7 +687,7 @@ export function SubmitPostPage() {
               value={linkUrl}
               onChange={(e) => setLinkUrl(e.target.value)}
               placeholder="https://github.com/..."
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         )}
@@ -503,24 +696,24 @@ export function SubmitPostPage() {
           <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium">Language</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Language</label>
                 <input
                   type="text"
                   required
                   value={codeLang}
                   onChange={(e) => setCodeLang(e.target.value)}
                   placeholder="typescript, python, gdscript..."
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Filename (optional)</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Filename (optional)</label>
                 <input
                   type="text"
                   value={codeFilename}
                   onChange={(e) => setCodeFilename(e.target.value)}
                   placeholder="player_controller.gd"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -530,7 +723,7 @@ export function SubmitPostPage() {
               value={codeText}
               onChange={(e) => setCodeText(e.target.value)}
               placeholder="Paste your code snippet..."
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
         )}
@@ -538,11 +731,11 @@ export function SubmitPostPage() {
         {postType === 'poll' && (
           <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium">Poll Options (2–6)</span>
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Poll Options (2–6)</span>
               <select
                 value={pollDurationHours}
                 onChange={(e) => setPollDurationHours(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value={24}>24 hours</option>
                 <option value={72}>3 days</option>
@@ -559,7 +752,7 @@ export function SubmitPostPage() {
                     setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
                   }
                   placeholder={`Option ${idx + 1}`}
-                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
                 {pollOptions.length > 2 && (
                   <button
@@ -588,11 +781,11 @@ export function SubmitPostPage() {
           <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium">Workflow Tag</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Workflow Tag</label>
                 <select
                   value={vibeTag}
                   onChange={(e) => setVibeTag(e.target.value as any)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option>Prompt Share</option>
                   <option>AI Debug</option>
@@ -602,37 +795,37 @@ export function SubmitPostPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Model / Tool Used</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Model / Tool Used</label>
                 <input
                   type="text"
                   required
                   value={vibeTool}
                   onChange={(e) => setVibeTool(e.target.value)}
                   placeholder="Gemini, Cursor, Claude Code..."
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Goal</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Goal</label>
               <input
                 type="text"
                 required
                 value={vibeGoal}
                 onChange={(e) => setVibeGoal(e.target.value)}
                 placeholder="What problem does this prompt/workflow solve?"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">System / User Prompt</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">System / User Prompt</label>
               <textarea
                 rows={5}
                 required
                 value={vibePromptText}
                 onChange={(e) => setVibePromptText(e.target.value)}
                 placeholder="Paste the exact prompt template..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -641,14 +834,14 @@ export function SubmitPostPage() {
                 value={vibeOutcome}
                 onChange={(e) => setVibeOutcome(e.target.value)}
                 placeholder="Outcome notes (optional)"
-                className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
               <input
                 type="url"
                 value={vibeRepoUrl}
                 onChange={(e) => setVibeRepoUrl(e.target.value)}
                 placeholder="Demo or GitHub URL (optional)"
-                className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
@@ -658,11 +851,11 @@ export function SubmitPostPage() {
           <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-medium">Game Engine</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Game Engine</label>
                 <select
                   value={devlogEngine}
                   onChange={(e) => setDevlogEngine(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {GAME_ENGINES.map((eng) => (
                     <option key={eng} value={eng}>
@@ -672,14 +865,14 @@ export function SubmitPostPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Milestone</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Milestone</label>
                 <input
                   type="text"
                   required
                   value={devlogMilestone}
                   onChange={(e) => setDevlogMilestone(e.target.value)}
                   placeholder="Combat prototype v0.3, Shader pass..."
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -688,9 +881,9 @@ export function SubmitPostPage() {
               value={devlogPlayableUrl}
               onChange={(e) => setDevlogPlayableUrl(e.target.value)}
               placeholder="Playable build URL (optional)"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
-            <label className="flex items-center gap-2 text-xs">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
               <input
                 type="checkbox"
                 checked={devlogPlaytest}
@@ -713,7 +906,7 @@ export function SubmitPostPage() {
           </div>
           {previewMode ? (
             <div className="min-h-36 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
-              <h2 className="mb-2 text-lg font-bold">{title || 'Untitled Post'}</h2>
+              <h2 className="mb-2 text-lg font-bold text-slate-900 dark:text-slate-100">{title || 'Untitled Post'}</h2>
               <MarkdownRenderer content={body || '*Nothing written yet.*'} />
             </div>
           ) : (
@@ -722,7 +915,7 @@ export function SubmitPostPage() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder="Share your thoughts, technical notes, or discussion context..."
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           )}
         </div>
@@ -736,7 +929,7 @@ export function SubmitPostPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <FileText className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-              {driveAttachment ? `Attached: ${driveAttachment.name}` : 'Attach from Google Drive'}
+              {driveAttachment ? `Attached: ${driveAttachment.name}` : 'Attach via Google Picker'}
             </button>
             {driveAttachment && (
               <button
@@ -760,10 +953,10 @@ export function SubmitPostPage() {
 
           <button
             type="submit"
-            disabled={submitting}
-            className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-50 dark:bg-sky-500"
+            disabled={submitting || policyStatus.isPostBanned}
+            className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500"
           >
-            {submitting ? 'Publishing...' : 'Publish Post'}
+            {policyStatus.isPostBanned ? 'Posting Restricted' : submitting ? 'Publishing...' : 'Publish Post'}
           </button>
         </div>
       </form>

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, Megaphone, Plus, Settings, Shield, Tag } from 'lucide-react';
+import { Archive, Megaphone, Plus, Settings, Shield, Tag, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
+import { POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import type { Community, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
@@ -24,6 +25,8 @@ export function CommunityDetailPage() {
   const [moderators, setModerators] = useState<ModeratorInfo[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
+  const [flairFilter, setFlairFilter] = useState<string>('');
+  const [typeFilter, setTypeFilter] = useState<'all' | PostType>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -215,49 +218,118 @@ export function CommunityDetailPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
-            <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-              Community Posts
-            </span>
-            <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-              {(['hot', 'new', 'top'] as const).map((s) => (
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Community Posts
+                </span>
+                {flairFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setFlairFilter('')}
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                  >
+                    Flair: {flairFilter}
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+                {(['hot', 'new', 'top'] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setSort(s)}
+                    className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
+                      sort === s
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {community.allowedPostTypes.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-2.5 dark:border-slate-800">
                 <button
-                  key={s}
                   type="button"
-                  onClick={() => setSort(s)}
-                  className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
-                    sort === s
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 dark:text-slate-400'
+                  onClick={() => setTypeFilter('all')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
+                    typeFilter === 'all'
+                      ? 'bg-sky-600 text-white dark:bg-sky-500'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {s}
+                  All Formats
                 </button>
-              ))}
-            </div>
+                {community.allowedPostTypes.map((pt) => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => setTypeFilter(pt)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
+                      typeFilter === pt
+                        ? 'bg-sky-600 text-white dark:bg-sky-500'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {POST_TYPE_LABELS[pt]}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {posts.length === 0 ? (
-            <EmptyState
-              title="No posts in this community yet"
-              description="Start the conversation by creating the first post."
-              actionLabel="Create Post"
-              actionTo={`/submit?community=${community.id}`}
-            />
-          ) : (
-            <div className="space-y-4">
-              {posts.map((post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  compact
-                  onUpdated={(next) =>
-                    setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+          {(() => {
+            const visiblePosts = posts.filter((p) => {
+              if (flairFilter && p.flair.toLowerCase() !== flairFilter.toLowerCase()) return false;
+              if (typeFilter !== 'all' && p.postType !== typeFilter) return false;
+              return true;
+            });
+
+            if (visiblePosts.length === 0) {
+              const isFiltered = Boolean(flairFilter || typeFilter !== 'all');
+              return (
+                <EmptyState
+                  title={isFiltered ? 'No matching posts in this filter' : 'No posts in this community yet'}
+                  description={
+                    isFiltered
+                      ? 'Reset the flair or format filter to see all posts in this community.'
+                      : 'Start the conversation by creating the first post.'
                   }
+                  actionLabel={isFiltered ? 'Clear Filters' : 'Create Post'}
+                  onAction={
+                    isFiltered
+                      ? () => {
+                          setFlairFilter('');
+                          setTypeFilter('all');
+                        }
+                      : undefined
+                  }
+                  actionTo={isFiltered ? undefined : `/submit?community=${community.id}`}
                 />
-              ))}
-            </div>
-          )}
+              );
+            }
+
+            return (
+              <div className="space-y-4">
+                {visiblePosts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    compact
+                    onUpdated={(next) =>
+                      setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                    }
+                  />
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         <aside className="space-y-4">
@@ -287,20 +359,39 @@ export function CommunityDetailPage() {
 
           {community.flairs && community.flairs.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                <Tag className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                Community Flairs
-              </h2>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {community.flairs.map((fl) => (
-                  <Link
-                    key={fl}
-                    to={`/search?q=${encodeURIComponent(fl)}`}
-                    className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:text-slate-300 dark:hover:text-sky-300"
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Tag className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                  Filter by Flair
+                </h2>
+                {flairFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setFlairFilter('')}
+                    className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
                   >
-                    {fl}
-                  </Link>
-                ))}
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {community.flairs.map((fl) => {
+                  const active = flairFilter.toLowerCase() === fl.toLowerCase();
+                  return (
+                    <button
+                      key={fl}
+                      type="button"
+                      onClick={() => setFlairFilter(active ? '' : fl)}
+                      className={`rounded border px-2 py-0.5 text-xs transition-colors ${
+                        active
+                          ? 'border-sky-500 bg-sky-50 font-medium text-sky-700 dark:border-sky-400 dark:bg-sky-950/60 dark:text-sky-300'
+                          : 'border-slate-200 text-slate-600 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:text-slate-300 dark:hover:text-sky-300'
+                      }`}
+                    >
+                      {fl}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

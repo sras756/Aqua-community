@@ -4,10 +4,11 @@ import { AlertTriangle, Code2, Gamepad2, Megaphone, MessageSquarePlus, Plus, Ref
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
-import { DIVISION_META } from '../shared/taxonomy';
+import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import type { AnnouncementItem, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
+import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
 import { AquaLogo } from '../components/ui/AquaLogo';
 import { EmptyState } from '../components/ui/EmptyState';
 
@@ -19,6 +20,7 @@ export function HomePage() {
   const [division, setDivision] = useState<'all' | 'entertainment' | 'technology'>('all');
   const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
   const [source, setSource] = useState<'all' | 'community' | 'standalone'>('all');
+  const [postTypeFilter, setPostTypeFilter] = useState<'all' | PostType>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -208,6 +210,35 @@ export function HomePage() {
           </div>
         </div>
 
+        {/* Format Filter Strip */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setPostTypeFilter('all')}
+            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              postTypeFilter === 'all'
+                ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-500/70 dark:bg-sky-950/50 dark:text-sky-300'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700'
+            }`}
+          >
+            All Formats
+          </button>
+          {POST_TYPES.map((pt) => (
+            <button
+              key={pt}
+              type="button"
+              onClick={() => setPostTypeFilter(pt)}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                postTypeFilter === pt
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-500/70 dark:bg-sky-950/50 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              {POST_TYPE_LABELS[pt]}
+            </button>
+          ))}
+        </div>
+
         {/* Feed Stream */}
         {error && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
@@ -234,37 +265,57 @@ export function HomePage() {
               />
             ))}
           </div>
-        ) : posts.length === 0 && !error ? (
-          <EmptyState
-            title={
-              feedMode === 'personal'
-                ? 'Your personalized feed is waiting'
-                : source === 'standalone'
-                ? 'No personal posts yet'
-                : 'No posts in this feed yet'
-            }
-            description={
-              feedMode === 'personal'
-                ? 'Join communities or follow creators to populate your personal feed, or switch to All Feed.'
-                : 'Publish a personal post directly or start a discussion inside a community.'
-            }
-            actionLabel={profile ? 'Create Post' : 'Browse Communities'}
-            actionTo={profile ? '/submit' : '/c'}
-          />
-        ) : (
-          <div className="space-y-4">
-            {posts.map((post) => (
-              <PostCard
-                key={post.id}
-                post={post}
-                compact
-                onUpdated={(next) =>
-                  setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+        ) : (() => {
+          const visiblePosts =
+            postTypeFilter === 'all' ? posts : posts.filter((p) => p.postType === postTypeFilter);
+
+          if (visiblePosts.length === 0 && !error) {
+            return (
+              <EmptyState
+                title={
+                  postTypeFilter !== 'all'
+                    ? `No ${POST_TYPE_LABELS[postTypeFilter]} posts in this view`
+                    : feedMode === 'personal'
+                    ? 'Your personalized feed is waiting'
+                    : source === 'standalone'
+                    ? 'No personal posts yet'
+                    : 'No posts in this feed yet'
                 }
+                description={
+                  postTypeFilter !== 'all'
+                    ? 'Switch back to All Formats or publish a post in this format.'
+                    : feedMode === 'personal'
+                    ? 'Join communities or follow creators to populate your personal feed, or switch to All Feed.'
+                    : 'Publish a personal post directly or start a discussion inside a community.'
+                }
+                actionLabel={
+                  postTypeFilter !== 'all'
+                    ? 'Show All Formats'
+                    : profile
+                    ? 'Create Post'
+                    : 'Browse Communities'
+                }
+                onAction={postTypeFilter !== 'all' ? () => setPostTypeFilter('all') : undefined}
+                actionTo={postTypeFilter === 'all' ? (profile ? '/submit' : '/c') : undefined}
               />
-            ))}
-          </div>
-        )}
+            );
+          }
+
+          return (
+            <div className="space-y-4">
+              {visiblePosts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  compact
+                  onUpdated={(next) =>
+                    setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                  }
+                />
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Right Context Column */}
@@ -312,6 +363,8 @@ export function HomePage() {
         </div>
 
         <TrendingTopicsWidget posts={posts} loadingFeed={loading} />
+
+        <GoogleNewsWidget />
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">

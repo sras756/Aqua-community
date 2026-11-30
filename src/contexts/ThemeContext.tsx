@@ -17,8 +17,15 @@ const ThemeContext = createContext<ThemeContextValue>({
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('aqua_theme');
-      if (saved === 'dark' || saved === 'light') return saved;
+      try {
+        const saved = localStorage.getItem('aqua_theme');
+        if (saved === 'dark' || saved === 'light') return saved;
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          return 'dark';
+        }
+      } catch {
+        // Ignore storage read restrictions
+      }
     }
     return 'light';
   });
@@ -30,7 +37,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.classList.remove('dark');
     }
-    localStorage.setItem('aqua_theme', theme);
+    root.style.colorScheme = theme;
+    try {
+      localStorage.setItem('aqua_theme', theme);
+    } catch {
+      // Ignore storage write restrictions
+    }
   }, [theme]);
 
   const setTheme = (next: Theme) => setThemeState(next);

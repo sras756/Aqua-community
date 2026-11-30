@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Award,
   Calendar,
   Download,
   ExternalLink,
   FileText,
+  Lock,
   LogOut,
   Mail,
   Moon,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Trash2,
@@ -19,8 +22,11 @@ import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { exportUserAccountData } from '../lib/firestoreDb';
 import { getInitials } from '../lib/format';
+import { formatBanDurationRemaining } from '../shared/policyEngine';
+import { getUserPolicyStatus, getUserRank, mergeCatalogAchievements } from '../shared/ranks';
 import { isSafeHttpUrl } from '../shared/validators';
-import type { UserProfile } from '../shared/types';
+import type { DriveAttachment, UserProfile } from '../shared/types';
+import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal } from '../components/ui/Modal';
 
@@ -67,6 +73,8 @@ export function SettingsPage() {
     webViewLink?: string;
   } | null>(null);
   const [driveDeleteConfirmOpen, setDriveDeleteConfirmOpen] = useState(false);
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [pickedDriveFile, setPickedDriveFile] = useState<DriveAttachment | null>(null);
 
   // Account Deletion Confirmation
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
@@ -221,6 +229,9 @@ export function SettingsPage() {
   };
 
   const previewName = displayName.trim() || profile.displayName;
+  const rankInfo = getUserRank(profile);
+  const policyStatus = getUserPolicyStatus(profile);
+  const badgeCatalog = mergeCatalogAchievements(profile.achievements);
   const joinedDate = new Date(profile.createdAt).toLocaleDateString(undefined, {
     year: 'numeric',
     month: 'short',
@@ -344,6 +355,101 @@ export function SettingsPage() {
         </div>
       </section>
 
+      {/* Community Rank, Achievements & Automated Policy Standing */}
+      <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Community Rank & Standing
+            </p>
+            <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-slate-100">
+              <span className={rankInfo.current.accentClass}>
+                Level {rankInfo.current.level} · {rankInfo.current.title}
+              </span>
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+              {rankInfo.current.summary}
+            </p>
+          </div>
+          <div className="min-w-52">
+            <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+              <span>{profile.reputation} rep</span>
+              <span>
+                {rankInfo.next ? `${rankInfo.repToNext} rep to ${rankInfo.next.title}` : 'Top Rank'}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className="h-full rounded-full bg-sky-600 dark:bg-sky-400"
+                style={{ width: `${rankInfo.progressPercent}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div
+          className={`rounded-lg border p-3.5 text-xs ${
+            policyStatus.isPostBanned
+              ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-100'
+              : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/25 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {policyStatus.isPostBanned ? (
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            ) : (
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            )}
+            <div className="space-y-1">
+              <p className="font-semibold">
+                {policyStatus.isPostBanned
+                  ? policyStatus.isPermanent
+                    ? 'Automated Policy System: Permanent Post Upload Ban'
+                    : `Automated Policy System: Temporary Post Upload Ban (${formatBanDurationRemaining(policyStatus.banUntil)})`
+                  : `Automated Policy Standing: Good Standing (${policyStatus.strikes} strikes on record)`}
+              </p>
+              <p className="leading-relaxed opacity-90">
+                {policyStatus.isPostBanned
+                  ? `${policyStatus.reason} You can still browse feeds, read The Aqua Chronicle, comment, vote, manage watchlists, and send direct messages, while uploading new posts is blocked.`
+                  : 'Automated policy protection monitors submitted posts for leaked credentials, malicious links, scams, and spam flooding.'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Achievement Badges ({badgeCatalog.earnedList.length} / {badgeCatalog.earnedList.length + badgeCatalog.lockedList.length} Unlocked)
+          </p>
+          <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
+            {badgeCatalog.earnedList.map((ach) => (
+              <div
+                key={ach.id}
+                className="flex items-start gap-2.5 rounded-lg border border-sky-200/80 bg-sky-50/40 p-2.5 text-xs dark:border-sky-900/50 dark:bg-sky-950/20"
+              >
+                <Award className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">{ach.label}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">{ach.description}</p>
+                </div>
+              </div>
+            ))}
+            {badgeCatalog.lockedList.slice(0, 4).map((def) => (
+              <div
+                key={def.id}
+                className="flex items-start gap-2.5 rounded-lg border border-slate-200/80 bg-slate-50/60 p-2.5 text-xs opacity-75 dark:border-slate-800 dark:bg-slate-800/30"
+              >
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                <div>
+                  <p className="font-semibold text-slate-700 dark:text-slate-300">{def.label}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{def.milestoneHint}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {savedMsg && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
           {savedMsg}
@@ -359,10 +465,10 @@ export function SettingsPage() {
         onSubmit={handleSave}
         className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
       >
-        <h2 className="text-base font-semibold">Profile & Appearance</h2>
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Profile & Appearance</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium">Display Name</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Display Name</label>
             <input
               type="text"
               required
@@ -370,11 +476,11 @@ export function SettingsPage() {
               maxLength={60}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Interface Theme</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Interface Theme</label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -410,7 +516,7 @@ export function SettingsPage() {
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label className="block text-xs font-medium">Bio</label>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Bio</label>
             <span className="font-mono text-xs tabular-nums text-slate-400">
               {bio.length} / 400
             </span>
@@ -421,23 +527,23 @@ export function SettingsPage() {
             value={bio}
             onChange={(e) => setBio(e.target.value)}
             placeholder="Tell the community what you watch, build, or create..."
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
         {/* Avatar & Cover URL / Upload Controls */}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <label className="block text-xs font-medium">Avatar Image</label>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Avatar Image</label>
             <input
               type="url"
               placeholder="https://..."
               value={avatarUrl}
               onChange={(e) => setAvatarUrl(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="flex items-center gap-2 text-xs">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 <Upload className="h-3.5 w-3.5" />
                 {uploadingTarget === 'avatar' ? 'Uploading...' : 'Upload Avatar'}
                 <input type="file" accept="image/*" onChange={(e) => handleUploadImage(e, 'avatar')} className="hidden" />
@@ -455,16 +561,16 @@ export function SettingsPage() {
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium">Profile Cover Banner</label>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Profile Cover Banner</label>
             <input
               type="url"
               placeholder="https://..."
               value={coverUrl}
               onChange={(e) => setCoverUrl(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="flex items-center gap-2 text-xs">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 <Upload className="h-3.5 w-3.5" />
                 {uploadingTarget === 'cover' ? 'Uploading...' : 'Upload Cover'}
                 <input type="file" accept="image/*" onChange={(e) => handleUploadImage(e, 'cover')} className="hidden" />
@@ -488,55 +594,55 @@ export function SettingsPage() {
             placeholder="GitHub URL"
             value={github}
             onChange={(e) => setGithub(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="url"
             placeholder="Website URL"
             value={website}
             onChange={(e) => setWebsite(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="url"
             placeholder="X / Social URL"
             value={xHandle}
             onChange={(e) => setXHandle(e.target.value)}
-            className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
 
         <div className="border-t border-slate-200 pt-5 dark:border-slate-800">
-          <h2 className="mb-3 text-base font-semibold">Privacy & Content Controls</h2>
+          <h2 className="mb-3 text-base font-semibold text-slate-900 dark:text-slate-100">Privacy & Content Controls</h2>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium">Profile Visibility</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Profile Visibility</label>
               <select
                 value={profileVisibility}
                 onChange={(e) => setProfileVisibility(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="public">Public</option>
                 <option value="members_only">Signed-in Members Only</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Watchlist Visibility</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Watchlist Visibility</label>
               <select
                 value={watchlistVisibility}
                 onChange={(e) => setWatchlistVisibility(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="public">Public</option>
                 <option value="private">Private</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Who Can DM Me</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Who Can DM Me</label>
               <select
                 value={dmPermission}
                 onChange={(e) => setDmPermission(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="everyone">Everyone</option>
                 <option value="followers">People I Follow</option>
@@ -546,7 +652,7 @@ export function SettingsPage() {
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-6 text-xs">
+          <div className="mt-4 flex flex-wrap gap-6 text-xs text-slate-700 dark:text-slate-300">
             <label className="inline-flex items-center gap-2">
               <input
                 type="checkbox"
@@ -567,8 +673,8 @@ export function SettingsPage() {
         </div>
 
         <div className="border-t border-slate-200 pt-5 dark:border-slate-800">
-          <h2 className="mb-3 text-base font-semibold">Notifications</h2>
-          <div className="grid gap-2 text-xs sm:grid-cols-3">
+          <h2 className="mb-3 text-base font-semibold text-slate-900 dark:text-slate-100">Notifications</h2>
+          <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3 dark:text-slate-300">
             {(Object.keys(notifPrefs) as Array<keyof typeof notifPrefs>).map((k) => (
               <label key={k} className="inline-flex items-center gap-2 capitalize">
                 <input
@@ -610,17 +716,56 @@ export function SettingsPage() {
           </button>
 
           {driveConnected ? (
-            <button
-              type="button"
-              onClick={() => setDriveBackupConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:hover:bg-sky-600"
-            >
-              <FileText className="h-4 w-4" /> Save Backup to Google Drive
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setDriveBackupConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:hover:bg-sky-600"
+              >
+                <FileText className="h-4 w-4" /> Save Backup to Google Drive
+              </button>
+              <button
+                type="button"
+                onClick={() => setDrivePickerOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <FileText className="h-4 w-4 text-sky-600 dark:text-sky-400" /> Open Google Picker
+              </button>
+            </>
           ) : (
-            <GoogleSignInButton label="Connect Drive for Backup" onClick={loginWithGoogle} />
+            <GoogleSignInButton label="Connect Google Drive & Picker" onClick={loginWithGoogle} />
           )}
         </div>
+
+        {pickedDriveFile && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-200 bg-sky-50/60 p-3 text-xs dark:border-sky-900/50 dark:bg-sky-950/20">
+            <div>
+              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                Selected via Google Picker: {pickedDriveFile.name}
+              </p>
+              <p className="mt-0.5 text-slate-500 dark:text-slate-400">{pickedDriveFile.mimeType}</p>
+            </div>
+            <div className="flex items-center gap-3">
+              {isSafeHttpUrl(pickedDriveFile.webViewLink) && (
+                <a
+                  href={pickedDriveFile.webViewLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-400"
+                >
+                  Open in Drive <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setPickedDriveFile(null)}
+                className="text-slate-500 hover:text-red-600 dark:text-slate-400"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
 
         {driveBackupResult && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/50">
@@ -695,6 +840,12 @@ export function SettingsPage() {
         description="This action permanently deletes your personal profile, watchlists, bookmarks, and notifications, and anonymizes your public posts and comments. This cannot be undone."
         confirmLabel="Permanently Delete Account"
         danger
+      />
+
+      <DrivePickerModal
+        open={drivePickerOpen}
+        onClose={() => setDrivePickerOpen(false)}
+        onSelect={(att) => setPickedDriveFile(att)}
       />
     </div>
   );

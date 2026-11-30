@@ -1,11 +1,11 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { EmptyState } from './components/ui/EmptyState';
 import { AuthProvider } from './contexts/AuthContext';
 import { RealtimeProvider } from './contexts/RealtimeContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { AiAdminPage } from './pages/AiAdminPage';
+import { isFirebaseConfigured } from './lib/firebase';
 import { BookmarksPage } from './pages/BookmarksPage';
 import { CommunitiesPage } from './pages/CommunitiesPage';
 import { CommunityDetailPage } from './pages/CommunityDetailPage';
@@ -13,6 +13,7 @@ import { CommunityManagePage } from './pages/CommunityManagePage';
 import { ExplorePage } from './pages/ExplorePage';
 import { HomePage } from './pages/HomePage';
 import { MessagesPage } from './pages/MessagesPage';
+import { NewspaperPage } from './pages/NewspaperPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PostDetailPage } from './pages/PostDetailPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -88,6 +89,24 @@ function NotFoundPage() {
 }
 
 export default function App() {
+  if (!isFirebaseConfigured) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
+        <div className="max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Firebase Configuration Required
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            Add your <code className="font-mono text-xs">VITE_FIREBASE_API_KEY</code>,{' '}
+            <code className="font-mono text-xs">VITE_FIREBASE_PROJECT_ID</code>,{' '}
+            <code className="font-mono text-xs">VITE_FIREBASE_APP_ID</code>, and{' '}
+            <code className="font-mono text-xs">VITE_FIREBASE_AUTH_DOMAIN</code> repository secrets in GitHub Settings &rarr; Secrets and variables &rarr; Actions, then re-run the GitHub Pages workflow.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <ThemeProvider>
@@ -98,6 +117,7 @@ export default function App() {
                 <Routes>
                   <Route path="/" element={<HomePage />} />
                   <Route path="/explore" element={<ExplorePage />} />
+                  <Route path="/newspaper" element={<NewspaperPage />} />
                   <Route path="/showcase" element={<ShowcasePage />} />
                   <Route path="/c" element={<CommunitiesPage />} />
                   <Route path="/c/:slug" element={<CommunityDetailPage />} />
@@ -112,8 +132,6 @@ export default function App() {
                   <Route path="/bookmarks" element={<BookmarksPage />} />
                   <Route path="/search" element={<SearchPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/ai-admin" element={<AiAdminPage />} />
-                  <Route path="/admin" element={<Navigate to="/ai-admin" replace />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/guidelines" element={<GuidelinesPage />} />
                   <Route path="/terms" element={<TermsPage />} />

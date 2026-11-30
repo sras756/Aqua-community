@@ -39,7 +39,7 @@ export function BookmarksPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-xl font-bold">Saved Bookmarks</h1>
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Saved Bookmarks</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Sign in with Google to view your private saved posts.
         </p>
@@ -66,7 +66,7 @@ export function BookmarksPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <h1 className="flex items-center gap-2 text-2xl font-bold">
+      <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
         <Bookmark className="h-5 w-5 text-sky-600 dark:text-sky-400" />
         Saved Bookmarks
       </h1>
@@ -79,13 +79,13 @@ export function BookmarksPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter saved posts..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="">All Categories</option>
           {categories.map((c) => (

@@ -55,6 +55,7 @@ import {
   updatePost,
   updateProject,
   updateUserSettings,
+  updateUserTheme,
   updateWatchlistItem,
   votePoll,
 } from './firestoreDb';
@@ -93,6 +94,7 @@ async function dispatchFirestoreRoute(
   if (path === '/api/auth/me' && method === 'GET') return getOrCreateCurrentUser();
   if (path === '/api/auth/onboarding' && method === 'POST') return completeOnboarding(body);
   if (path === '/api/settings' && method === 'PATCH') return updateUserSettings(body);
+  if (path === '/api/settings/theme' && method === 'PATCH') return updateUserTheme(body);
   if (path === '/api/settings/account' && method === 'DELETE') return deleteOwnAccount();
 
   // Communities

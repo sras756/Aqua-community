@@ -39,11 +39,17 @@ const firebaseConfig: FirebaseAppletConfig = {
   measurementId: localConfig?.measurementId || import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
 };
 
-const app = initializeApp(firebaseConfig);
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
-export const auth = getAuth(app);
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
+);
+
+const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
+export const db = app
+  ? firebaseConfig.firestoreDatabaseId
+    ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+    : getFirestore(app)
+  : (null as unknown as ReturnType<typeof getFirestore>);
+export const auth = app ? getAuth(app) : (null as unknown as ReturnType<typeof getAuth>);
 
 export enum OperationType {
   CREATE = 'create',
@@ -79,13 +85,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -98,6 +104,7 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (!isFirebaseConfigured) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -108,22 +115,34 @@ async function testConnection() {
 }
 void testConnection();
 
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+];
+
 const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope('https://www.googleapis.com/auth/drive.file');
-googleProvider.addScope('https://www.googleapis.com/auth/drive.readonly');
+for (const scope of SCOPES) {
+  googleProvider.addScope(scope);
+}
 
 let cachedDriveAccessToken: string | null = null;
 
-onAuthStateChanged(auth, (user) => {
-  if (!user) {
-    cachedDriveAccessToken = null;
-  }
-});
+if (auth) {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      cachedDriveAccessToken = null;
+    }
+  });
+}
 
 export async function signInWithGoogle(): Promise<{
   user: User;
   driveAccessToken: string | null;
 }> {
+  if (!auth) {
+    throw new Error('Firebase configuration is missing. Configure VITE_FIREBASE_API_KEY and related Firebase env vars.');
+  }
   const result = await signInWithPopup(auth, googleProvider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   cachedDriveAccessToken = credential?.accessToken || null;

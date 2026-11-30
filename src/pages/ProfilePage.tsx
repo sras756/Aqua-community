@@ -6,10 +6,14 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Lock,
   MessageCircle,
+  MessageSquarePlus,
   Minus,
+  Pencil,
   Pin,
   Plus,
+  Search,
   Star,
   Trash2,
   Users,
@@ -17,6 +21,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials, timeAgo } from '../lib/format';
+import { getUserRank, mergeCatalogAchievements } from '../shared/ranks';
 import {
   PROJECT_STATUSES,
   WATCHLIST_MEDIA_TYPES,
@@ -39,6 +44,13 @@ import { PostCard } from '../components/feed/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+
+function watchlistMediaTypeToCategory(mediaType: string): string {
+  if (mediaType === 'Pakistani drama') return 'Pakistani dramas';
+  if (mediaType === 'Indian drama') return 'Indian dramas';
+  if (mediaType === 'Turkish drama') return 'Turkish dramas';
+  return mediaType;
+}
 
 export function ProfilePage() {
   const { username } = useParams<{ username: string }>();
@@ -68,8 +80,9 @@ export function ProfilePage() {
   const [connectionsList, setConnectionsList] = useState<UserProfile[]>([]);
   const [connectionsLoading, setConnectionsLoading] = useState(false);
 
-  // Watchlist Modal
+  // Watchlist Modal & Filters
   const [watchlistModalOpen, setWatchlistModalOpen] = useState(false);
+  const [editingWatchlist, setEditingWatchlist] = useState<WatchlistEntry | null>(null);
   const [wMediaType, setWMediaType] = useState<string>(WATCHLIST_MEDIA_TYPES[0]);
   const [wTitle, setWTitle] = useState('');
   const [wStatus, setWStatus] = useState<WatchlistStatus>('watching');
@@ -79,6 +92,9 @@ export function ProfilePage() {
   const [wNotes, setWNotes] = useState('');
   const [wFav, setWFav] = useState(false);
   const [wVisibility, setWVisibility] = useState<'public' | 'private'>('public');
+  const [wStatusFilter, setWStatusFilter] = useState<'all' | WatchlistStatus>('all');
+  const [wTypeFilter, setWTypeFilter] = useState<string>('all');
+  const [wQuery, setWQuery] = useState('');
 
   // Project Modal
   const [projectModalOpen, setProjectModalOpen] = useState(false);
@@ -190,25 +206,62 @@ export function ProfilePage() {
     }
   };
 
-  const handleAddWatchlist = async (e: React.FormEvent) => {
+  const openWatchlistModal = (existing?: WatchlistEntry) => {
+    setActionError('');
+    if (existing) {
+      setEditingWatchlist(existing);
+      setWMediaType(existing.mediaType);
+      setWTitle(existing.title);
+      setWStatus(existing.status);
+      setWProgress(existing.progress);
+      setWTotal(existing.totalEpisodes ? String(existing.totalEpisodes) : '');
+      setWRating(existing.rating ? String(existing.rating) : '');
+      setWNotes(existing.notes || '');
+      setWFav(existing.isFavourite);
+      setWVisibility(existing.visibility);
+    } else {
+      setEditingWatchlist(null);
+      setWMediaType(WATCHLIST_MEDIA_TYPES[0]);
+      setWTitle('');
+      setWStatus('watching');
+      setWProgress(0);
+      setWTotal('');
+      setWRating('');
+      setWNotes('');
+      setWFav(false);
+      setWVisibility('public');
+    }
+    setWatchlistModalOpen(true);
+  };
+
+  const handleSaveWatchlist = async (e: React.FormEvent) => {
     e.preventDefault();
     setActionError('');
+    const payload = {
+      mediaType: wMediaType,
+      title: wTitle.trim(),
+      status: wStatus,
+      progress: Number(wProgress) || 0,
+      totalEpisodes: wTotal ? Number(wTotal) : null,
+      rating: wRating ? Number(wRating) : null,
+      notes: wNotes.trim(),
+      isFavourite: wFav,
+      visibility: wVisibility,
+    };
     try {
-      await apiFetch('/api/watchlists', {
-        method: 'POST',
-        body: JSON.stringify({
-          mediaType: wMediaType,
-          title: wTitle.trim(),
-          status: wStatus,
-          progress: Number(wProgress) || 0,
-          totalEpisodes: wTotal ? Number(wTotal) : null,
-          rating: wRating ? Number(wRating) : null,
-          notes: wNotes.trim(),
-          isFavourite: wFav,
-          visibility: wVisibility,
-        }),
-      });
+      if (editingWatchlist) {
+        await apiFetch(`/api/watchlists/${editingWatchlist.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiFetch('/api/watchlists', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setWatchlistModalOpen(false);
+      setEditingWatchlist(null);
       setWTitle('');
       setWNotes('');
       loadProfile();
@@ -334,6 +387,8 @@ export function ProfilePage() {
   }
 
   const isSelf = selfProfile?.uid === userProfile.uid;
+  const rankInfo = getUserRank(userProfile);
+  const badgeCatalog = mergeCatalogAchievements(userProfile.achievements);
   const pinnedPost = userProfile.pinnedPostId
     ? posts.find((p) => p.id === userProfile.pinnedPostId) || null
     : null;
@@ -379,6 +434,10 @@ export function ProfilePage() {
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-mono">@{userProfile.username}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className={`font-semibold ${rankInfo.current.accentClass}`}>
+                    Lv.{rankInfo.current.level} {rankInfo.current.title}
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">{userProfile.reputation} reputation</span>
                   <span aria-hidden="true">·</span>
@@ -475,17 +534,78 @@ export function ProfilePage() {
             </div>
           )}
 
-          {userProfile.achievements.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-              {userProfile.achievements.map((ach) => (
-                <div key={ach.id} className="flex items-center gap-2 text-xs">
-                  <Award className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">{ach.label}</span>
-                  <span className="text-slate-500 dark:text-slate-400">— {ach.description}</span>
+          {/* Community Rank & Achievement Badges */}
+          <div className="mt-5 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Community Rank
+                </p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <span className={rankInfo.current.accentClass}>
+                    Level {rankInfo.current.level} · {rankInfo.current.title}
+                  </span>{' '}
+                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                    — {rankInfo.current.summary}
+                  </span>
+                </p>
+              </div>
+              <div className="min-w-48">
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  <span>{userProfile.reputation} rep</span>
+                  <span>
+                    {rankInfo.next
+                      ? `${rankInfo.repToNext} rep to ${rankInfo.next.title}`
+                      : 'Max Rank Achieved'}
+                  </span>
                 </div>
-              ))}
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-sky-600 transition-all dark:bg-sky-400"
+                    style={{ width: `${rankInfo.progressPercent}%` }}
+                  />
+                </div>
+              </div>
             </div>
-          )}
+
+            <div>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Achievement Badges ({badgeCatalog.earnedList.length} / {badgeCatalog.earnedList.length + badgeCatalog.lockedList.length})
+                </p>
+              </div>
+              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {badgeCatalog.earnedList.map((ach) => (
+                  <div
+                    key={ach.id}
+                    className="flex items-start gap-2.5 rounded-lg border border-sky-200/80 bg-sky-50/40 p-2.5 text-xs dark:border-sky-900/50 dark:bg-sky-950/20"
+                  >
+                    <Award className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">{ach.label}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                        {ach.description}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+                {(isSelf ? badgeCatalog.lockedList : badgeCatalog.lockedList.slice(0, 3)).map((def) => (
+                  <div
+                    key={def.id}
+                    className="flex items-start gap-2.5 rounded-lg border border-slate-200/80 bg-slate-50/60 p-2.5 text-xs opacity-75 dark:border-slate-800 dark:bg-slate-800/30"
+                  >
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-700 dark:text-slate-300">{def.label}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {def.milestoneHint}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -526,7 +646,7 @@ export function ProfilePage() {
         {isSelf && tab === 'watchlists' && (
           <button
             type="button"
-            onClick={() => setWatchlistModalOpen(true)}
+            onClick={() => openWatchlistModal()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
           >
             <Plus className="h-3.5 w-3.5" /> Add Title
@@ -641,141 +761,315 @@ export function ProfilePage() {
         )
       )}
 
-      {tab === 'watchlists' && (
-        watchlists.length === 0 ? (
-          <EmptyState
-            title="Watchlist is empty"
-            description="Track Anime, Manga, Manhwa, Donghua, and Drama series with progress and ratings."
-            actionLabel={isSelf ? 'Add First Title' : undefined}
-            onAction={isSelf ? () => setWatchlistModalOpen(true) : undefined}
-          />
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
-                <tr>
-                  <th className="px-4 py-3">Title</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Progress</th>
-                  <th className="px-4 py-3">Rating</th>
-                  {isSelf && <th className="px-4 py-3 text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {watchlists.map((w) => {
-                  const pct =
-                    w.totalEpisodes && w.totalEpisodes > 0
-                      ? Math.min(100, Math.round((w.progress / w.totalEpisodes) * 100))
-                      : null;
-                  return (
-                    <tr key={w.id}>
-                      <td className="px-4 py-3 font-medium">
-                        <div className="flex items-center gap-1.5">
-                          {isSelf ? (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateWatchlist(w.id, { isFavourite: !w.isFavourite })}
-                              aria-label={w.isFavourite ? 'Remove from favourites' : 'Mark as favourite'}
-                              className="text-slate-300 hover:text-amber-500 dark:text-slate-600"
-                            >
-                              <Star
-                                className={`h-3.5 w-3.5 ${
-                                  w.isFavourite ? 'fill-amber-400 text-amber-500' : ''
-                                }`}
-                              />
-                            </button>
-                          ) : (
-                            w.isFavourite && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                          )}
-                          <span>{w.title}</span>
-                        </div>
-                        {w.notes && <p className="mt-0.5 text-xs font-normal text-slate-500">{w.notes}</p>}
-                      </td>
-                      <td className="px-4 py-3 text-xs">{w.mediaType}</td>
-                      <td className="px-4 py-3 text-xs">
-                        {isSelf ? (
-                          <select
-                            value={w.status}
-                            onChange={(e) =>
-                              handleUpdateWatchlist(w.id, { status: e.target.value as WatchlistStatus })
-                            }
-                            aria-label={`Status for ${w.title}`}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
-                          >
-                            {WATCHLIST_STATUSES.map((s) => (
-                              <option key={s} value={s}>
-                                {WATCHLIST_STATUS_LABELS[s]}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          WATCHLIST_STATUS_LABELS[w.status]
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                          {isSelf && (
-                            <button
-                              type="button"
-                              disabled={w.progress <= 0}
-                              onClick={() =>
-                                handleUpdateWatchlist(w.id, { progress: Math.max(0, w.progress - 1) })
-                              }
-                              aria-label="Decrease progress"
-                              className="rounded border border-slate-200 p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                            >
-                              <Minus className="h-3 w-3" />
-                            </button>
-                          )}
-                          <span>
-                            {w.progress}
-                            {w.totalEpisodes ? ` / ${w.totalEpisodes}` : ''}
-                          </span>
-                          {isSelf && (
-                            <button
-                              type="button"
-                              disabled={Boolean(w.totalEpisodes && w.progress >= w.totalEpisodes)}
-                              onClick={() => handleUpdateWatchlist(w.id, { progress: w.progress + 1 })}
-                              aria-label="Increase progress"
-                              className="rounded border border-slate-200 p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </button>
-                          )}
-                        </div>
-                        {pct !== null && (
-                          <div className="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                            <div
-                              className="h-full rounded-full bg-sky-600 dark:bg-sky-400"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums">
-                        {w.rating ? `${w.rating}/10` : '—'}
-                      </td>
-                      {isSelf && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteWatchlist(w.id)}
-                            className="text-slate-400 hover:text-red-600"
-                            aria-label="Remove watchlist item"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      )}
+      {tab === 'watchlists' && (() => {
+        if (watchlists.length === 0) {
+          return (
+            <EmptyState
+              title="Watchlist is empty"
+              description="Track Anime, Manga, Manhwa, Donghua, and Drama series with progress and ratings."
+              actionLabel={isSelf ? 'Add First Title' : undefined}
+              onAction={isSelf ? () => openWatchlistModal() : undefined}
+            />
+          );
+        }
+
+        const totalTitles = watchlists.length;
+        const watchingCount = watchlists.filter((w) => w.status === 'watching').length;
+        const completedCount = watchlists.filter((w) => w.status === 'completed').length;
+        const totalEpisodesLogged = watchlists.reduce((sum, w) => sum + (Number(w.progress) || 0), 0);
+        const ratedEntries = watchlists.filter((w) => typeof w.rating === 'number' && w.rating >= 1);
+        const meanScore =
+          ratedEntries.length > 0
+            ? (ratedEntries.reduce((sum, w) => sum + (w.rating || 0), 0) / ratedEntries.length).toFixed(1)
+            : '—';
+
+        const q = wQuery.trim().toLowerCase();
+        const filteredWatchlists = watchlists.filter((w) => {
+          if (wStatusFilter !== 'all' && w.status !== wStatusFilter) return false;
+          if (wTypeFilter !== 'all' && w.mediaType !== wTypeFilter) return false;
+          if (q && !w.title.toLowerCase().includes(q) && !(w.notes || '').toLowerCase().includes(q)) {
+            return false;
+          }
+          return true;
+        });
+
+        const hasWatchlistFilters = wStatusFilter !== 'all' || wTypeFilter !== 'all' || Boolean(q);
+        const presentMediaTypes = Array.from(new Set(watchlists.map((w) => w.mediaType)));
+
+        return (
+          <div className="space-y-4">
+            {/* Real Computed Watchlist Insights */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Tracked Titles</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {totalTitles}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Active</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                  {watchingCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Completed</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {completedCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Ep / Ch Logged</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {totalEpisodesLogged}
+                </p>
+              </div>
+              <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-3.5 sm:col-span-1 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Mean Score</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                  {meanScore === '—' ? '—' : `${meanScore}/10`}
+                </p>
+              </div>
+            </div>
+
+            {/* Watchlist Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="relative min-w-[180px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={wQuery}
+                  onChange={(e) => setWQuery(e.target.value)}
+                  placeholder="Filter by title or note..."
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <select
+                value={wStatusFilter}
+                onChange={(e) => setWStatusFilter(e.target.value as 'all' | WatchlistStatus)}
+                aria-label="Filter by status"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="all">All Statuses</option>
+                {WATCHLIST_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {WATCHLIST_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={wTypeFilter}
+                onChange={(e) => setWTypeFilter(e.target.value)}
+                aria-label="Filter by media type"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="all">All Formats</option>
+                {presentMediaTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+              {hasWatchlistFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWStatusFilter('all');
+                    setWTypeFilter('all');
+                    setWQuery('');
+                  }}
+                  className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            {filteredWatchlists.length === 0 ? (
+              <EmptyState
+                title="No matching titles"
+                description="No watchlist entries match your active filters."
+                actionLabel="Clear Filters"
+                onAction={() => {
+                  setWStatusFilter('all');
+                  setWTypeFilter('all');
+                  setWQuery('');
+                }}
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-800">
+                    <tr>
+                      <th className="px-4 py-3">Title</th>
+                      <th className="px-4 py-3">Type</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Progress</th>
+                      <th className="px-4 py-3">Rating</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredWatchlists.map((w) => {
+                      const pct =
+                        w.totalEpisodes && w.totalEpisodes > 0
+                          ? Math.min(100, Math.round((w.progress / w.totalEpisodes) * 100))
+                          : null;
+                      return (
+                        <tr key={w.id}>
+                          <td className="px-4 py-3 font-medium">
+                            <div className="flex items-center gap-1.5">
+                              {isSelf ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateWatchlist(w.id, { isFavourite: !w.isFavourite })}
+                                  aria-label={w.isFavourite ? 'Remove from favourites' : 'Mark as favourite'}
+                                  className="text-slate-300 hover:text-amber-500 dark:text-slate-600"
+                                >
+                                  <Star
+                                    className={`h-3.5 w-3.5 ${
+                                      w.isFavourite ? 'fill-amber-400 text-amber-500' : ''
+                                    }`}
+                                  />
+                                </button>
+                              ) : (
+                                w.isFavourite && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                              )}
+                              <span>{w.title}</span>
+                            </div>
+                            {w.notes && <p className="mt-0.5 text-xs font-normal text-slate-500">{w.notes}</p>}
+                          </td>
+                          <td className="px-4 py-3 text-xs">{w.mediaType}</td>
+                          <td className="px-4 py-3 text-xs">
+                            {isSelf ? (
+                              <select
+                                value={w.status}
+                                onChange={(e) =>
+                                  handleUpdateWatchlist(w.id, { status: e.target.value as WatchlistStatus })
+                                }
+                                aria-label={`Status for ${w.title}`}
+                                className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+                              >
+                                {WATCHLIST_STATUSES.map((s) => (
+                                  <option key={s} value={s}>
+                                    {WATCHLIST_STATUS_LABELS[s]}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              WATCHLIST_STATUS_LABELS[w.status]
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
+                              {isSelf && (
+                                <button
+                                  type="button"
+                                  disabled={w.progress <= 0}
+                                  onClick={() =>
+                                    handleUpdateWatchlist(w.id, { progress: Math.max(0, w.progress - 1) })
+                                  }
+                                  aria-label="Decrease progress"
+                                  className="rounded border border-slate-200 p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                              )}
+                              <span>
+                                {w.progress}
+                                {w.totalEpisodes ? ` / ${w.totalEpisodes}` : ''}
+                              </span>
+                              {isSelf && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(w.totalEpisodes && w.progress >= w.totalEpisodes)}
+                                  onClick={() => handleUpdateWatchlist(w.id, { progress: w.progress + 1 })}
+                                  aria-label="Increase progress"
+                                  className="rounded border border-slate-200 p-0.5 text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:hover:bg-slate-800"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                            {pct !== null && (
+                              <div className="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                <div
+                                  className="h-full rounded-full bg-sky-600 dark:bg-sky-400"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs tabular-nums">
+                            {w.rating ? `${w.rating}/10` : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const progressLine = `Progress: ${w.progress}${w.totalEpisodes ? ` / ${w.totalEpisodes}` : ''} (${WATCHLIST_STATUS_LABELS[w.status]})`;
+                                  const ratingLine = w.rating ? `Rating: ${w.rating}/10` : '';
+                                  const body = [
+                                    `${w.mediaType} · ${progressLine}${ratingLine ? ` · ${ratingLine}` : ''}`,
+                                    w.notes ? `\n${w.notes}` : '',
+                                    '\nWhat are your thoughts on this series?',
+                                  ]
+                                    .filter(Boolean)
+                                    .join('\n');
+                                  navigate('/submit', {
+                                    state: {
+                                      prefill: {
+                                        postType: 'text',
+                                        division: 'entertainment',
+                                        category: watchlistMediaTypeToCategory(w.mediaType),
+                                        title: `${w.title} — Discussion & Impressions`,
+                                        flair: w.mediaType,
+                                        body,
+                                      },
+                                    },
+                                  });
+                                }}
+                                title="Discuss in Feed"
+                                aria-label={`Discuss ${w.title}`}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-sky-600 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+                              >
+                                <MessageSquarePlus className="h-4 w-4" />
+                              </button>
+                              {isSelf && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openWatchlistModal(w)}
+                                    title="Edit entry"
+                                    aria-label={`Edit ${w.title}`}
+                                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteWatchlist(w.id)}
+                                    title="Remove entry"
+                                    aria-label="Remove watchlist item"
+                                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )
-      )}
+        );
+      })()}
 
       {tab === 'projects' && (
         projects.length === 0 ? (
@@ -941,15 +1235,22 @@ export function ProfilePage() {
       </Modal>
 
       {/* Watchlist Modal */}
-      <Modal open={watchlistModalOpen} onClose={() => setWatchlistModalOpen(false)} title="Add to Watchlist">
-        <form onSubmit={handleAddWatchlist} className="space-y-3">
+      <Modal
+        open={watchlistModalOpen}
+        onClose={() => {
+          setWatchlistModalOpen(false);
+          setEditingWatchlist(null);
+        }}
+        title={editingWatchlist ? 'Edit Watchlist Entry' : 'Add to Watchlist'}
+      >
+        <form onSubmit={handleSaveWatchlist} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Media Type</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Media Type</label>
               <select
                 value={wMediaType}
                 onChange={(e) => setWMediaType(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 {WATCHLIST_MEDIA_TYPES.map((t) => (
                   <option key={t} value={t}>{t}</option>
@@ -957,11 +1258,11 @@ export function ProfilePage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Status</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Status</label>
               <select
                 value={wStatus}
                 onChange={(e) => setWStatus(e.target.value as WatchlistStatus)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 {WATCHLIST_STATUSES.map((s) => (
                   <option key={s} value={s}>{WATCHLIST_STATUS_LABELS[s]}</option>
@@ -976,39 +1277,39 @@ export function ProfilePage() {
             placeholder="Title (e.g., Frieren, Solo Leveling, Moving...)"
             value={wTitle}
             onChange={(e) => setWTitle(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium">Progress</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Progress</label>
               <input
                 type="number"
                 min={0}
                 value={wProgress}
                 onChange={(e) => setWProgress(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Total Ep/Ch</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Total Ep/Ch</label>
               <input
                 type="number"
                 min={1}
                 value={wTotal}
                 onChange={(e) => setWTotal(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Rating (1-10)</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Rating (1-10)</label>
               <input
                 type="number"
                 min={1}
                 max={10}
                 value={wRating}
                 onChange={(e) => setWRating(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
@@ -1018,10 +1319,10 @@ export function ProfilePage() {
             placeholder="Personal notes..."
             value={wNotes}
             onChange={(e) => setWNotes(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
 
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center justify-between text-xs text-slate-700 dark:text-slate-300">
             <label className="inline-flex items-center gap-2">
               <input type="checkbox" checked={wFav} onChange={(e) => setWFav(e.target.checked)} />
               Mark as Favourite
@@ -1029,7 +1330,7 @@ export function ProfilePage() {
             <select
               value={wVisibility}
               onChange={(e) => setWVisibility(e.target.value as any)}
-              className="rounded border border-slate-200 px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+              className="rounded border border-slate-200 bg-white px-2 py-1 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="public">Public</option>
               <option value="private">Private</option>
@@ -1051,7 +1352,7 @@ export function ProfilePage() {
             placeholder="Project Title"
             value={pTitle}
             onChange={(e) => setPTitle(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="text"
@@ -1059,7 +1360,7 @@ export function ProfilePage() {
             placeholder="One-line Tagline"
             value={pTagline}
             onChange={(e) => setPTagline(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <textarea
             rows={3}
@@ -1067,7 +1368,7 @@ export function ProfilePage() {
             placeholder="Describe architecture, features, or game mechanics..."
             value={pDesc}
             onChange={(e) => setPDesc(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="text"
@@ -1075,13 +1376,13 @@ export function ProfilePage() {
             placeholder="Tech stack (comma-separated: TypeScript, Godot, React...)"
             value={pStack}
             onChange={(e) => setPStack(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <select
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option>Vibe Coding</option>
               <option>Web development</option>
@@ -1092,7 +1393,7 @@ export function ProfilePage() {
             <select
               value={pStatus}
               onChange={(e) => setPStatus(e.target.value as ProjectStatus)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {PROJECT_STATUSES.map((s) => (
                 <option key={s} value={s}>{s}</option>
@@ -1105,14 +1406,14 @@ export function ProfilePage() {
               placeholder="GitHub Repo URL"
               value={pGithub}
               onChange={(e) => setPGithub(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <input
               type="url"
               placeholder="Live Demo URL"
               value={pDemo}
               onChange={(e) => setPDemo(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
           <div className="flex items-center justify-between">

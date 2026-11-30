@@ -1,0 +1,236 @@
+import type { AchievementBadge } from './types';
+
+export interface CommunityRank {
+  level: number;
+  title: string;
+  minReputation: number;
+  summary: string;
+  accentClass: string;
+}
+
+export const COMMUNITY_RANKS: CommunityRank[] = [
+  {
+    level: 1,
+    title: 'Newcomer',
+    minReputation: 0,
+    summary: 'Joined Aqua Community and exploring discussions.',
+    accentClass: 'text-slate-600 dark:text-slate-400',
+  },
+  {
+    level: 2,
+    title: 'Contributor',
+    minReputation: 10,
+    summary: 'Active participant sharing posts, reviews, or builds.',
+    accentClass: 'text-sky-700 dark:text-sky-400',
+  },
+  {
+    level: 3,
+    title: 'Pathfinder',
+    minReputation: 25,
+    summary: 'Recognized voice helping shape community threads.',
+    accentClass: 'text-cyan-700 dark:text-cyan-400',
+  },
+  {
+    level: 4,
+    title: 'Architect',
+    minReputation: 75,
+    summary: 'Consistent creator building projects and deep discussions.',
+    accentClass: 'text-indigo-700 dark:text-indigo-400',
+  },
+  {
+    level: 5,
+    title: 'Vanguard',
+    minReputation: 150,
+    summary: 'Trusted veteran mentoring builders and curators.',
+    accentClass: 'text-emerald-700 dark:text-emerald-400',
+  },
+  {
+    level: 6,
+    title: 'Luminary',
+    minReputation: 300,
+    summary: 'High-impact member known across Entertainment & Tech.',
+    accentClass: 'text-amber-700 dark:text-amber-400',
+  },
+  {
+    level: 7,
+    title: 'Grand Sovereign',
+    minReputation: 600,
+    summary: 'Top-tier Aqua Community steward and hall-of-fame contributor.',
+    accentClass: 'text-rose-700 dark:text-rose-400',
+  },
+];
+
+export function getUserRank(profile?: { reputation?: number | null } | null): {
+  current: CommunityRank;
+  next: CommunityRank | null;
+  progressPercent: number;
+  repToNext: number;
+} {
+  const rep = Math.max(0, Number(profile?.reputation || 0));
+  let current = COMMUNITY_RANKS[0];
+  let next: CommunityRank | null = COMMUNITY_RANKS[1] ?? null;
+
+  for (let i = 0; i < COMMUNITY_RANKS.length; i += 1) {
+    if (rep >= COMMUNITY_RANKS[i].minReputation) {
+      current = COMMUNITY_RANKS[i];
+      next = COMMUNITY_RANKS[i + 1] ?? null;
+    }
+  }
+
+  if (!next) {
+    return {
+      current,
+      next: null,
+      progressPercent: 100,
+      repToNext: 0,
+    };
+  }
+
+  const span = Math.max(1, next.minReputation - current.minReputation);
+  const progress = Math.min(100, Math.max(0, Math.round(((rep - current.minReputation) / span) * 100)));
+  return {
+    current,
+    next,
+    progressPercent: progress,
+    repToNext: Math.max(0, next.minReputation - rep),
+  };
+}
+
+export interface AchievementDefinition {
+  id: string;
+  label: string;
+  description: string;
+  category: 'Writing' | 'Building' | 'Community' | 'Curation' | 'Reputation';
+  milestoneHint: string;
+}
+
+export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
+  {
+    id: 'first_post',
+    label: 'First Dispatch',
+    description: 'Published your first post on Aqua Community.',
+    category: 'Writing',
+    milestoneHint: 'Publish 1 post',
+  },
+  {
+    id: 'prolific_writer',
+    label: 'Chronicle Contributor',
+    description: 'Published 5+ posts across Aqua Community.',
+    category: 'Writing',
+    milestoneHint: 'Publish 5 posts',
+  },
+  {
+    id: 'community_founder',
+    label: 'Community Founder',
+    description: 'Founded an Aqua Community space.',
+    category: 'Community',
+    milestoneHint: 'Create a community',
+  },
+  {
+    id: 'connected_voice',
+    label: 'Connected Voice',
+    description: 'Reached 5+ community followers.',
+    category: 'Community',
+    milestoneHint: 'Reach 5 followers',
+  },
+  {
+    id: 'tech_builder',
+    label: 'Tech Creator',
+    description: 'Published a project to the Developer Showcase.',
+    category: 'Building',
+    milestoneHint: 'Add 1 showcase project',
+  },
+  {
+    id: 'github_publisher',
+    label: 'Open Web Publisher',
+    description: 'Published a live website from a GitHub repository.',
+    category: 'Building',
+    milestoneHint: 'Publish a GitHub Pages site',
+  },
+  {
+    id: 'archivist',
+    label: 'Entertainment Archivist',
+    description: 'Tracked 5+ titles in your Watchlist.',
+    category: 'Curation',
+    milestoneHint: 'Track 5 watchlist titles',
+  },
+  {
+    id: 'grand_curator',
+    label: 'Grand Curator',
+    description: 'Tracked 15+ titles in your Watchlist.',
+    category: 'Curation',
+    milestoneHint: 'Track 15 watchlist titles',
+  },
+  {
+    id: 'rising_voice',
+    label: 'Rising Voice',
+    description: 'Reached 25 community reputation.',
+    category: 'Reputation',
+    milestoneHint: 'Earn 25 reputation',
+  },
+  {
+    id: 'pillar',
+    label: 'Community Pillar',
+    description: 'Reached 100 community reputation.',
+    category: 'Reputation',
+    milestoneHint: 'Earn 100 reputation',
+  },
+  {
+    id: 'luminary',
+    label: 'Aqua Luminary',
+    description: 'Reached 250 community reputation.',
+    category: 'Reputation',
+    milestoneHint: 'Earn 250 reputation',
+  },
+];
+
+export function mergeCatalogAchievements(earned: AchievementBadge[] = []): {
+  earnedIds: Set<string>;
+  earnedList: AchievementBadge[];
+  lockedList: AchievementDefinition[];
+} {
+  const earnedIds = new Set(earned.map((b) => b.id));
+  const lockedList = ACHIEVEMENT_CATALOG.filter((def) => !earnedIds.has(def.id));
+  return {
+    earnedIds,
+    earnedList: earned,
+    lockedList,
+  };
+}
+
+export interface PolicyStatusSummary {
+  isPostBanned: boolean;
+  isPermanent: boolean;
+  banUntil: string | null;
+  reason: string;
+  strikes: number;
+  lastViolationAt: string | null;
+}
+
+export function getUserPolicyStatus(
+  profile?: {
+    postBanUntil?: string | null;
+    postBanPermanent?: boolean;
+    postBanReason?: string;
+    policyStrikes?: number;
+    lastViolationAt?: string | null;
+  } | null,
+): PolicyStatusSummary {
+  const strikes = Math.max(0, Number(profile?.policyStrikes || 0));
+  const isPermanent = Boolean(profile?.postBanPermanent);
+  const rawUntil = profile?.postBanUntil || null;
+  const untilMs = rawUntil ? new Date(rawUntil).getTime() : NaN;
+  const activeTemp = !Number.isNaN(untilMs) && untilMs > Date.now();
+  const isPostBanned = isPermanent || activeTemp;
+
+  return {
+    isPostBanned,
+    isPermanent,
+    banUntil: activeTemp ? rawUntil : null,
+    reason: isPostBanned
+      ? String(profile?.postBanReason || 'Automated community policy enforcement')
+      : '',
+    strikes,
+    lastViolationAt: profile?.lastViolationAt || null,
+  };
+}

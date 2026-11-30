@@ -11,6 +11,7 @@
    - Community moderation updates (`approvalStatus`, `isPinned`, `isLocked`, community settings, member roles/bans) require an active `owner` or `moderator` record in `/communityMembers/{slug}_{uid}` or admin status.
 5. **Messaging Confidentiality**: Conversations and `/conversations/{conversationId}/messages/{messageId}` are strictly restricted to UIDs listed in the conversation's bounded `participantUids` (`size() <= 50`).
 6. **Temporal & Schema Integrity**: All `createdAt` / `updatedAt` fields MUST equal `request.time` on write, `createdAt` and owner/parent IDs are immutable after creation, all strings/arrays enforce explicit `.size()` bounds, and all document IDs match `^[a-zA-Z0-9_\-]+$`.
+7. **Automated Policy & Post-Ban Enforcement**: Users flagged by the automated policy system receive temporary (`postBanUntil`) or permanent (`postBanPermanent`) restrictions on `/posts/{postId}` creation (`isAllowedToPost()`), cannot monotonically downgrade strikes or prematurely clear active bans on `/users/{uid}`, and retain full read/comment/vote/DM access across the platform.
 
 ---
 
@@ -30,3 +31,4 @@
 | 10 | Non-participant reading or writing chat messages | `/conversations/conv_1/messages/msg_1` | `PERMISSION_DENIED` |
 | 11 | Orphaned post referencing non-existent community | `/posts/post_orphan` | `PERMISSION_DENIED` |
 | 12 | Immutable field mutation (`authorUid` changed on post update) | `/posts/post_1` | `PERMISSION_DENIED` |
+| 13 | Post-banned user attempting `/posts/{postId}` create or clearing active `postBanUntil` | `/posts/post_banned` | `PERMISSION_DENIED` |

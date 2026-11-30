@@ -55,4 +55,18 @@ for (const collectionPath of Object.keys(blueprint.firestore)) {
   );
 }
 
+// 6. Automated post-ban enforcement & monotonic anti-tamper guards
+assert(
+  rules.includes('function isAllowedToPost()'),
+  'isAllowedToPost() helper missing from firestore.rules',
+);
+assert(
+  rules.includes('isNotSuspended() && isAllowedToPost()'),
+  'Post creation must enforce isAllowedToPost()',
+);
+assert(
+  rules.includes('incoming().policyStrikes >= existing().policyStrikes'),
+  'Monotonic policyStrikes guard missing from /users/{uid} update rule',
+);
+
 console.log('All Dirty Dozen structural invariants and blueprint coverage checks passed.');

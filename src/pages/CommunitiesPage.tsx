@@ -249,7 +249,7 @@ export function CommunitiesPage() {
                   setFormDivision(nextDiv);
                   setFormCategory(DIVISION_META[nextDiv].categories[0]);
                 }}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="entertainment">Entertainment</option>
                 <option value="technology">Technology</option>
@@ -263,7 +263,7 @@ export function CommunitiesPage() {
               <select
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 {DIVISION_META[formDivision].categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -293,7 +293,7 @@ export function CommunitiesPage() {
                   }
                 }}
                 placeholder="Vibe Coders Guild"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
@@ -310,7 +310,7 @@ export function CommunitiesPage() {
                 value={formSlug}
                 onChange={(e) => setFormSlug(e.target.value.toLowerCase())}
                 placeholder="vibe-coders"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
@@ -327,7 +327,7 @@ export function CommunitiesPage() {
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
               placeholder="What is this community about?"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
@@ -339,7 +339,7 @@ export function CommunitiesPage() {
               <select
                 value={formVisibility}
                 onChange={(e) => setFormVisibility(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="public">Public (anyone can view)</option>
                 <option value="restricted">Restricted (members post)</option>
@@ -353,7 +353,7 @@ export function CommunitiesPage() {
               <select
                 value={formJoinPolicy}
                 onChange={(e) => setFormJoinPolicy(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="open">Open (instant join)</option>
                 <option value="approval_required">Approval Required</option>

@@ -10,6 +10,7 @@ import { messagingRoutes } from './server/routes/messagingRoutes.ts';
 import { userAdminRoutes } from './server/routes/userAdminRoutes.ts';
 import { aiRoutes } from './server/routes/aiRoutes.ts';
 import { githubApiRoutes, githubAuthCallbackRoutes } from './server/routes/githubRoutes.ts';
+import newspaperRoutes from './server/routes/newspaperRoutes.ts';
 
 dotenv.config();
 
@@ -25,6 +26,7 @@ async function startServer() {
   app.use('/auth', githubAuthCallbackRoutes);
 
   app.use('/api', aiRoutes);
+  app.use('/api', newspaperRoutes);
   app.use('/api', githubApiRoutes);
   app.use('/api', communityRoutes);
   app.use('/api', socialRoutes);

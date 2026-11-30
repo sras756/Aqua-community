@@ -231,6 +231,9 @@ export const watchlistEntrySchema = z.object({
 });
 
 export const updateWatchlistSchema = z.object({
+  mediaType: z.enum(WATCHLIST_MEDIA_TYPES).optional(),
+  title: z.string().trim().min(1).max(160).optional(),
+  coverUrl: safeOptionalUrlSchema.optional(),
   status: z.enum(WATCHLIST_STATUSES).optional(),
   progress: z.number().int().min(0).max(50000).optional(),
   totalEpisodes: z.number().int().min(1).max(50000).nullable().optional(),

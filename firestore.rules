@@ -48,6 +48,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended == false;
     }
 
+    function isAllowedToPost() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        (
+          (!('postBanPermanent' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.postBanPermanent == false) &&
+          (!('postBanUntil' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.postBanUntil == null ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.postBanUntil <= request.time)
+        );
+    }
+
     function getMemberDoc(slug, uid) {
       return get(/databases/$(database)/documents/communityMembers/$(slug + '_' + uid));
     }
@@ -83,6 +94,7 @@ service cloud.firestore {
           'uid', 'username', 'usernameLower', 'displayName', 'bio', 'avatarUrl', 'coverUrl',
           'reputation', 'role', 'isSuspended', 'achievements',
           'socialLinks', 'followersCount', 'followingCount', 'joinedCommunitiesCount', 'postCount',
+          'postBanUntil', 'postBanPermanent', 'postBanReason', 'policyStrikes', 'lastViolationAt',
           'pinnedPostId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -101,6 +113,11 @@ service cloud.firestore {
         data.followingCount is int && data.followingCount >= 0 &&
         data.joinedCommunitiesCount is int && data.joinedCommunitiesCount >= 0 &&
         data.postCount is int && data.postCount >= 0 &&
+        (!('postBanUntil' in data) || data.postBanUntil == null || data.postBanUntil is timestamp) &&
+        (!('postBanPermanent' in data) || data.postBanPermanent is bool) &&
+        (!('postBanReason' in data) || data.postBanReason == null || (data.postBanReason is string && data.postBanReason.size() <= 300)) &&
+        (!('policyStrikes' in data) || (data.policyStrikes is int && data.policyStrikes >= 0)) &&
+        (!('lastViolationAt' in data) || data.lastViolationAt == null || data.lastViolationAt is timestamp) &&
         (!('pinnedPostId' in data) || data.pinnedPostId == null || isValidId(data.pinnedPostId)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -564,6 +581,9 @@ service cloud.firestore {
         incoming().followingCount == 0 &&
         incoming().joinedCommunitiesCount == 0 &&
         incoming().postCount == 0 &&
+        (!('policyStrikes' in incoming()) || incoming().policyStrikes == 0) &&
+        (!('postBanPermanent' in incoming()) || incoming().postBanPermanent == false) &&
+        (!('postBanUntil' in incoming()) || incoming().postBanUntil == null) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(uid) && isNotSuspended() &&
@@ -575,9 +595,13 @@ service cloud.firestore {
           (isOwner(uid) &&
             incoming().role == existing().role &&
             incoming().isSuspended == existing().isSuspended &&
+            (!('policyStrikes' in incoming()) || !('policyStrikes' in existing()) || incoming().policyStrikes >= existing().policyStrikes) &&
+            (!('postBanPermanent' in existing()) || existing().postBanPermanent == false || incoming().postBanPermanent == true) &&
+            (!('postBanUntil' in existing()) || existing().postBanUntil == null || existing().postBanUntil <= request.time || (('postBanUntil' in incoming()) && incoming().postBanUntil != null && incoming().postBanUntil >= existing().postBanUntil)) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'username', 'usernameLower', 'displayName', 'bio', 'avatarUrl', 'coverUrl',
-              'socialLinks', 'achievements', 'postCount', 'followingCount', 'joinedCommunitiesCount', 'pinnedPostId', 'updatedAt'
+              'socialLinks', 'achievements', 'postCount', 'followingCount', 'joinedCommunitiesCount', 'pinnedPostId',
+              'policyStrikes', 'postBanUntil', 'postBanPermanent', 'postBanReason', 'lastViolationAt', 'updatedAt'
             ])) ||
           (incoming().role == existing().role &&
             incoming().isSuspended == existing().isSuspended &&
@@ -720,7 +744,7 @@ service cloud.firestore {
     match /posts/{postId} {
       allow get: if isValidId(postId) && (resource == null || resource.data.isDeleted == false || isAdmin());
       allow list: if resource.data.isDeleted == false || isAdmin();
-      allow create: if isVerified() && isNotSuspended() && isValidId(postId) &&
+      allow create: if isVerified() && isNotSuspended() && isAllowedToPost() && isValidId(postId) &&
         isValidPost(incoming()) &&
         incoming().id == postId &&
         incoming().authorUid == request.auth.uid &&

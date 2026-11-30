@@ -1,0 +1,325 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  Bookmark,
+  Compass,
+  FileText,
+  FolderGit2,
+  Home,
+  MessageCircle,
+  Moon,
+  Newspaper,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  Tv,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { apiFetch } from '../../lib/api';
+import type { Community, Post, ShowcaseProject, UserProfile } from '../../shared/types';
+
+interface PaletteItem {
+  id: string;
+  section: 'Quick Actions' | 'Communities' | 'Posts' | 'Members' | 'Showcase';
+  label: string;
+  sublabel?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  onSelect: () => void;
+}
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+  const { profile } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
+
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<{
+    posts: Post[];
+    communities: Community[];
+    users: UserProfile[];
+    projects: ShowcaseProject[];
+  }>({ posts: [], communities: [], users: [], projects: [] });
+
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIndex(0);
+      setResults({ posts: [], communities: [], users: [], projects: [] });
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const q = query.trim();
+    if (q.length < 2) {
+      setResults({ posts: [], communities: [], users: [], projects: [] });
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await apiFetch<{
+          posts: Post[];
+          communities: Community[];
+          users: UserProfile[];
+          projects: ShowcaseProject[];
+        }>(`/api/search?q=${encodeURIComponent(q)}`);
+        if (!cancelled) {
+          setResults({
+            posts: (data.posts || []).slice(0, 5),
+            communities: (data.communities || []).slice(0, 4),
+            users: (data.users || []).slice(0, 4),
+            projects: (data.projects || []).slice(0, 4),
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setResults({ posts: [], communities: [], users: [], projects: [] });
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  const items: PaletteItem[] = useMemo(() => {
+    const go = (to: string) => () => {
+      onClose();
+      navigate(to);
+    };
+
+    const navActions: PaletteItem[] = [
+      { id: 'nav-home', section: 'Quick Actions', label: 'Home Feed', sublabel: 'Latest posts across divisions', icon: Home, onSelect: go('/') },
+      { id: 'nav-explore', section: 'Quick Actions', label: 'Explore Divisions', sublabel: 'Entertainment & Technology', icon: Compass, onSelect: go('/explore') },
+      { id: 'nav-newspaper', section: 'Quick Actions', label: 'Aqua Chronicle Newspaper', sublabel: 'Live Google News & community front page', icon: Newspaper, onSelect: go('/newspaper') },
+      { id: 'nav-communities', section: 'Quick Actions', label: 'Communities Directory', sublabel: 'Browse or launch a community', icon: Users, onSelect: go('/c') },
+      { id: 'nav-showcase', section: 'Quick Actions', label: 'Developer Showcase', sublabel: 'Published sites, repos & games', icon: FolderGit2, onSelect: go('/showcase') },
+      { id: 'nav-search', section: 'Quick Actions', label: 'Full Search Page', sublabel: 'Unified search across Aqua Community', icon: Search, onSelect: go(query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search') },
+      { id: 'act-submit', section: 'Quick Actions', label: 'Create Post', sublabel: 'Discussion, Vibe Prompt, Code or Devlog', icon: Plus, onSelect: go('/submit') },
+      ...(profile?.username
+        ? [
+            { id: 'nav-watchlist', section: 'Quick Actions' as const, label: 'My Watchlists', sublabel: 'Track anime, manga & dramas', icon: Tv, onSelect: go(`/u/${profile.username}?tab=watchlists`) },
+            { id: 'nav-bookmarks', section: 'Quick Actions' as const, label: 'Bookmarks', sublabel: 'Saved threads', icon: Bookmark, onSelect: go('/bookmarks') },
+            { id: 'nav-messages', section: 'Quick Actions' as const, label: 'Messages', sublabel: 'Direct & group chats', icon: MessageCircle, onSelect: go('/messages') },
+            { id: 'nav-notifications', section: 'Quick Actions' as const, label: 'Notifications', sublabel: 'Replies, mentions & votes', icon: Bell, onSelect: go('/notifications') },
+            { id: 'nav-settings', section: 'Quick Actions' as const, label: 'Account Settings', sublabel: 'Profile, privacy & preferences', icon: Settings, onSelect: go('/settings') },
+          ]
+        : []),
+      {
+        id: 'act-theme',
+        section: 'Quick Actions',
+        label: theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme',
+        sublabel: 'Toggle color appearance',
+        icon: theme === 'dark' ? Sun : Moon,
+        onSelect: () => {
+          toggleTheme();
+          onClose();
+        },
+      },
+    ];
+
+    const qLower = query.trim().toLowerCase();
+    const filteredActions = qLower
+      ? navActions.filter(
+          (a) =>
+            a.label.toLowerCase().includes(qLower) ||
+            (a.sublabel || '').toLowerCase().includes(qLower),
+        )
+      : navActions.slice(0, 8);
+
+    const communityItems: PaletteItem[] = results.communities.map((c) => ({
+      id: `com-${c.id}`,
+      section: 'Communities',
+      label: `${c.name} (c/${c.slug})`,
+      sublabel: `${c.category} · ${c.memberCount} members`,
+      icon: Users,
+      onSelect: go(`/c/${c.slug}`),
+    }));
+
+    const postItems: PaletteItem[] = results.posts.map((p) => ({
+      id: `post-${p.id}`,
+      section: 'Posts',
+      label: p.title,
+      sublabel: `${p.communitySlug ? `c/${p.communitySlug}` : 'Personal'} · @${p.authorUsername}`,
+      icon: FileText,
+      onSelect: go(p.communitySlug ? `/c/${p.communitySlug}/post/${p.id}` : `/post/${p.id}`),
+    }));
+
+    const userItems: PaletteItem[] = results.users.map((u) => ({
+      id: `user-${u.uid}`,
+      section: 'Members',
+      label: `${u.displayName} (@${u.username})`,
+      sublabel: `${u.reputation} reputation`,
+      icon: User,
+      onSelect: go(`/u/${u.username}`),
+    }));
+
+    const projectItems: PaletteItem[] = results.projects.map((pr) => ({
+      id: `proj-${pr.id}`,
+      section: 'Showcase',
+      label: pr.title,
+      sublabel: `${pr.status} · ${pr.category}`,
+      icon: FolderGit2,
+      onSelect: go('/showcase'),
+    }));
+
+    return [
+      ...communityItems,
+      ...postItems,
+      ...userItems,
+      ...projectItems,
+      ...filteredActions,
+    ];
+  }, [navigate, onClose, profile?.username, query, results, theme, toggleTheme]);
+
+  useEffect(() => {
+    setActiveIndex((idx) => (items.length === 0 ? 0 : Math.min(idx, items.length - 1)));
+  }, [items.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIndex((i) => (items.length === 0 ? 0 : (i + 1) % items.length));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIndex((i) => (items.length === 0 ? 0 : (i - 1 + items.length) % items.length));
+      } else if (e.key === 'Enter' && items[activeIndex]) {
+        e.preventDefault();
+        items[activeIndex].onSelect();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, items, activeIndex, onClose]);
+
+  if (!open) return null;
+
+  const grouped = new Map<PaletteItem['section'], Array<{ item: PaletteItem; globalIdx: number }>>();
+  items.forEach((item, idx) => {
+    const arr = grouped.get(item.section) || [];
+    arr.push({ item, globalIdx: idx });
+    grouped.set(item.section, arr);
+  });
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 px-4 pt-20 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+          <Search className="h-4 w-4 shrink-0 text-slate-400" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            placeholder="Search posts, c/communities, @members, projects, or jump..."
+            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
+          />
+          {searching && (
+            <span className="shrink-0 text-xs text-slate-400">Searching...</span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close command palette"
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-96 overflow-y-auto p-2">
+          {items.length === 0 ? (
+            <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              No matching pages or community records found.
+            </p>
+          ) : (
+            Array.from(grouped.entries()).map(([section, entries]) => (
+              <div key={section} className="mb-2 last:mb-0">
+                <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  {section}
+                </div>
+                {entries.map(({ item, globalIdx }) => {
+                  const Icon = item.icon;
+                  const active = globalIdx === activeIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseEnter={() => setActiveIndex(globalIdx)}
+                      onClick={item.onSelect}
+                      className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                        active
+                          ? 'bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-100'
+                          : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${
+                          active ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.label}</p>
+                        {item.sublabel && (
+                          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                            {item.sublabel}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+          <span>Use ↑↓ to navigate, Enter to open, Esc to close</span>
+          <span className="font-mono">Ctrl/⌘ + K</span>
+        </div>
+      </div>
+    </div>
+  );
+}

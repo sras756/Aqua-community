@@ -49,7 +49,7 @@ export function SearchPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <h1 className="text-2xl font-bold">Search Aqua Community</h1>
+      <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Search Aqua Community</h1>
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <div className="relative flex-1">
@@ -59,7 +59,7 @@ export function SearchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search posts, communities, @users, or tech stacks..."
-            className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           />
         </div>
         <button
@@ -136,8 +136,8 @@ export function SearchPage() {
                 to={`/c/${c.slug}`}
                 className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
               >
-                <p className="text-xs text-slate-500">{c.category} · {c.memberCount} members</p>
-                <h3 className="mt-1 font-semibold">{c.name}</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{c.category} · {c.memberCount} members</p>
+                <h3 className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{c.name}</h3>
                 <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{c.description}</p>
               </Link>
             ))}
@@ -154,8 +154,8 @@ export function SearchPage() {
                 to={`/u/${u.username}`}
                 className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
               >
-                <p className="font-semibold">{u.displayName}</p>
-                <p className="font-mono text-xs text-slate-500">@{u.username} · {u.reputation} rep</p>
+                <p className="font-semibold text-slate-900 dark:text-slate-100">{u.displayName}</p>
+                <p className="font-mono text-xs text-slate-500 dark:text-slate-400">@{u.username} · {u.reputation} rep</p>
                 {u.bio && <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">{u.bio}</p>}
               </Link>
             ))}
@@ -171,10 +171,10 @@ export function SearchPage() {
               to={`/u/${pr.ownerUsername}?tab=projects`}
               className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
             >
-              <p className="text-xs text-slate-500">{pr.status} · @{pr.ownerUsername}</p>
-              <h3 className="mt-1 font-semibold">{pr.title}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{pr.status} · @{pr.ownerUsername}</p>
+              <h3 className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{pr.title}</h3>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{pr.tagline}</p>
-              <p className="mt-2 text-xs text-slate-500">{pr.techStack.join(' · ')}</p>
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{pr.techStack.join(' · ')}</p>
             </Link>
           ))}
         </div>

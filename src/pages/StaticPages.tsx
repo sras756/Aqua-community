@@ -68,14 +68,14 @@ export function AboutPage() {
 
 export function GuidelinesPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-      <h1 className="text-2xl font-bold">Community Guidelines</h1>
-      <section className="space-y-2 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+    <div className="mx-auto max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Community Guidelines</h1>
+      <section className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           1. Respectful Dialogue
         </h2>
         <p>
-          Engage constructively across fandoms and technical stacks. Harassment, hate speech, doxxing, and targeted brigading result in immediate suspension.
+          Engage constructively across fandoms and technical stacks. Harassment, hate speech, doxxing, and targeted brigading result in automated posting restrictions or account suspension.
         </p>
         <h2 className="pt-2 text-base font-semibold text-slate-900 dark:text-slate-100">
           2. Spoiler Etiquette
@@ -87,7 +87,7 @@ export function GuidelinesPage() {
           3. Honest Attribution & Safe Code
         </h2>
         <p>
-          Credit original creators, open-source maintainers, and AI-assisted workflows transparently. Never share malicious executables or credential-harvesting links.
+          Credit original creators, open-source maintainers, and AI-assisted workflows transparently. Never publish live API keys, private credentials, phishing links, or malicious executables.
         </p>
       </section>
     </div>
@@ -96,31 +96,151 @@ export function GuidelinesPage() {
 
 export function TermsPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-      <h1 className="text-2xl font-bold">Terms of Service</h1>
-      <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-        Aqua Community is operated by Aqua Studio. By signing in and publishing content, you retain ownership of your original posts, code snippets, and showcase materials while granting Aqua Community permission to host and display them to community members according to your chosen visibility settings.
-      </p>
-      <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-        Community moderators and platform administrators may remove content or restrict accounts that violate our Community Guidelines or applicable law.
-      </p>
+    <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          Aqua Community Terms & Conditions
+        </h1>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Effective Date: November 2026 · Operated by Aqua Studio
+        </p>
+      </div>
+
+      <section className="space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            1. Acceptance of Terms & Eligibility
+          </h2>
+          <p className="mt-1">
+            By accessing or signing in to Aqua Community with a verified Google account, you agree to comply with these Terms & Conditions, our Community Guidelines, and our Privacy Policy. You must provide accurate account information and maintain the security of your Google credentials.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            2. User Content & Ownership
+          </h2>
+          <p className="mt-1">
+            You retain full ownership of the original posts, code snippets, developer showcase entries, watchlists, and comments you publish on Aqua Community. By publishing content, you grant Aqua Studio a non-exclusive, worldwide, royalty-free license to host, format, and display that content within Aqua Community in accordance with your selected community and profile visibility settings.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            3. Prohibited Conduct & Automated Policy Enforcement
+          </h2>
+          <p className="mt-1">
+            You agree not to upload exposed secrets or API keys, phishing or IP-grabbing URLs, malware, scams, unsolicited promotional link spam, rapid automated post floods, harassment, or threats. Aqua Community operates an automated data policy control system that evaluates submitted posts and posting velocity:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>First policy violation issues a temporary 3-day posting restriction.</li>
+            <li>Second policy violation issues a temporary 7-day posting restriction.</li>
+            <li>Third strike or severe safety violations (such as leaked credentials, phishing, or violent threats) result in a permanent posting ban.</li>
+            <li>Users under a posting ban retain access to read feeds, read The Aqua Chronicle newspaper, comment, vote, bookmark, track watchlists, and exchange direct messages, while new post uploads remain blocked until the restriction expires or is appealed.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            4. Community Ranks, Reputation & Achievements
+          </h2>
+          <p className="mt-1">
+            Community ranks and achievement badges are computed dynamically from real member participation, votes received, published showcase projects, watchlists, and communities founded. Vote manipulation or coordinated brigading to inflate rank may result in score reset or restriction.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            5. Third-Party Services & News Aggregation
+          </h2>
+          <p className="mt-1">
+            The Aqua Chronicle newspaper surfaces live headlines and summaries from external publishers via Google News alongside community discussions. Linked external articles, GitHub repositories, and Google Drive files remain governed by their respective third-party terms.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            6. Appeals & Termination
+          </h2>
+          <p className="mt-1">
+            You may delete your account at any time from{' '}
+            <Link to="/settings" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
+              Account Settings
+            </Link>
+            . If you believe an automated posting restriction was issued in error, submit an appeal via{' '}
+            <Link to="/support" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
+              Contact & Support
+            </Link>
+            .
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
 
 export function PrivacyPage() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-      <h1 className="text-2xl font-bold">Privacy Policy</h1>
-      <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-        We store only the account profile, community memberships, posts, watchlists, messages, and preferences required to operate Aqua Community. Google Drive access tokens are kept strictly in browser memory for your active session and are never persisted to localStorage or server storage.
-      </p>
-      <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-        You can download a complete JSON archive of your data or permanently delete and anonymize your account at any time from{' '}
-        <Link to="/settings" className="text-sky-600 hover:underline dark:text-sky-400">
-          Settings
-        </Link>.
-      </p>
+    <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          Aqua Community Privacy Policy
+        </h1>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Last Updated: November 2026 · Aqua Studio
+        </p>
+      </div>
+
+      <section className="space-y-4 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            1. Information We Collect
+          </h2>
+          <p className="mt-1">
+            When you sign in via Google Authentication, we store your chosen username, display name, bio, avatar/cover URLs, community memberships, posts, comments, watchlists, showcase entries, direct messages, and interface preferences (including light/dark theme) in Cloud Firestore. Your verified email address and private preference flags are isolated in a private collection accessible only to you and authorized platform administrators.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            2. Automated Safety & Policy Signals
+          </h2>
+          <p className="mt-1">
+            To protect members from credential leaks, scam links, and automated flooding, our policy engine inspects submitted post text and recent posting frequency in real time. When a rule violation occurs, strike counts, posting-ban timestamps, and a brief reason summary are recorded on your account record so posting restrictions can be enforced fairly and shown in your Account Settings.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            3. Google Drive & GitHub Integrations
+          </h2>
+          <p className="mt-1">
+            If you attach files from Google Drive or export a backup, your Google Drive OAuth access token is held strictly in active browser memory for your current session and is never written to browser localStorage or stored on Aqua Community servers. GitHub repository imports read public repository metadata you explicitly request.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            4. Browser Storage & Interface Theme
+          </h2>
+          <p className="mt-1">
+            Aqua Community uses local browser storage solely to persist your light/dark interface theme preference and unsaved post draft text on your device. We do not deploy third-party advertising trackers.
+          </p>
+        </div>
+
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            5. Your Rights: Export & Permanent Deletion
+          </h2>
+          <p className="mt-1">
+            You control your profile visibility, watchlist privacy, and direct-message permissions at any time. You can download a full JSON archive of your data or permanently delete your private records and anonymize public thread authorship from{' '}
+            <Link to="/settings" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
+              Account Settings
+            </Link>
+            .
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
@@ -155,11 +275,11 @@ export function SupportPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto max-w-2xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
       <div>
-        <h1 className="text-2xl font-bold">Contact & Support</h1>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Contact & Support</h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Submit a support request to the Aqua Studio team.
+          Submit a support request or posting-ban appeal to the Aqua Studio team.
         </p>
       </div>
 
@@ -178,22 +298,22 @@ export function SupportPage() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium">Email</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Email</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Category</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Category</label>
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option>General Support</option>
               <option>Account & Privacy</option>
@@ -203,18 +323,18 @@ export function SupportPage() {
           </div>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">Subject</label>
+          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Subject</label>
           <input
             type="text"
             required
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Brief summary..."
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium">Message</label>
+          <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Message</label>
           <textarea
             rows={5}
             required
@@ -222,7 +342,7 @@ export function SupportPage() {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Describe how we can help..."
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
         <button
@@ -241,11 +361,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
   const { profile, loginWithGoogle } = useAuth();
 
   return (
-    <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
       <div className="mb-4 flex justify-center">
         <AquaLogo className="h-12 w-12" />
       </div>
-      <h1 className="text-2xl font-bold">
+      <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
         {mode === 'register'
           ? 'Join Aqua Community'
           : mode === 'forgot'

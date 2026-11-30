@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
-  Bot,
   Compass,
   FolderGit2,
   Home,
@@ -11,7 +10,9 @@ import {
   Menu,
   MessageCircle,
   Moon,
+  Newspaper,
   Plus,
+  Search,
   Settings,
   Sun,
   Tv,
@@ -23,6 +24,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getInitials } from '../../lib/format';
 import { AquaLogo } from '../ui/AquaLogo';
+import { CommandPalette } from '../ui/CommandPalette';
 import { GoogleSignInButton } from '../ui/GoogleSignInButton';
 import { OnboardingModal } from '../ui/OnboardingModal';
 
@@ -31,13 +33,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const { unreadNotifications } = useRealtime();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const sidebarItems = [
     { to: '/', label: 'Home Feed', icon: Home },
     { to: '/explore', label: 'Explore', icon: Compass },
+    { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
+    { to: '/search', label: 'Search', icon: Search },
     ...(profile?.username
       ? [
           { to: `/u/${profile.username}?tab=watchlists`, label: 'Watchlists', icon: Tv },
@@ -45,7 +61,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           { to: '/messages', label: 'Messages', icon: MessageCircle },
           { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
           { to: '/settings', label: 'Settings', icon: Settings },
-          { to: '/ai-admin', label: 'AI Admin', icon: Bot },
         ]
       : []),
   ];
@@ -98,6 +113,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Explore
             </NavLink>
             <NavLink
+              to="/newspaper"
+              className={({ isActive }) =>
+                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
+                }`
+              }
+            >
+              Newspaper
+            </NavLink>
+            <NavLink
               to="/c"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
@@ -116,16 +141,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }
             >
               Showcase
-            </NavLink>
-            <NavLink
-              to="/search"
-              className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
-                  isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
-                }`
-              }
-            >
-              Search
             </NavLink>
           </nav>
 
@@ -187,6 +202,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
 
               <div className="my-3 border-t border-slate-200 dark:border-slate-800" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setPaletteOpen(true);
+                }}
+                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Search className="h-4 w-4" />
+                  <span>Quick Jump</span>
+                </span>
+                <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">⌘K</span>
+              </button>
 
               <button
                 type="button"
@@ -279,6 +309,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <OnboardingModal />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

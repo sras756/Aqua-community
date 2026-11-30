@@ -21,6 +21,11 @@
         "followingCount": { "type": "integer" },
         "joinedCommunitiesCount": { "type": "integer" },
         "postCount": { "type": "integer" },
+        "postBanUntil": { "type": "string", "format": "date-time" },
+        "postBanPermanent": { "type": "boolean" },
+        "postBanReason": { "type": "string", "maxLength": 300 },
+        "policyStrikes": { "type": "integer" },
+        "lastViolationAt": { "type": "string", "format": "date-time" },
         "pinnedPostId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

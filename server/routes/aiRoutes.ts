@@ -269,56 +269,126 @@ async function generateStructuredJson<T>(
   return JSON.parse(rawText) as T;
 }
 
-const adminAuditSchema = z.object({
-  scopeName: z.string().min(1).max(120),
-  posts: z
+const draftAssistSchema = z.object({
+  title: z.string().max(250).optional().default(''),
+  body: z.string().max(8000).optional().default(''),
+  postType: z.string().max(40).optional().default('text'),
+  communityName: z.string().max(80).optional().default(''),
+  availableFlairs: z.array(z.string().max(40)).max(20).optional().default([]),
+  extraContext: z.string().max(3000).optional().default(''),
+});
+
+aiRoutes.post('/ai/draft-assist', requireAuth, async (req: AuthRequest, res) => {
+  const parsed = draftAssistSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid draft payload' });
+  }
+
+  const { title, body, postType, communityName, availableFlairs, extraContext } = parsed.data;
+  if (!title.trim() && !body.trim() && !extraContext.trim()) {
+    return res.status(400).json({ error: 'Write a title or draft content first before requesting AI feedback.' });
+  }
+
+  let ai: GoogleGenAI;
+  try {
+    ai = getGeminiClient();
+  } catch {
+    return res.status(503).json({
+      error: 'Gemini API key is not configured on the server.',
+    });
+  }
+
+  try {
+    const prompt = [
+      'You are a concise writing & posting assistant for Aqua Community (a forum for Anime/Manga/Drama fans and Software/AI/Game creators).',
+      'Analyze the user\'s real draft below and return constructive, grounded suggestions:',
+      `- Post type: ${postType}`,
+      communityName ? `- Target community: ${communityName}` : '- Target: Personal profile feed',
+      availableFlairs.length > 0
+        ? `- Existing community flairs (prefer picking one of these verbatim if relevant): ${JSON.stringify(availableFlairs)}`
+        : '- No preset community flairs; suggest a concise 1-2 word flair/tag if helpful.',
+      '',
+      `Draft Title: ${title.trim() || '(none yet)'}`,
+      `Draft Body: ${body.trim().slice(0, 4000) || '(none yet)'}`,
+      extraContext.trim() ? `Structured Fields:\n${extraContext.trim().slice(0, 2000)}` : '',
+      '',
+      'Rules:',
+      '- Provide 1-3 sharper alternative titles in titleSuggestions.',
+      '- Set spoilerWarning=true ONLY if the draft mentions plot twists, character deaths, or ending details of anime/manga/dramas/games.',
+      '- Provide 1-3 specific, concise clarityTips to improve readability or structure.',
+    ].join('\n');
+
+    const schemaConfig = {
+      systemInstruction:
+        'You are a helpful editorial assistant. Output strictly valid JSON matching the schema without inventing facts.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          titleSuggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          suggestedFlair: { type: Type.STRING },
+          spoilerWarning: { type: Type.BOOLEAN },
+          spoilerReason: { type: Type.STRING },
+          clarityTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['titleSuggestions', 'suggestedFlair', 'spoilerWarning', 'spoilerReason', 'clarityTips'],
+      },
+    };
+
+    const raw = await generateStructuredJson<{
+      titleSuggestions?: string[];
+      suggestedFlair?: string;
+      spoilerWarning?: boolean;
+      spoilerReason?: string;
+      clarityTips?: string[];
+    }>(ai, prompt, schemaConfig);
+
+    return res.json({
+      titleSuggestions: (Array.isArray(raw.titleSuggestions) ? raw.titleSuggestions : [])
+        .map((t) => String(t).trim().slice(0, 140))
+        .filter(Boolean)
+        .slice(0, 3),
+      suggestedFlair: String(raw.suggestedFlair || '').trim().slice(0, 40),
+      spoilerWarning: Boolean(raw.spoilerWarning),
+      spoilerReason: String(raw.spoilerReason || '').trim().slice(0, 240),
+      clarityTips: (Array.isArray(raw.clarityTips) ? raw.clarityTips : [])
+        .map((t) => String(t).trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 4),
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    const message = err?.message || 'AI draft analysis failed';
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+    return res.status(status).json({ error: message });
+  }
+});
+
+const threadDigestSchema = z.object({
+  title: z.string().trim().min(1).max(250),
+  body: z.string().max(6000).optional().default(''),
+  authorUsername: z.string().max(60).optional().default('member'),
+  comments: z
     .array(
       z.object({
-        id: z.string().min(1).max(120),
-        title: z.string().min(1).max(250),
-        body: z.string().max(1200).optional().default(''),
-        authorUsername: z.string().max(60).optional().default('member'),
-        approvalStatus: z.string().max(40).optional().default('approved'),
-        isSpoiler: z.boolean().optional().default(false),
-        isLocked: z.boolean().optional().default(false),
+        authorUsername: z.string().max(60),
+        body: z.string().max(1500),
         score: z.number().optional().default(0),
-        commentCount: z.number().optional().default(0),
       }),
     )
-    .max(40),
-  reports: z
-    .array(
-      z.object({
-        id: z.string().min(1).max(120),
-        targetType: z.string().max(40),
-        targetId: z.string().max(120),
-        reason: z.string().max(240),
-        details: z.string().max(500).optional().default(''),
-        status: z.string().max(40).optional().default('open'),
-      }),
-    )
-    .max(30)
-    .optional()
+    .max(50)
     .default([]),
 });
 
-aiRoutes.post('/ai/admin-audit', requireAuth, async (req: AuthRequest, res) => {
-  const parsed = adminAuditSchema.safeParse(req.body);
+aiRoutes.post('/ai/thread-digest', async (req, res) => {
+  const parsed = threadDigestSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid audit payload' });
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid thread payload' });
   }
 
-  const { scopeName, posts, reports } = parsed.data;
-  if (posts.length === 0 && reports.length === 0) {
-    return res.json({
-      healthStatus: 'healthy',
-      executiveSummary: `No posts or open reports were found in ${scopeName} to audit yet.`,
-      flaggedItems: [],
-      policySuggestions: [],
-      analyzedPosts: 0,
-      analyzedReports: 0,
-      generatedAt: new Date().toISOString(),
-    });
+  const { title, body, authorUsername, comments } = parsed.data;
+  if (!body.trim() && comments.length === 0) {
+    return res.status(400).json({ error: 'Not enough discussion content to summarize yet.' });
   }
 
   let ai: GoogleGenAI;
@@ -331,162 +401,86 @@ aiRoutes.post('/ai/admin-audit', requireAuth, async (req: AuthRequest, res) => {
   }
 
   try {
-    const cleanPosts = posts.slice(0, 35).map((p) => ({
-      id: p.id,
-      title: p.title.trim(),
-      body: p.body.trim().slice(0, 350),
-      author: p.authorUsername,
-      approvalStatus: p.approvalStatus,
-      isSpoiler: p.isSpoiler,
-      isLocked: p.isLocked,
-      score: Math.round(p.score),
-      comments: Math.round(p.commentCount),
-    }));
-    const cleanReports = reports.slice(0, 25).map((r) => ({
-      id: r.id,
-      targetType: r.targetType,
-      targetId: r.targetId,
-      reason: r.reason.trim(),
-      details: r.details.trim().slice(0, 250),
-      status: r.status,
+    const cleanComments = comments.slice(0, 40).map((c) => ({
+      author: `@${c.authorUsername}`,
+      score: Math.round(c.score),
+      body: c.body.trim().slice(0, 450),
     }));
 
     const prompt = [
-      `You are the AI Community Admin for "${scopeName}" on Aqua Community.`,
-      'Audit ONLY the real posts and reports provided below for safety, spam, unmarked spoilers, harassment, pending approvals, or rule issues.',
+      'Summarize ONLY the provided community post and real comments from Aqua Community.',
       'Rules:',
-      '- Never invent fake posts, fake usernames, or fake IDs. Every flagged item MUST reference an exact id from the supplied posts or reports.',
-      '- If everything looks healthy and safe, return an empty flaggedItems array and healthStatus "healthy".',
-      '- For pending posts that look constructive and safe, you may include them with riskLevel "low" and recommendedAction "approve".',
-      '- For open reports, recommend "resolve" or "dismiss" based on evidence.',
-      '- Keep executiveSummary concise (1-3 sentences) and policySuggestions strictly practical (max 3 items).',
+      '- Stay 100% grounded in the provided text; never invent comments, users, or claims.',
+      '- If there are few comments, keep mainViewpoints and openQuestions brief or empty rather than padding.',
+      '- Write clear, objective bullet items (max 4 per list).',
       '',
-      'Posts JSON:',
-      JSON.stringify(cleanPosts),
+      `Post Title: ${title}`,
+      `OP: @${authorUsername}`,
+      `Post Body: ${body.trim().slice(0, 2500) || '(No body text)'}`,
       '',
-      'Reports JSON:',
-      JSON.stringify(cleanReports),
+      `Comments JSON (${cleanComments.length}):`,
+      JSON.stringify(cleanComments),
     ].join('\n');
 
     const schemaConfig = {
       systemInstruction:
-        'You are an objective, accurate AI community moderator and administrator. Output strictly valid JSON matching the schema.',
+        'You are an accurate thread summarizer. Output strictly valid JSON matching the schema, grounded only in supplied text.',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
-          healthStatus: { type: Type.STRING, description: 'healthy, attention, or critical' },
-          executiveSummary: { type: Type.STRING },
-          flaggedItems: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                targetType: { type: Type.STRING, description: 'post or report' },
-                targetId: { type: Type.STRING },
-                title: { type: Type.STRING },
-                riskLevel: { type: Type.STRING, description: 'low, medium, or high' },
-                reason: { type: Type.STRING },
-                recommendedAction: {
-                  type: Type.STRING,
-                  description: 'approve, remove, lock, resolve, dismiss, or keep',
-                },
-              },
-              required: ['targetType', 'targetId', 'title', 'riskLevel', 'reason', 'recommendedAction'],
-            },
-          },
-          policySuggestions: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
+          summary: { type: Type.STRING },
+          keyTakeaways: { type: Type.ARRAY, items: { type: Type.STRING } },
+          mainViewpoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+          openQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
         },
-        required: ['healthStatus', 'executiveSummary', 'flaggedItems', 'policySuggestions'],
+        required: ['summary', 'keyTakeaways', 'mainViewpoints', 'openQuestions'],
       },
     };
 
     const raw = await generateStructuredJson<{
-      healthStatus?: string;
-      executiveSummary?: string;
-      flaggedItems?: any[];
-      policySuggestions?: string[];
+      summary?: string;
+      keyTakeaways?: string[];
+      mainViewpoints?: string[];
+      openQuestions?: string[];
     }>(ai, prompt, schemaConfig);
 
-    const validPostIds = new Set(cleanPosts.map((p) => p.id));
-    const validReportIds = new Set(cleanReports.map((r) => r.id));
-
-    const flaggedItems = (Array.isArray(raw.flaggedItems) ? raw.flaggedItems : [])
-      .map((item) => {
-        const targetType: 'post' | 'report' = item?.targetType === 'report' ? 'report' : 'post';
-        const targetId = String(item?.targetId || '').trim();
-        const exists = targetType === 'post' ? validPostIds.has(targetId) : validReportIds.has(targetId);
-        if (!exists) return null;
-
-        const riskLevel =
-          item?.riskLevel === 'high' || item?.riskLevel === 'medium' ? item.riskLevel : 'low';
-        const allowedActions = ['approve', 'remove', 'lock', 'resolve', 'dismiss', 'keep'] as const;
-        const recommendedAction = allowedActions.includes(item?.recommendedAction)
-          ? (item.recommendedAction as (typeof allowedActions)[number])
-          : 'keep';
-
-        return {
-          targetType,
-          targetId,
-          title: String(item?.title || targetId).trim().slice(0, 140),
-          riskLevel,
-          reason: String(item?.reason || '').trim().slice(0, 260),
-          recommendedAction,
-        };
-      })
-      .filter((v): v is NonNullable<typeof v> => Boolean(v))
-      .slice(0, 12);
-
-    const healthStatus =
-      raw.healthStatus === 'critical' || raw.healthStatus === 'attention'
-        ? raw.healthStatus
-        : 'healthy';
-
     return res.json({
-      healthStatus,
-      executiveSummary: String(raw.executiveSummary || 'Audit complete.').trim().slice(0, 500),
-      flaggedItems,
-      policySuggestions: (Array.isArray(raw.policySuggestions) ? raw.policySuggestions : [])
-        .map((s) => String(s).trim().slice(0, 200))
+      summary: String(raw.summary || '').trim().slice(0, 600),
+      keyTakeaways: (Array.isArray(raw.keyTakeaways) ? raw.keyTakeaways : [])
+        .map((s) => String(s).trim().slice(0, 220))
         .filter(Boolean)
         .slice(0, 4),
-      analyzedPosts: cleanPosts.length,
-      analyzedReports: cleanReports.length,
+      mainViewpoints: (Array.isArray(raw.mainViewpoints) ? raw.mainViewpoints : [])
+        .map((s) => String(s).trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 4),
+      openQuestions: (Array.isArray(raw.openQuestions) ? raw.openQuestions : [])
+        .map((s) => String(s).trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 3),
+      analyzedComments: cleanComments.length,
       generatedAt: new Date().toISOString(),
     });
   } catch (err: any) {
-    const message = err?.message || 'AI Admin audit failed';
+    const message = err?.message || 'AI thread digest failed';
     const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
     return res.status(status).json({ error: message });
   }
 });
 
-const adminAssistSchema = z.object({
-  instruction: z.string().trim().min(3).max(800),
-  community: z
-    .object({
-      name: z.string().max(80),
-      division: z.string().max(40),
-      category: z.string().max(80),
-      description: z.string().max(500).optional().default(''),
-      welcomeMessage: z.string().max(500).optional().default(''),
-      flairs: z.array(z.string().max(40)).max(20).optional().default([]),
-      rules: z
-        .array(z.object({ title: z.string().max(100), description: z.string().max(300) }))
-        .max(20)
-        .optional()
-        .default([]),
-    })
-    .optional(),
+const codeReviewSchema = z.object({
+  mode: z.enum(['code', 'vibe_prompt']),
+  title: z.string().max(250).optional().default(''),
+  languageOrTool: z.string().max(80).optional().default(''),
+  goal: z.string().max(400).optional().default(''),
+  content: z.string().trim().min(2).max(15000),
 });
 
-aiRoutes.post('/ai/admin-assist', requireAuth, async (req: AuthRequest, res) => {
-  const parsed = adminAssistSchema.safeParse(req.body);
+aiRoutes.post('/ai/code-review', async (req, res) => {
+  const parsed = codeReviewSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid assistant request' });
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid code/prompt payload' });
   }
 
   let ai: GoogleGenAI;
@@ -498,65 +492,72 @@ aiRoutes.post('/ai/admin-assist', requireAuth, async (req: AuthRequest, res) => 
     });
   }
 
-  const { instruction, community } = parsed.data;
+  const { mode, title, languageOrTool, goal, content } = parsed.data;
   try {
-    const prompt = [
-      'You are the AI Admin Copilot for Aqua Community (a platform for anime/drama fans and software/game creators).',
-      'Help the user with community administration, moderation policies, welcome messages, or post flairs.',
-      community
-        ? `Target Community Context:\n${JSON.stringify(community)}`
-        : 'Context: General Aqua Community administration.',
-      '',
-      `User Request: ${instruction}`,
-      '',
-      'Provide a concise helpful reply. Only fill suggestedWelcomeMessage, suggestedRule, or suggestedFlairs if relevant to the user request; otherwise leave them empty/null.',
-    ].join('\n');
+    const prompt =
+      mode === 'code'
+        ? [
+            'Analyze this code snippet shared on Aqua Community.',
+            title ? `Post title: ${title}` : '',
+            languageOrTool ? `Language: ${languageOrTool}` : '',
+            'Provide a concise overview of what the code does, its strengths, practical improvements, and edge cases to watch out for.',
+            '',
+            'Code:',
+            content.slice(0, 10000),
+          ].join('\n')
+        : [
+            'Analyze this Vibe Coding / AI prompt workflow shared on Aqua Community.',
+            title ? `Post title: ${title}` : '',
+            languageOrTool ? `Tool/Model: ${languageOrTool}` : '',
+            goal ? `Stated goal: ${goal}` : '',
+            'Provide a concise overview of how the prompt works, its strengths, how to make it more reliable, and edge cases/ambiguities.',
+            '',
+            'Prompt:',
+            content.slice(0, 8000),
+          ].join('\n');
 
     const schemaConfig = {
       systemInstruction:
-        'You are a practical, clear AI Community Admin assistant. Return strictly valid JSON matching the schema.',
+        'You are a senior software engineer and prompt architect. Output strictly valid JSON matching the schema, grounded in the provided snippet.',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
-          reply: { type: Type.STRING },
-          suggestedWelcomeMessage: { type: Type.STRING },
-          suggestedRuleTitle: { type: Type.STRING },
-          suggestedRuleDescription: { type: Type.STRING },
-          suggestedFlairs: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-          },
+          overview: { type: Type.STRING },
+          strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+          improvements: { type: Type.ARRAY, items: { type: Type.STRING } },
+          edgeCases: { type: Type.ARRAY, items: { type: Type.STRING } },
         },
-        required: ['reply', 'suggestedWelcomeMessage', 'suggestedRuleTitle', 'suggestedRuleDescription', 'suggestedFlairs'],
+        required: ['overview', 'strengths', 'improvements', 'edgeCases'],
       },
     };
 
     const raw = await generateStructuredJson<{
-      reply?: string;
-      suggestedWelcomeMessage?: string;
-      suggestedRuleTitle?: string;
-      suggestedRuleDescription?: string;
-      suggestedFlairs?: string[];
+      overview?: string;
+      strengths?: string[];
+      improvements?: string[];
+      edgeCases?: string[];
     }>(ai, prompt, schemaConfig);
 
-    const ruleTitle = String(raw.suggestedRuleTitle || '').trim().slice(0, 80);
-    const ruleDesc = String(raw.suggestedRuleDescription || '').trim().slice(0, 280);
-
     return res.json({
-      reply: String(raw.reply || '').trim().slice(0, 1500),
-      suggestedWelcomeMessage: String(raw.suggestedWelcomeMessage || '').trim().slice(0, 400),
-      suggestedRule: ruleTitle && ruleDesc ? { title: ruleTitle, description: ruleDesc } : null,
-      suggestedFlairs: (Array.isArray(raw.suggestedFlairs) ? raw.suggestedFlairs : [])
-        .map((f) => String(f).trim().slice(0, 32))
+      overview: String(raw.overview || '').trim().slice(0, 500),
+      strengths: (Array.isArray(raw.strengths) ? raw.strengths : [])
+        .map((s) => String(s).trim().slice(0, 220))
         .filter(Boolean)
-        .slice(0, 8),
+        .slice(0, 4),
+      improvements: (Array.isArray(raw.improvements) ? raw.improvements : [])
+        .map((s) => String(s).trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 4),
+      edgeCases: (Array.isArray(raw.edgeCases) ? raw.edgeCases : [])
+        .map((s) => String(s).trim().slice(0, 220))
+        .filter(Boolean)
+        .slice(0, 4),
       generatedAt: new Date().toISOString(),
     });
   } catch (err: any) {
-    const message = err?.message || 'AI Admin copilot failed';
+    const message = err?.message || 'AI code/prompt analysis failed';
     const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
     return res.status(status).json({ error: message });
   }
 });
-

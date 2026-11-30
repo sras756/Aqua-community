@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowBigUp,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Github,
   Globe,
   Lock,
+  MessageSquarePlus,
   Pencil,
   Plus,
   Rocket,
@@ -31,6 +32,7 @@ import type {
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
+import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 
 const SHOWCASE_CATEGORIES = [
@@ -46,6 +48,7 @@ const SHOWCASE_CATEGORIES = [
 
 export function ShowcasePage() {
   const { profile, loginWithGoogle } = useAuth();
+  const navigate = useNavigate();
   const [projects, setProjects] = useState<ShowcaseProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -92,7 +95,8 @@ export function ShowcasePage() {
   const [savingProject, setSavingProject] = useState(false);
   const [projectFormError, setProjectFormError] = useState('');
 
-  // Delete Confirmation
+  // Detail & Delete Confirmation
+  const [detailProject, setDetailProject] = useState<ShowcaseProject | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShowcaseProject | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -441,7 +445,7 @@ export function ShowcasePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search sites, tech stack, creators..."
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
@@ -449,7 +453,7 @@ export function ShowcasePage() {
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value as any)}
             aria-label="Filter by source"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="all">All Sources</option>
             <option value="github">GitHub Published Sites</option>
@@ -460,7 +464,7 @@ export function ShowcasePage() {
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             aria-label="Filter by category"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="">All Categories</option>
             {SHOWCASE_CATEGORIES.map((cat) => (
@@ -474,7 +478,7 @@ export function ShowcasePage() {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by status"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="">All Statuses</option>
             {PROJECT_STATUSES.map((s) => (
@@ -488,7 +492,7 @@ export function ShowcasePage() {
             value={sort}
             onChange={(e) => setSort(e.target.value as 'top' | 'new')}
             aria-label="Sort showcases"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="top">Top Voted</option>
             <option value="new">Newest</option>
@@ -561,7 +565,13 @@ export function ShowcasePage() {
                   </div>
 
                   <h2 className="mt-2.5 text-base font-bold text-slate-900 dark:text-slate-100">
-                    {proj.title}
+                    <button
+                      type="button"
+                      onClick={() => setDetailProject(proj)}
+                      className="text-left hover:text-sky-600 dark:hover:text-sky-400"
+                    >
+                      {proj.title}
+                    </button>
                   </h2>
                   <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-300">
                     {proj.tagline}
@@ -621,6 +631,13 @@ export function ShowcasePage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setDetailProject(proj)}
+                        className="font-medium text-slate-700 hover:text-sky-600 hover:underline dark:text-slate-300 dark:hover:text-sky-400"
+                      >
+                        Details
+                      </button>
                       {liveUrl && isSafeHttpUrl(liveUrl) && (
                         <a
                           href={liveUrl}
@@ -778,7 +795,7 @@ export function ShowcasePage() {
                       required
                       value={pagesBranch}
                       onChange={(e) => setPagesBranch(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                   <div>
@@ -788,7 +805,7 @@ export function ShowcasePage() {
                     <select
                       value={pagesPath}
                       onChange={(e) => setPagesPath(e.target.value as '/' | '/docs')}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="/">/ (root)</option>
                       <option value="/docs">/docs</option>
@@ -801,7 +818,7 @@ export function ShowcasePage() {
                 <button
                   type="button"
                   onClick={() => setSelectedRepo(null)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium dark:border-slate-700"
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   Back
                 </button>
@@ -850,7 +867,7 @@ export function ShowcasePage() {
                   value={repoSearch}
                   onChange={(e) => setRepoSearch(e.target.value)}
                   placeholder="Filter your repositories..."
-                  className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -945,7 +962,7 @@ export function ShowcasePage() {
             placeholder="Project Title"
             value={pTitle}
             onChange={(e) => setPTitle(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="text"
@@ -954,7 +971,7 @@ export function ShowcasePage() {
             placeholder="One-line Tagline"
             value={pTagline}
             onChange={(e) => setPTagline(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <textarea
             rows={3}
@@ -963,7 +980,7 @@ export function ShowcasePage() {
             placeholder="Describe architecture, features, or how your site works..."
             value={pDesc}
             onChange={(e) => setPDesc(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <input
             type="text"
@@ -971,13 +988,13 @@ export function ShowcasePage() {
             placeholder="Tech stack (comma-separated: React, TypeScript, Godot...)"
             value={pStack}
             onChange={(e) => setPStack(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="grid gap-3 sm:grid-cols-2">
             <select
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {SHOWCASE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -988,7 +1005,7 @@ export function ShowcasePage() {
             <select
               value={pStatus}
               onChange={(e) => setPStatus(e.target.value as ProjectStatus)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {PROJECT_STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -1003,7 +1020,7 @@ export function ShowcasePage() {
               placeholder="GitHub Repo URL (https://...)"
               value={pGithub}
               onChange={(e) => setPGithub(e.target.value)}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <input
               type="url"
@@ -1013,7 +1030,7 @@ export function ShowcasePage() {
                 setPPublishedSite(e.target.value);
                 setPDemo(e.target.value);
               }}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
 
@@ -1021,7 +1038,7 @@ export function ShowcasePage() {
             <button
               type="button"
               onClick={() => setDrivePickerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium dark:border-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <FileText className="h-3.5 w-3.5 text-sky-600" />
               {pDrive ? `Drive: ${pDrive.name}` : 'Attach Drive Spec'}
@@ -1041,6 +1058,170 @@ export function ShowcasePage() {
           </div>
         </form>
       </Modal>
+
+      {/* Project Detail Modal */}
+      {(() => {
+        const currentDetail = detailProject
+          ? projects.find((p) => p.id === detailProject.id) || detailProject
+          : null;
+        const detailLiveUrl = currentDetail?.publishedSiteUrl || currentDetail?.demoUrl || '';
+        return (
+          <Modal
+            open={Boolean(currentDetail)}
+            onClose={() => setDetailProject(null)}
+            title={currentDetail?.title || 'Project Details'}
+            maxWidth="max-w-2xl"
+          >
+            {currentDetail && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-sky-700 dark:text-sky-400">
+                      {currentDetail.status}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{currentDetail.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <Link
+                      to={`/u/${currentDetail.ownerUsername}`}
+                      onClick={() => setDetailProject(null)}
+                      className="font-mono hover:underline"
+                    >
+                      @{currentDetail.ownerUsername}
+                    </Link>
+                    <span aria-hidden="true">·</span>
+                    <span>{timeAgo(currentDetail.createdAt)}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleVote(currentDetail)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs font-medium tabular-nums ${
+                      currentDetail.userVote === 1
+                        ? 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <ArrowBigUp className="h-4 w-4" />
+                    {currentDetail.score}
+                  </button>
+                </div>
+
+                <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                  {currentDetail.tagline}
+                </p>
+
+                <div className="rounded-lg border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40">
+                  <MarkdownRenderer content={currentDetail.description} />
+                </div>
+
+                {currentDetail.techStack.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      Tech Stack
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentDetail.techStack.map((tech) => (
+                        <span
+                          key={tech}
+                          className="rounded border border-slate-200 px-2 py-0.5 font-mono text-[11px] text-slate-700 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          {tech}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {currentDetail.driveAttachment && isSafeHttpUrl(currentDetail.driveAttachment.webViewLink) && (
+                  <a
+                    href={currentDetail.driveAttachment.webViewLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {currentDetail.driveAttachment.name}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    {detailLiveUrl && isSafeHttpUrl(detailLiveUrl) && (
+                      <a
+                        href={detailLiveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        Visit Site
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    {currentDetail.githubUrl && isSafeHttpUrl(currentDetail.githubUrl) && (
+                      <a
+                        href={currentDetail.githubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Github className="h-3.5 w-3.5" />
+                        Repository
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const isIndieGame = currentDetail.category === 'Indie games';
+                      const prefillBody = [
+                        `**${currentDetail.tagline}**`,
+                        '',
+                        currentDetail.description,
+                        '',
+                        currentDetail.techStack.length > 0
+                          ? `Tech Stack: ${currentDetail.techStack.join(', ')}`
+                          : '',
+                        detailLiveUrl ? `Live Site: ${detailLiveUrl}` : '',
+                        currentDetail.githubUrl ? `Repository: ${currentDetail.githubUrl}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n');
+                      setDetailProject(null);
+                      navigate('/submit', {
+                        state: {
+                          prefill: {
+                            postType: isIndieGame ? 'devlog' : 'showcase',
+                            division: 'technology',
+                            category: currentDetail.category,
+                            title: `${currentDetail.title} — Showcase & Feedback`,
+                            flair: currentDetail.status,
+                            body: prefillBody,
+                            ...(isIndieGame
+                              ? {
+                                  devlogMilestone: currentDetail.status,
+                                  devlogPlayableUrl: detailLiveUrl,
+                                }
+                              : {}),
+                          },
+                        },
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-950"
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5" />
+                    Discuss in Feed
+                  </button>
+                </div>
+              </div>
+            )}
+          </Modal>
+        );
+      })()}
 
       <DrivePickerModal
         open={drivePickerOpen}

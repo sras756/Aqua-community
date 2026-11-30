@@ -10,8 +10,11 @@ import { ConfirmModal } from '../ui/Modal';
 
 interface CommentTreeProps {
   postId: string;
+  postAuthorUid?: string;
   isLocked: boolean;
   comments: CommentItem[];
+  searchQuery?: string;
+  opOnly?: boolean;
   onRefresh: () => void;
 }
 
@@ -106,6 +109,7 @@ export function CommentComposer({
 function CommentBranch({
   node,
   postId,
+  postAuthorUid,
   isLocked,
   depthLevel,
   onRefresh,
@@ -114,6 +118,7 @@ function CommentBranch({
 }: {
   node: CommentNode;
   postId: string;
+  postAuthorUid?: string;
   isLocked: boolean;
   depthLevel: number;
   onRefresh: () => void;
@@ -175,9 +180,16 @@ function CommentBranch({
             {node.isDeleted ? (
               <span className="font-medium text-slate-500">[deleted]</span>
             ) : (
-              <Link to={`/u/${node.authorUsername}`} className="font-semibold text-slate-800 hover:underline dark:text-slate-200">
-                @{node.authorUsername}
-              </Link>
+              <span className="inline-flex items-center gap-1.5">
+                <Link to={`/u/${node.authorUsername}`} className="font-semibold text-slate-800 hover:underline dark:text-slate-200">
+                  @{node.authorUsername}
+                </Link>
+                {postAuthorUid && node.authorUid === postAuthorUid && (
+                  <span className="font-mono text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                    OP
+                  </span>
+                )}
+              </span>
             )}
             <span aria-hidden="true">·</span>
             <span>{timeAgo(node.createdAt)}</span>
@@ -198,19 +210,19 @@ function CommentBranch({
                       rows={3}
                       value={editBody}
                       onChange={(e) => setEditBody(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <div className="flex gap-2">
                       <button
                         type="submit"
-                        className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-medium text-white"
+                        className="rounded-lg bg-sky-600 px-3 py-1 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
                       >
                         Save
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditing(false)}
-                        className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium dark:border-slate-700"
+                        className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         Cancel
                       </button>
@@ -309,6 +321,7 @@ function CommentBranch({
                         key={child.id}
                         node={child}
                         postId={postId}
+                        postAuthorUid={postAuthorUid}
                         isLocked={isLocked}
                         depthLevel={depthLevel + 1}
                         onRefresh={onRefresh}
@@ -337,7 +350,15 @@ function CommentBranch({
   );
 }
 
-export function CommentTree({ postId, isLocked, comments, onRefresh }: CommentTreeProps) {
+export function CommentTree({
+  postId,
+  postAuthorUid,
+  isLocked,
+  comments,
+  searchQuery = '',
+  opOnly = false,
+  onRefresh,
+}: CommentTreeProps) {
   const [focusedRootId, setFocusedRootId] = useState<string | null>(null);
 
   const tree = useMemo(() => {
@@ -355,11 +376,31 @@ export function CommentTree({ postId, isLocked, comments, onRefresh }: CommentTr
       }
     }
 
+    const q = searchQuery.trim().toLowerCase();
+    const filterTree = (nodes: CommentNode[]): CommentNode[] => {
+      if (!q && !opOnly) return nodes;
+      const out: CommentNode[] = [];
+      for (const n of nodes) {
+        const filteredChildren = filterTree(n.children);
+        const matchesQ =
+          !q ||
+          n.body.toLowerCase().includes(q) ||
+          n.authorUsername.toLowerCase().includes(q);
+        const matchesOp = !opOnly || (Boolean(postAuthorUid) && n.authorUid === postAuthorUid);
+        if ((matchesQ && matchesOp) || filteredChildren.length > 0) {
+          out.push({ ...n, children: filteredChildren });
+        }
+      }
+      return out;
+    };
+
     if (focusedRootId && map.has(focusedRootId)) {
-      return [map.get(focusedRootId)!];
+      return filterTree([map.get(focusedRootId)!]);
     }
-    return roots;
-  }, [comments, focusedRootId]);
+    return filterTree(roots);
+  }, [comments, focusedRootId, searchQuery, opOnly, postAuthorUid]);
+
+  const isFiltered = Boolean(searchQuery.trim() || opOnly);
 
   return (
     <div className="space-y-4">
@@ -374,7 +415,9 @@ export function CommentTree({ postId, isLocked, comments, onRefresh }: CommentTr
       )}
       {tree.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-          No comments yet. Start the discussion above.
+          {isFiltered
+            ? 'No comments match the current filter.'
+            : 'No comments yet. Start the discussion above.'}
         </p>
       ) : (
         tree.map((node) => (
@@ -382,6 +425,7 @@ export function CommentTree({ postId, isLocked, comments, onRefresh }: CommentTr
             key={node.id}
             node={node}
             postId={postId}
+            postAuthorUid={postAuthorUid}
             isLocked={isLocked}
             depthLevel={0}
             onRefresh={onRefresh}

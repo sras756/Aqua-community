@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Edit3, Lock, Pin, Trash2 } from 'lucide-react';
+import { ArrowLeft, Code2, Edit3, Lock, Pin, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
-import type { CommentItem, Community, Post } from '../shared/types';
+import type {
+  AiCodeReviewResult,
+  AiThreadDigestResult,
+  CommentItem,
+  Community,
+  Post,
+} from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { CommentComposer, CommentTree } from '../components/comments/CommentTree';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
@@ -28,6 +34,19 @@ export function PostDetailPage() {
   const [editFlair, setEditFlair] = useState('');
   const [editSpoiler, setEditSpoiler] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+
+  // Comment search / OP filter
+  const [commentSearch, setCommentSearch] = useState('');
+  const [opOnly, setOpOnly] = useState(false);
+
+  // AI Thread Digest & Code/Prompt Review
+  const [digestLoading, setDigestLoading] = useState(false);
+  const [digestError, setDigestError] = useState('');
+  const [digestResult, setDigestResult] = useState<AiThreadDigestResult | null>(null);
+
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewResult, setReviewResult] = useState<AiCodeReviewResult | null>(null);
 
   const loadPost = useCallback(async () => {
     if (!postId) return;
@@ -113,6 +132,62 @@ export function PostDetailPage() {
       await refreshProfile();
     } catch (err: any) {
       setActionError(err?.message || 'Unable to update pinned post.');
+    }
+  };
+
+  const handleGenerateDigest = async () => {
+    if (!post) return;
+    setDigestError('');
+    setDigestLoading(true);
+    try {
+      const data = await apiFetch<AiThreadDigestResult>('/api/ai/thread-digest', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: post.title,
+          body: post.body,
+          authorUsername: post.authorUsername,
+          comments: comments
+            .filter((c) => !c.isDeleted)
+            .slice(0, 40)
+            .map((c) => ({
+              authorUsername: c.authorUsername,
+              body: c.body,
+              score: c.score,
+            })),
+        }),
+      });
+      setDigestResult(data);
+    } catch (err: any) {
+      setDigestError(err?.message || 'Unable to generate thread digest.');
+    } finally {
+      setDigestLoading(false);
+    }
+  };
+
+  const handleAnalyzeSnippet = async () => {
+    if (!post) return;
+    const isCode = Boolean(post.codeSnippet?.code);
+    const isVibe = Boolean(post.vibePrompt?.prompt);
+    if (!isCode && !isVibe) return;
+
+    setReviewError('');
+    setReviewLoading(true);
+    try {
+      const data = await apiFetch<AiCodeReviewResult>('/api/ai/code-review', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: isCode ? 'code' : 'vibe_prompt',
+          title: post.title,
+          languageOrTool: isCode ? post.codeSnippet?.language : post.vibePrompt?.modelOrTool,
+          goal: isVibe ? post.vibePrompt?.goal : '',
+          content: isCode ? post.codeSnippet!.code : post.vibePrompt!.prompt,
+        }),
+      });
+      setReviewResult(data);
+    } catch (err: any) {
+      setReviewError(err?.message || 'Unable to analyze snippet.');
+    } finally {
+      setReviewLoading(false);
     }
   };
 
@@ -232,6 +307,167 @@ export function PostDetailPage() {
 
       <PostCard post={post} onUpdated={setPost} />
 
+      {/* On-Demand AI Thread Digest & Code/Prompt Analyzer Controls */}
+      {(Boolean(post.body.trim()) || comments.length > 0 || Boolean(post.codeSnippet?.code) || Boolean(post.vibePrompt?.prompt)) && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {(Boolean(post.body.trim()) || comments.length > 0) && (
+              <button
+                type="button"
+                disabled={digestLoading}
+                onClick={handleGenerateDigest}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:border-sky-900/60 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-sky-950/50"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {digestLoading ? 'Summarizing Thread...' : digestResult ? 'Refresh AI Digest' : 'AI Thread Digest'}
+              </button>
+            )}
+
+            {(Boolean(post.codeSnippet?.code) || Boolean(post.vibePrompt?.prompt)) && (
+              <button
+                type="button"
+                disabled={reviewLoading}
+                onClick={handleAnalyzeSnippet}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Code2 className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                {reviewLoading
+                  ? 'Analyzing...'
+                  : post.codeSnippet
+                  ? 'AI Code Breakdown'
+                  : 'AI Prompt Review'}
+              </button>
+            )}
+          </div>
+
+          {digestError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              {digestError}
+            </div>
+          )}
+
+          {digestResult && (
+            <div className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/60 p-4 dark:border-sky-900/60 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                  <Sparkles className="h-4 w-4" />
+                  Thread Digest ({digestResult.analyzedComments} comments analyzed)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDigestResult(null)}
+                  aria-label="Close AI digest"
+                  className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                {digestResult.summary}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {digestResult.keyTakeaways.length > 0 && (
+                  <div className="rounded-lg border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Key Takeaways
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                      {digestResult.keyTakeaways.map((item, i) => (
+                        <li key={i}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {digestResult.mainViewpoints.length > 0 && (
+                  <div className="rounded-lg border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Discussion Viewpoints
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                      {digestResult.mainViewpoints.map((item, i) => (
+                        <li key={i}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+              {digestResult.openQuestions.length > 0 && (
+                <div className="text-xs text-slate-600 dark:text-slate-400">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Open questions: </span>
+                  {digestResult.openQuestions.join(' · ')}
+                </div>
+              )}
+            </div>
+          )}
+
+          {reviewError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+              {reviewError}
+            </div>
+          )}
+
+          {reviewResult && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  <Code2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                  {post.codeSnippet ? 'AI Code Breakdown' : 'AI Prompt Review'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReviewResult(null)}
+                  aria-label="Close AI breakdown"
+                  className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                {reviewResult.overview}
+              </p>
+              <div className="grid gap-3 md:grid-cols-3">
+                {reviewResult.strengths.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      Strengths
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                      {reviewResult.strengths.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {reviewResult.improvements.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
+                      Improvements
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                      {reviewResult.improvements.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {reviewResult.edgeCases.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                      Edge Cases
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-slate-700 dark:text-slate-300">
+                      {reviewResult.edgeCases.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         {post.isLocked ? (
           <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
@@ -243,32 +479,65 @@ export function PostDetailPage() {
           </div>
         )}
 
-        <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3 dark:border-slate-800">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Comments ({comments.length})
           </h2>
-          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-            {(['best', 'new', 'old'] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setCommentSort(s)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
-                  commentSort === s
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {s}
-              </button>
-            ))}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {comments.length > 0 && (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={commentSearch}
+                    onChange={(e) => setCommentSearch(e.target.value)}
+                    placeholder="Filter comments..."
+                    aria-label="Filter comments"
+                    className="w-40 rounded-lg border border-slate-200 bg-slate-50 py-1 pr-2.5 pl-8 text-xs text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpOnly((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    opOnly
+                      ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-500/70 dark:bg-sky-950/50 dark:text-sky-300'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  OP Replies
+                </button>
+              </>
+            )}
+
+            <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              {(['best', 'new', 'old'] as const).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setCommentSort(s)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
+                    commentSort === s
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
         <CommentTree
           postId={post.id}
+          postAuthorUid={post.authorUid}
           isLocked={post.isLocked}
           comments={comments}
+          searchQuery={commentSearch}
+          opOnly={opOnly}
           onRefresh={loadPost}
         />
       </section>
@@ -276,34 +545,34 @@ export function PostDetailPage() {
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Post">
         <form onSubmit={handleSaveEdit} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium">Title</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Title</label>
             <input
               type="text"
               required
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Flair</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Flair</label>
             <input
               type="text"
               value={editFlair}
               onChange={(e) => setEditFlair(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Body</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Body</label>
             <textarea
               rows={6}
               value={editBody}
               onChange={(e) => setEditBody(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
-          <label className="flex items-center gap-2 text-xs">
+          <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
             <input
               type="checkbox"
               checked={editSpoiler}
@@ -315,7 +584,7 @@ export function PostDetailPage() {
             <button
               type="button"
               onClick={() => setEditOpen(false)}
-              className="rounded-lg border border-slate-200 px-4 py-2 text-sm dark:border-slate-700"
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               Cancel
             </button>

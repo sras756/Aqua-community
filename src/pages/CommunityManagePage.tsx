@@ -392,7 +392,7 @@ export function CommunityManagePage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
 
@@ -403,7 +403,7 @@ export function CommunityManagePage() {
                 <select
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as any)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="public">Public</option>
                   <option value="restricted">Restricted</option>
@@ -421,7 +421,7 @@ export function CommunityManagePage() {
                 required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
@@ -441,9 +441,9 @@ export function CommunityManagePage() {
                       value={iconUrl}
                       onChange={(e) => setIconUrl(e.target.value)}
                       placeholder="https://... or upload image"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === 'icon' ? '...' : 'Upload'}
                       <input
@@ -474,9 +474,9 @@ export function CommunityManagePage() {
                       value={bannerUrl}
                       onChange={(e) => setBannerUrl(e.target.value)}
                       placeholder="https://... or upload banner"
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                       <Upload className="h-3.5 w-3.5" />
                       {uploadingAsset === 'banner' ? '...' : 'Upload'}
                       <input
@@ -508,7 +508,7 @@ export function CommunityManagePage() {
                   value={welcomeMessage}
                   onChange={(e) => setWelcomeMessage(e.target.value)}
                   placeholder="Share community announcements, weekly episode threads, or contributor instructions..."
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -534,12 +534,12 @@ export function CommunityManagePage() {
                     }
                   }}
                   placeholder="Add flair tag (e.g., Episode Thread, Showcase, Help)"
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
                 <button
                   type="button"
                   onClick={handleAddFlair}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add
                 </button>
@@ -575,7 +575,7 @@ export function CommunityManagePage() {
                 <select
                   value={joinPolicy}
                   onChange={(e) => setJoinPolicy(e.target.value as any)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="open">Open</option>
                   <option value="approval_required">Approval Required</option>
@@ -614,7 +614,7 @@ export function CommunityManagePage() {
                   return (
                     <label
                       key={pt}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-slate-700"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200"
                     >
                       <input
                         type="checkbox"
@@ -649,7 +649,7 @@ export function CommunityManagePage() {
                       { id: `rule_${Date.now()}`, title: '', description: '' },
                     ])
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Plus className="h-3.5 w-3.5" /> Add Rule
                 </button>
@@ -670,7 +670,7 @@ export function CommunityManagePage() {
                         prev.map((r, i) => (i === idx ? { ...r, title: e.target.value } : r)),
                       )
                     }
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <input
                     type="text"
@@ -682,7 +682,7 @@ export function CommunityManagePage() {
                         prev.map((r, i) => (i === idx ? { ...r, description: e.target.value } : r)),
                       )
                     }
-                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <button
                     type="button"
@@ -847,7 +847,7 @@ export function CommunityManagePage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => handleModPost(p.id, p.isPinned ? 'unpin' : 'pin')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       <Pin className="h-3.5 w-3.5" />
                       {p.isPinned ? 'Unpin' : 'Pin'}
@@ -856,7 +856,7 @@ export function CommunityManagePage() {
                       type="button"
                       disabled={actionBusy}
                       onClick={() => handleModPost(p.id, p.isLocked ? 'unlock' : 'lock')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       {p.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
                       {p.isLocked ? 'Unlock' : 'Lock'}
@@ -875,7 +875,7 @@ export function CommunityManagePage() {
 
                 {/* Quick Flair Editor */}
                 <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                  <span className="text-xs text-slate-500">Flair:</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Flair:</span>
                   <input
                     type="text"
                     maxLength={40}
@@ -884,7 +884,7 @@ export function CommunityManagePage() {
                       setFlairEdits((prev) => ({ ...prev, [p.id]: e.target.value }))
                     }
                     placeholder="Assign flair..."
-                    className="rounded border border-slate-200 px-2.5 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+                    className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   {flairs.length > 0 && (
                     <select
@@ -893,7 +893,7 @@ export function CommunityManagePage() {
                         if (!e.target.value) return;
                         setFlairEdits((prev) => ({ ...prev, [p.id]: e.target.value }));
                       }}
-                      className="rounded border border-slate-200 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
+                      className="rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="">Quick preset...</option>
                       {flairs.map((fl) => (
@@ -928,13 +928,13 @@ export function CommunityManagePage() {
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
                 placeholder="Search members by @username or name..."
-                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-9 text-xs dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-9 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <select
               value={memberStatusFilter}
               onChange={(e) => setMemberStatusFilter(e.target.value as any)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
@@ -966,8 +966,8 @@ export function CommunityManagePage() {
                       </Link>
                       <p className="text-xs text-slate-500">{m.displayName}</p>
                     </td>
-                    <td className="px-4 py-3 capitalize">{m.role}</td>
-                    <td className="px-4 py-3 capitalize">{m.status}</td>
+                    <td className="px-4 py-3 capitalize text-slate-700 dark:text-slate-300">{m.role}</td>
+                    <td className="px-4 py-3 capitalize text-slate-700 dark:text-slate-300">{m.status}</td>
                     <td className="px-4 py-3 text-right">
                       {m.role !== 'owner' && (
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
@@ -991,7 +991,7 @@ export function CommunityManagePage() {
                                   m.role === 'moderator' ? 'demote_mod' : 'promote_mod',
                                 )
                               }
-                              className="rounded border border-slate-200 px-2.5 py-1 text-xs dark:border-slate-700"
+                              className="rounded border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                             >
                               {m.role === 'moderator' ? 'Remove Mod' : 'Make Mod'}
                             </button>
@@ -1002,7 +1002,7 @@ export function CommunityManagePage() {
                             onClick={() =>
                               handleModMember(m.uid, m.status === 'muted' ? 'unmute' : 'mute')
                             }
-                            className="rounded border border-slate-200 px-2.5 py-1 text-xs dark:border-slate-700"
+                            className="rounded border border-slate-200 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                           >
                             {m.status === 'muted' ? 'Unmute' : 'Mute'}
                           </button>
@@ -1115,8 +1115,8 @@ export function CommunityManagePage() {
                     <td className="px-4 py-2.5 font-mono tabular-nums text-slate-500">
                       {new Date(log.createdAt).toLocaleString()}
                     </td>
-                    <td className="px-4 py-2.5">@{log.actorUsername}</td>
-                    <td className="px-4 py-2.5 font-medium">{log.action}</td>
+                    <td className="px-4 py-2.5 text-slate-800 dark:text-slate-200">@{log.actorUsername}</td>
+                    <td className="px-4 py-2.5 font-medium text-slate-900 dark:text-slate-100">{log.action}</td>
                     <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">{log.details}</td>
                   </tr>
                 ))}
@@ -1179,13 +1179,13 @@ export function CommunityManagePage() {
               value={deleteConfirmText}
               onChange={(e) => setDeleteConfirmText(e.target.value)}
               placeholder={community.slug}
-              className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm dark:border-slate-700 dark:bg-slate-800"
+              className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="mt-5 flex justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setDeleteCommunityOpen(false)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium dark:border-slate-700"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>
