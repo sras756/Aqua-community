@@ -7,9 +7,10 @@ import { apiFetch } from '../lib/api';
 import { timeAgo } from '../lib/format';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { EmptyState } from '../components/ui/EmptyState';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function NotificationsPage() {
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, loginWithGoogle, loginAnonymously } = useAuth();
   const { notifications, refreshNotifications } = useRealtime();
   const [filter, setFilter] = useState<'all' | 'unread' | 'reply' | 'message' | 'mod'>('all');
   const [actionError, setActionError] = useState('');
@@ -17,12 +18,24 @@ export function NotificationsPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Notifications"
+          description="Real-time replies, mentions, follows, and moderation updates on Aqua Community."
+          noIndex
+        />
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Notifications</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Sign in to receive real-time alerts for replies, mentions, follows, and messages.
+          Sign in with Google or start a Guest session to receive alerts and moderation report updates.
         </p>
-        <div className="mt-5 flex justify-center">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <GoogleSignInButton onClick={loginWithGoogle} />
+          <button
+            type="button"
+            onClick={() => loginAnonymously()}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            Continue as Guest
+          </button>
         </div>
       </div>
     );
@@ -55,8 +68,15 @@ export function NotificationsPage() {
     }
   };
 
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
+
   return (
     <div className="mx-auto max-w-3xl space-y-5">
+      <SeoHead
+        title={unreadCount > 0 ? `(${unreadCount}) Notifications` : 'Notifications'}
+        description="Real-time replies, mentions, follows, messages, and moderation updates on Aqua Community."
+        noIndex
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900 dark:text-slate-100">
           <Bell className="h-5 w-5 text-sky-600 dark:text-sky-400" />

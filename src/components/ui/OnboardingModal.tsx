@@ -11,7 +11,7 @@ export function OnboardingModal() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const needsOnboarding = Boolean(profile && !profile.username);
+  const needsOnboarding = Boolean(profile && !profile.isAnonymous && !profile.username);
   if (!needsOnboarding || !profile) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {

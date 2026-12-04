@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   Sun,
+  Trophy,
   Tv,
   Users,
   X,
@@ -23,13 +24,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getInitials } from '../../lib/format';
+import { isSafeAssetOrHttpUrl } from '../../shared/validators';
 import { AquaLogo } from '../ui/AquaLogo';
 import { CommandPalette } from '../ui/CommandPalette';
-import { GoogleSignInButton } from '../ui/GoogleSignInButton';
 import { OnboardingModal } from '../ui/OnboardingModal';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { profile, loading, loginWithGoogle, logout } = useAuth();
+  const { profile, loading, isAnonymous, upgradeWithGoogle, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { unreadNotifications } = useRealtime();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -53,6 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
+    { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     { to: '/search', label: 'Search', icon: Search },
     ...(profile?.username
       ? [
@@ -158,7 +160,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>Create Post</span>
               </button>
             ) : (
-              <GoogleSignInButton onClick={loginWithGoogle} />
+              <Link
+                to="/login"
+                className="inline-flex items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+              >
+                Sign In
+              </Link>
             )}
           </div>
         </div>
@@ -230,53 +237,71 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
               {profile && (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
-                  <Link
-                    to={profile.username ? `/u/${profile.username}` : '/settings'}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex min-w-0 items-center gap-2.5"
-                  >
-                    {profile.avatarUrl ? (
-                      <img
-                        src={profile.avatarUrl}
-                        alt={profile.displayName}
-                        referrerPolicy="no-referrer"
-                        className="h-8 w-8 rounded-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white">
-                        {getInitials(profile.displayName)}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {profile.displayName}
-                      </p>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                        {profile.username ? `@${profile.username}` : 'Finish setup'}
-                      </p>
-                    </div>
-                  </Link>
-                  <div className="flex shrink-0 items-center gap-0.5">
+                <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-center justify-between gap-2">
                     <Link
-                      to="/settings"
+                      to={profile.username ? `/u/${profile.username}` : '/settings'}
                       onClick={() => setMobileMenuOpen(false)}
-                      title="Account settings"
-                      aria-label="Account settings"
-                      className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      className="flex min-w-0 items-center gap-2.5"
                     >
-                      <Settings className="h-4 w-4" />
+                      {profile.avatarUrl && isSafeAssetOrHttpUrl(profile.avatarUrl) ? (
+                        <img
+                          src={profile.avatarUrl}
+                          alt={profile.displayName}
+                          referrerPolicy="no-referrer"
+                          className="h-8 w-8 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white">
+                          {getInitials(profile.displayName)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {profile.displayName}
+                        </p>
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {isAnonymous
+                            ? 'Guest Session'
+                            : profile.username
+                            ? `@${profile.username}`
+                            : 'Finish setup'}
+                        </p>
+                      </div>
                     </Link>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Link
+                        to="/settings"
+                        onClick={() => setMobileMenuOpen(false)}
+                        title="Account settings"
+                        aria-label="Account settings"
+                        className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <Settings className="h-4 w-4" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={logout}
+                        title="Sign out"
+                        aria-label="Sign out"
+                        className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <LogOut className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  {isAnonymous && (
                     <button
                       type="button"
-                      onClick={logout}
-                      title="Sign out"
-                      aria-label="Sign out"
-                      className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        upgradeWithGoogle().catch(() => navigate('/login'));
+                      }}
+                      className="w-full rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-950/70"
                     >
-                      <LogOut className="h-4 w-4" />
+                      Link Google Account
                     </button>
-                  </div>
+                  )}
                 </div>
               )}
 

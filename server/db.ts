@@ -306,6 +306,20 @@ CREATE TABLE IF NOT EXISTS uploads (
   storage_name TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS semantic_index (
+  doc_key TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  division TEXT NOT NULL DEFAULT 'general',
+  matched_context TEXT NOT NULL DEFAULT '',
+  vector_json TEXT NOT NULL,
+  model TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_semantic_kind ON semantic_index(kind, updated_at DESC);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

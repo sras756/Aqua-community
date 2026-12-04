@@ -14,6 +14,7 @@ import {
   Search,
   Settings,
   Sun,
+  Trophy,
   Tv,
   User,
   Users,
@@ -118,6 +119,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-newspaper', section: 'Quick Actions', label: 'Aqua Chronicle Newspaper', sublabel: 'Live Google News & community front page', icon: Newspaper, onSelect: go('/newspaper') },
       { id: 'nav-communities', section: 'Quick Actions', label: 'Communities Directory', sublabel: 'Browse or launch a community', icon: Users, onSelect: go('/c') },
       { id: 'nav-showcase', section: 'Quick Actions', label: 'Developer Showcase', sublabel: 'Published sites, repos & games', icon: FolderGit2, onSelect: go('/showcase') },
+      { id: 'nav-leaderboard', section: 'Quick Actions', label: 'Leaderboard & Ranks', sublabel: 'Top contributors, communities & badges', icon: Trophy, onSelect: go('/leaderboard') },
       { id: 'nav-search', section: 'Quick Actions', label: 'Full Search Page', sublabel: 'Unified search across Aqua Community', icon: Search, onSelect: go(query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search') },
       { id: 'act-submit', section: 'Quick Actions', label: 'Create Post', sublabel: 'Discussion, Vibe Prompt, Code or Devlog', icon: Plus, onSelect: go('/submit') },
       ...(profile?.username

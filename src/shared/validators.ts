@@ -5,6 +5,8 @@ import {
   POST_TYPES,
   PROJECT_STATUSES,
   REACTION_TYPES,
+  REPORT_PRIORITIES,
+  REPORT_RESOLUTION_ACTIONS,
   WATCHLIST_MEDIA_TYPES,
   WATCHLIST_STATUSES,
 } from './taxonomy.ts';
@@ -29,8 +31,8 @@ export function isSafeAssetOrHttpUrl(url: string): boolean {
 const safeOptionalUrlSchema = z
   .string()
   .trim()
-  .max(500)
-  .refine((val) => val === '' || isSafeAssetOrHttpUrl(val), 'Must be a valid http(s) URL')
+  .max(600)
+  .refine((val) => val === '' || isSafeAssetOrHttpUrl(val), 'Must be a valid http(s) URL or uploaded media path')
   .optional()
   .default('');
 
@@ -276,10 +278,19 @@ export const sendMessageSchema = z.object({
 
 export const reportSchema = z.object({
   targetType: z.enum(['post', 'comment', 'user', 'community']),
-  targetId: z.string().min(1).max(80),
+  targetId: z.string().min(1).max(128),
   communityId: z.string().max(80).nullable().optional(),
+  reasonCategory: z.string().trim().max(40).optional(),
+  priority: z.enum(REPORT_PRIORITIES).optional(),
   reason: z.string().trim().min(3).max(120),
   details: z.string().trim().max(1000).default(''),
+});
+
+export const resolveReportSchema = z.object({
+  status: z.enum(['in_review', 'resolved', 'dismissed']),
+  resolutionAction: z.enum(REPORT_RESOLUTION_ACTIONS).optional().default('none'),
+  resolutionNote: z.string().trim().max(500).optional().default(''),
+  bulkForTarget: z.boolean().optional().default(false),
 });
 
 export const supportTicketSchema = z.object({

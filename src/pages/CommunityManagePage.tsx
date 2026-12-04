@@ -5,11 +5,16 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  Clock,
   Crown,
+  ExternalLink,
+  Eye,
   Lock,
   Pin,
   Plus,
   Search,
+  ShieldAlert,
+  ShieldCheck,
   Tag,
   Trash2,
   Unlock,
@@ -19,11 +24,22 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
-import { POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
+import { timeAgo } from '../lib/format';
+import {
+  POST_TYPES,
+  POST_TYPE_LABELS,
+  REPORT_PRIORITIES,
+  REPORT_STATUSES,
+  type PostType,
+  type ReportPriority,
+  type ReportResolutionAction,
+  type ReportStatus,
+} from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import type { Community, CommunityRule, ModLogItem, Post, ReportItem } from '../shared/types';
 import { EmptyState } from '../components/ui/EmptyState';
-import { ConfirmModal } from '../components/ui/Modal';
+import { ConfirmModal, Modal } from '../components/ui/Modal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 interface MemberRow {
   uid: string;
@@ -76,6 +92,16 @@ export function CommunityManagePage() {
   const [memberSearch, setMemberSearch] = useState('');
   const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'pending' | 'muted' | 'banned'>('all');
   const [transferTarget, setTransferTarget] = useState<MemberRow | null>(null);
+
+  // Report Triage Filters & Modal
+  const [reportStatusFilter, setReportStatusFilter] = useState<'all' | ReportStatus>('all');
+  const [reportPriorityFilter, setReportPriorityFilter] = useState<'all' | ReportPriority>('all');
+  const [reportSearch, setReportSearch] = useState('');
+  const [triageReport, setTriageReport] = useState<ReportItem | null>(null);
+  const [triageStatus, setTriageStatus] = useState<'resolved' | 'dismissed'>('resolved');
+  const [triageAction, setTriageAction] = useState<ReportResolutionAction>('none');
+  const [triageNote, setTriageNote] = useState('');
+  const [triageBulk, setTriageBulk] = useState(true);
 
   // Delete Community Modal
   const [deleteCommunityOpen, setDeleteCommunityOpen] = useState(false);
@@ -221,19 +247,44 @@ export function CommunityManagePage() {
     }
   };
 
-  const handleResolveReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
+  const handleResolveReport = async (
+    reportId: string,
+    payload: {
+      status: ReportStatus;
+      resolutionAction?: ReportResolutionAction;
+      resolutionNote?: string;
+      bulkForTarget?: boolean;
+    },
+  ) => {
     setActionBusy(true);
+    setError('');
     try {
       await apiFetch(`/api/communities/${slug}/reports/${reportId}`, {
         method: 'POST',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({
+          status: payload.status,
+          resolutionAction: payload.resolutionAction || 'none',
+          resolutionNote: payload.resolutionNote || '',
+          bulkForTarget: Boolean(payload.bulkForTarget),
+        }),
       });
+      setTriageReport(null);
       await loadData();
     } catch (err: any) {
       setError(err?.message || 'Unable to update report');
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const openTriageModal = (rep: ReportItem) => {
+    setTriageReport(rep);
+    setTriageStatus('resolved');
+    setTriageAction(
+      rep.targetType === 'post' || rep.targetType === 'comment' ? 'content_removed' : 'none',
+    );
+    setTriageNote('');
+    setTriageBulk(true);
   };
 
   const handleDeleteCommunity = async () => {
@@ -253,18 +304,32 @@ export function CommunityManagePage() {
 
   if (loading) {
     return (
-      <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+      <>
+        <SeoHead
+          title={slug ? `Manage c/${slug}` : 'Community Moderation'}
+          description="Loading community moderation and settings workspace."
+          noIndex
+        />
+        <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+      </>
     );
   }
 
   if (!community) {
     return (
-      <EmptyState
-        title="Moderation workspace unavailable"
-        description={error || 'You must be an owner or moderator of this community.'}
-        actionLabel="Back to Community"
-        actionTo={`/c/${slug}`}
-      />
+      <>
+        <SeoHead
+          title="Moderation Unavailable"
+          description={error || 'You must be an owner or moderator of this community.'}
+          noIndex
+        />
+        <EmptyState
+          title="Moderation workspace unavailable"
+          description={error || 'You must be an owner or moderator of this community.'}
+          actionLabel="Back to Community"
+          actionTo={`/c/${slug}`}
+        />
+      </>
     );
   }
 
@@ -273,8 +338,43 @@ export function CommunityManagePage() {
     community.ownerUid === profile?.uid ||
     community.membershipRole === 'owner';
 
-  const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const openReportsCount = reports.filter(
+    (r) => r.status === 'open' || r.status === 'in_review',
+  ).length;
   const displayedPosts = postFilter === 'pending' ? pendingPosts : allPosts;
+
+  const priorityRank: Record<ReportPriority, number> = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  };
+  const activeTargetCounts = reports.reduce<Record<string, number>>((acc, r) => {
+    if (r.status === 'open' || r.status === 'in_review') {
+      const key = `${r.targetType}:${r.targetId}`;
+      acc[key] = (acc[key] || 0) + 1;
+    }
+    return acc;
+  }, {});
+  const filteredReports = reports
+    .filter((r) => {
+      if (reportStatusFilter !== 'all' && r.status !== reportStatusFilter) return false;
+      if (reportPriorityFilter !== 'all' && (r.priority || 'medium') !== reportPriorityFilter) return false;
+      if (reportSearch.trim()) {
+        const q = reportSearch.trim().toLowerCase();
+        const hay = `${r.reason} ${r.details} ${r.targetTitle || ''} ${r.targetPreview || ''} ${r.reporterUsername} ${r.targetAuthorUsername || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const aActive = a.status === 'open' || a.status === 'in_review' ? 0 : 1;
+      const bActive = b.status === 'open' || b.status === 'in_review' ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      const pDiff = priorityRank[a.priority || 'medium'] - priorityRank[b.priority || 'medium'];
+      if (pDiff !== 0) return pDiff;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
 
   const filteredMembers = members.filter((m) => {
     if (memberStatusFilter !== 'all' && m.status !== memberStatusFilter) return false;
@@ -292,6 +392,11 @@ export function CommunityManagePage() {
 
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={`Manage c/${community.slug} — ${community.name}`}
+        description={`Moderation workspace, branding, member controls, and audit logs for ${community.name}.`}
+        noIndex
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <Link
@@ -1047,50 +1152,227 @@ export function CommunityManagePage() {
       )}
 
       {tab === 'reports' && (
-        <div className="space-y-3">
-          {reports.length === 0 ? (
+        <div className="space-y-4">
+          {/* Triage Summary Row */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Open Queue</p>
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                {reports.filter((r) => r.status === 'open').length}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <p className="text-xs text-slate-500 dark:text-slate-400">In Review</p>
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-sky-600 dark:text-sky-400">
+                {reports.filter((r) => r.status === 'in_review').length}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Urgent Active</p>
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-red-600 dark:text-red-400">
+                {
+                  reports.filter(
+                    (r) =>
+                      (r.status === 'open' || r.status === 'in_review') &&
+                      (r.priority === 'critical' || r.priority === 'high'),
+                  ).length
+                }
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Resolved / Dismissed</p>
+              <p className="mt-1 font-mono text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {reports.filter((r) => r.status === 'resolved' || r.status === 'dismissed').length}
+              </p>
+            </div>
+          </div>
+
+          {/* Triage Filter Bar */}
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={reportSearch}
+                onChange={(e) => setReportSearch(e.target.value)}
+                placeholder="Search reports, target title, or @username..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+
+            <select
+              value={reportStatusFilter}
+              onChange={(e) => setReportStatusFilter(e.target.value as 'all' | ReportStatus)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="all">All statuses</option>
+              {REPORT_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st === 'in_review' ? 'In Review' : st.charAt(0).toUpperCase() + st.slice(1)}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={reportPriorityFilter}
+              onChange={(e) => setReportPriorityFilter(e.target.value as 'all' | ReportPriority)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium capitalize text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="all">All priorities</option>
+              {REPORT_PRIORITIES.map((p) => (
+                <option key={p} value={p} className="capitalize">
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {filteredReports.length === 0 ? (
             <EmptyState
-              title="No community reports"
-              description="Reported posts and comments in this community will appear here."
+              title="No matching reports"
+              description="Reported posts, comments, or community issues matching your filters will appear here."
             />
           ) : (
-            reports.map((rep) => (
-              <div
-                key={rep.id}
-                className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div>
-                  <p className="text-xs text-slate-500">
-                    {rep.targetType} · Reported by @{rep.reporterUsername} · Status:{' '}
-                    <span className="font-semibold capitalize">{rep.status}</span>
-                  </p>
-                  <p className="mt-1 font-medium text-slate-900 dark:text-slate-100">{rep.reason}</p>
-                  {rep.details && (
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{rep.details}</p>
-                  )}
-                </div>
-                {rep.status === 'open' && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => handleResolveReport(rep.id, 'resolved')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
-                    >
-                      <Check className="h-3.5 w-3.5" /> Resolve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => handleResolveReport(rep.id, 'dismissed')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <X className="h-3.5 w-3.5" /> Dismiss
-                    </button>
+            filteredReports.map((rep) => {
+              const repPriority = rep.priority || 'medium';
+              const targetKey = `${rep.targetType}:${rep.targetId}`;
+              const dupCount = activeTargetCounts[targetKey] || 0;
+              const isActive = rep.status === 'open' || rep.status === 'in_review';
+              const priorityColor =
+                repPriority === 'critical'
+                  ? 'text-red-600 dark:text-red-400'
+                  : repPriority === 'high'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : repPriority === 'medium'
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-slate-500 dark:text-slate-400';
+
+              return (
+                <div
+                  key={rep.id}
+                  className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                        <span className={`font-semibold uppercase tracking-wide ${priorityColor}`}>
+                          {repPriority}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="capitalize">{rep.targetType}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Reported by @{rep.reporterUsername}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{timeAgo(rep.createdAt)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`font-semibold capitalize ${
+                            rep.status === 'resolved'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : rep.status === 'in_review'
+                                ? 'text-sky-600 dark:text-sky-400'
+                                : rep.status === 'dismissed'
+                                  ? 'text-slate-500'
+                                  : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {rep.status === 'in_review' ? 'In Review' : rep.status}
+                        </span>
+                        {isActive && dupCount > 1 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-semibold text-red-600 dark:text-red-400">
+                              {dupCount} active reports on this target
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        {rep.reason}
+                      </p>
+
+                      {(rep.targetTitle || rep.targetPreview) && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium text-slate-800 dark:text-slate-200">
+                              {rep.targetTitle || `${rep.targetType} ${rep.targetId}`}
+                              {rep.targetAuthorUsername ? ` · by @${rep.targetAuthorUsername}` : ''}
+                            </span>
+                            {rep.targetLink && (
+                              <Link
+                                to={rep.targetLink}
+                                className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-400"
+                              >
+                                <Eye className="h-3 w-3" /> View Target
+                                <ExternalLink className="h-3 w-3" />
+                              </Link>
+                            )}
+                          </div>
+                          {rep.targetPreview && (
+                            <p className="mt-1 line-clamp-2 text-slate-600 dark:text-slate-400">
+                              {rep.targetPreview}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {rep.details && (
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                          {rep.details}
+                        </p>
+                      )}
+
+                      {!isActive && (rep.resolvedByUsername || rep.resolutionNote || rep.resolutionAction) && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Handled{rep.resolvedByUsername ? ` by @${rep.resolvedByUsername}` : ''}
+                          {rep.resolutionAction && rep.resolutionAction !== 'none'
+                            ? ` · Action: ${rep.resolutionAction.replace(/_/g, ' ')}`
+                            : ''}
+                          {rep.resolutionNote ? ` · Note: "${rep.resolutionNote}"` : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    {isActive && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {rep.status === 'open' && (
+                          <button
+                            type="button"
+                            disabled={actionBusy}
+                            onClick={() => handleResolveReport(rep.id, { status: 'in_review' })}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 hover:bg-sky-100 whitespace-nowrap dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-300"
+                          >
+                            <Clock className="h-3.5 w-3.5" /> In Review
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => openTriageModal(rep)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 whitespace-nowrap"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" /> Resolve &amp; Act
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() =>
+                            handleResolveReport(rep.id, {
+                              status: 'dismissed',
+                              bulkForTarget: dupCount > 1,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <X className="h-3.5 w-3.5" /> Dismiss
+                        </button>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))
+                </div>
+              );
+            })
           )}
         </div>
       )}
@@ -1203,6 +1485,123 @@ export function CommunityManagePage() {
           </div>
         </div>
       )}
+      {/* Resolve Report & Content Moderation Modal */}
+      <Modal
+        open={Boolean(triageReport)}
+        onClose={() => setTriageReport(null)}
+        title="Resolve Report & Apply Action"
+        maxWidth="max-w-lg"
+      >
+        {triageReport && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleResolveReport(triageReport.id, {
+                status: triageStatus,
+                resolutionAction: triageStatus === 'resolved' ? triageAction : 'none',
+                resolutionNote: triageNote.trim(),
+                bulkForTarget: triageBulk,
+              });
+            }}
+            className="space-y-4"
+          >
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+              <p className="font-semibold text-slate-900 dark:text-slate-100">
+                {triageReport.reason}
+              </p>
+              {triageReport.targetTitle && (
+                <p className="mt-1 text-slate-600 dark:text-slate-400">
+                  Target: {triageReport.targetTitle}
+                </p>
+              )}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Decision Status
+                </label>
+                <select
+                  value={triageStatus}
+                  onChange={(e) => setTriageStatus(e.target.value as 'resolved' | 'dismissed')}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  <option value="resolved">Resolved (Action Taken / Confirmed)</option>
+                  <option value="dismissed">Dismissed (No Violation)</option>
+                </select>
+              </div>
+
+              {triageStatus === 'resolved' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Content Enforcement
+                  </label>
+                  <select
+                    value={triageAction}
+                    onChange={(e) => setTriageAction(e.target.value as ReportResolutionAction)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="none">No content change (log only)</option>
+                    {(triageReport.targetType === 'post' ||
+                      triageReport.targetType === 'comment') && (
+                      <>
+                        <option value="content_removed">Remove from feed</option>
+                        <option value="content_deleted">Soft-delete content</option>
+                      </>
+                    )}
+                    {triageReport.targetType === 'post' && (
+                      <option value="thread_locked">Lock post comments</option>
+                    )}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Resolution Note (shared in audit log &amp; reporter status)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={triageNote}
+                onChange={(e) => setTriageNote(e.target.value)}
+                placeholder="Explain the moderation decision clearly..."
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={triageBulk}
+                onChange={(e) => setTriageBulk(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Also close all open reports targeting this same item in bulk
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTriageReport(null)}
+                disabled={actionBusy}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={actionBusy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <ShieldAlert className="h-4 w-4" />
+                {actionBusy ? 'Saving...' : 'Confirm Decision'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

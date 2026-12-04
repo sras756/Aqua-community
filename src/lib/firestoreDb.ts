@@ -28,6 +28,7 @@ import {
   onboardingSchema,
   projectSchema,
   reportSchema,
+  resolveReportSchema,
   sendMessageSchema,
   supportTicketSchema,
   updateCommunitySchema,
@@ -35,7 +36,18 @@ import {
   updateWatchlistSchema,
   watchlistEntrySchema,
 } from '../shared/validators';
-import { REACTION_TYPES, type DivisionId, type PostDivision, type PostType, type ReactionType } from '../shared/taxonomy';
+import {
+  REACTION_TYPES,
+  REPORT_PRIORITIES,
+  REPORT_REASONS,
+  type DivisionId,
+  type PostDivision,
+  type PostType,
+  type ReactionType,
+  type ReportPriority,
+  type ReportResolutionAction,
+  type ReportStatus,
+} from '../shared/taxonomy';
 import type {
   AchievementBadge,
   AnnouncementItem,
@@ -43,6 +55,8 @@ import type {
   CommentItem,
   Community,
   Conversation,
+  LeaderboardContributor,
+  LeaderboardResponse,
   ModLogItem,
   NotificationItem,
   Post,
@@ -124,10 +138,24 @@ async function isCurrentUserAdmin(): Promise<boolean> {
   }
 }
 
-function requireSignedInUser() {
+function guestUsernameForUid(uid: string): string {
+  const clean = uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase() || 'member';
+  return `guest_${clean}`;
+}
+
+function requireSignedInUser(options?: { allowAnonymous?: boolean }) {
   const u = auth.currentUser;
   if (!u) {
-    throw new FirestoreApiError('Authentication required. Please sign in with Google.', 401);
+    throw new FirestoreApiError('Authentication required. Please sign in or continue as a guest.', 401);
+  }
+  if (u.isAnonymous) {
+    if (options?.allowAnonymous) {
+      return u;
+    }
+    throw new FirestoreApiError(
+      'Verified Google account required for this action. Link Google from your sidebar or the Sign In page.',
+      403,
+    );
   }
   if (!u.emailVerified) {
     throw new FirestoreApiError('Verified Google email required.', 403);
@@ -155,7 +183,8 @@ function mapUserDoc(
     username: pub.username ?? null,
     displayName: String(pub.displayName || 'Aqua Member'),
     ...(options?.includeEmail && priv?.email ? { email: String(priv.email) } : {}),
-    emailVerified: Boolean(priv?.emailVerified ?? true),
+    emailVerified: Boolean(priv?.emailVerified ?? !pub.isAnonymous),
+    isAnonymous: Boolean(pub.isAnonymous),
     bio: String(pub.bio || ''),
     avatarUrl: String(pub.avatarUrl || ''),
     coverUrl: String(pub.coverUrl || ''),
@@ -420,6 +449,43 @@ function mapChatMessageDoc(data: DocumentData): ChatMessage {
   };
 }
 
+function mapReportDoc(r: DocumentData): ReportItem {
+  const priorityRaw = String(r.priority || 'medium');
+  const priority: ReportPriority = (REPORT_PRIORITIES as readonly string[]).includes(priorityRaw)
+    ? (priorityRaw as ReportPriority)
+    : 'medium';
+  const statusRaw = String(r.status || 'open');
+  const status: ReportStatus =
+    statusRaw === 'in_review' || statusRaw === 'resolved' || statusRaw === 'dismissed'
+      ? statusRaw
+      : 'open';
+
+  return {
+    id: String(r.id),
+    reporterUid: String(r.reporterUid),
+    reporterUsername: String(r.reporterUsername || 'member'),
+    targetType: r.targetType,
+    targetId: String(r.targetId),
+    communityId: r.communityId ?? null,
+    reasonCategory: r.reasonCategory ? String(r.reasonCategory) : undefined,
+    reason: String(r.reason),
+    details: String(r.details || ''),
+    priority,
+    status,
+    targetTitle: r.targetTitle ? String(r.targetTitle) : undefined,
+    targetPreview: r.targetPreview ? String(r.targetPreview) : undefined,
+    targetAuthorUid: r.targetAuthorUid ? String(r.targetAuthorUid) : null,
+    targetAuthorUsername: r.targetAuthorUsername ? String(r.targetAuthorUsername) : null,
+    targetLink: r.targetLink ? String(r.targetLink) : undefined,
+    resolvedBy: r.resolvedBy ?? null,
+    resolvedByUsername: r.resolvedByUsername ? String(r.resolvedByUsername) : null,
+    resolutionAction: (r.resolutionAction || 'none') as ReportResolutionAction,
+    resolutionNote: r.resolutionNote ? String(r.resolutionNote) : '',
+    resolvedAt: toIsoOrNull(r.resolvedAt),
+    createdAt: toIso(r.createdAt),
+  };
+}
+
 async function getViewerContext(uid: string | undefined) {
   if (!uid) {
     return {
@@ -487,8 +553,8 @@ async function getViewerContext(uid: string | undefined) {
   return { voteMap, bookmarkSet, reactionMap, pollVoteMap, blockedSet, memberMap };
 }
 
-async function getCurrentUserPublicRow(): Promise<DocumentData> {
-  const u = requireSignedInUser();
+async function getCurrentUserPublicRow(options?: { allowAnonymous?: boolean }): Promise<DocumentData> {
+  const u = requireSignedInUser(options);
   const snap = await getDoc(doc(db, 'users', u.uid)).catch((e) =>
     handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
   );
@@ -500,6 +566,9 @@ async function getCurrentUserPublicRow(): Promise<DocumentData> {
     throw new FirestoreApiError('Your account is currently suspended.', 403);
   }
   if (!data.username) {
+    if (u.isAnonymous) {
+      return { ...data, username: guestUsernameForUid(u.uid), isAnonymous: true };
+    }
     throw new FirestoreApiError('Complete your username selection before performing this action.', 403);
   }
   return data;
@@ -636,7 +705,7 @@ function buildAchievements(params: {
 // =========================================================================
 
 export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const userRef = doc(db, 'users', u.uid);
   const privRef = doc(db, 'usersPrivate', u.uid);
 
@@ -649,20 +718,25 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
 
   if (!pubSnap.exists() || !privSnap.exists()) {
     const batch = writeBatch(db);
-    const displayName = (u.displayName || u.email?.split('@')[0] || 'Aqua Member').slice(0, 60);
-    const avatarUrl = (u.photoURL || '').slice(0, 600);
+    const isAnon = Boolean(u.isAnonymous);
+    const guestHandle = guestUsernameForUid(u.uid);
+    const displayName = isAnon
+      ? 'Guest Explorer'
+      : (u.displayName || u.email?.split('@')[0] || 'Aqua Member').slice(0, 60);
+    const avatarUrl = isAnon ? '' : (u.photoURL || '').slice(0, 600);
 
     if (!pubSnap.exists()) {
       batch.set(userRef, {
         uid: u.uid,
-        username: null,
-        usernameLower: null,
+        username: isAnon ? guestHandle : null,
+        usernameLower: isAnon ? guestHandle.toLowerCase() : null,
         displayName,
+        isAnonymous: isAnon,
         bio: '',
         avatarUrl,
         coverUrl: '',
         reputation: 0,
-        role: shouldBeAdmin ? 'admin' : 'user',
+        role: !isAnon && shouldBeAdmin ? 'admin' : 'user',
         isSuspended: false,
         achievements: [],
         socialLinks: {},
@@ -677,8 +751,8 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
     if (!privSnap.exists()) {
       batch.set(privRef, {
         uid: u.uid,
-        email: u.email || '',
-        emailVerified: u.emailVerified,
+        email: isAnon ? '' : u.email || '',
+        emailVerified: isAnon ? false : u.emailVerified,
         privacy: DEFAULT_PRIVACY,
         notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
         theme: 'light',
@@ -698,33 +772,76 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
   }
 
   const pubData = pubSnap.data()!;
+  const privData = privSnap.data()!;
   if (pubData.isSuspended) {
     throw new FirestoreApiError('Your account is currently suspended.', 403);
   }
-  if (shouldBeAdmin && pubData.role !== 'admin') {
+
+  // Upgrade guest profile automatically after linkWithPopup to Google
+  if (!u.isAnonymous && u.emailVerified && pubData.isAnonymous === true) {
+    const nextDisplayName =
+      pubData.displayName === 'Guest Explorer' && u.displayName
+        ? u.displayName.slice(0, 60)
+        : String(pubData.displayName || 'Aqua Member');
+    const nextAvatarUrl =
+      !pubData.avatarUrl && u.photoURL ? u.photoURL.slice(0, 600) : String(pubData.avatarUrl || '');
+    const clearGuestHandle = String(pubData.username || '').startsWith('guest_');
+    const nextUsername = clearGuestHandle ? null : pubData.username;
+    const nextUsernameLower = clearGuestHandle ? null : pubData.usernameLower;
+
+    const upgradeBatch = writeBatch(db);
+    upgradeBatch.update(userRef, {
+      isAnonymous: false,
+      displayName: nextDisplayName,
+      avatarUrl: nextAvatarUrl,
+      username: nextUsername,
+      usernameLower: nextUsernameLower,
+      ...(shouldBeAdmin ? { role: 'admin' } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    upgradeBatch.update(privRef, {
+      email: u.email || '',
+      emailVerified: u.emailVerified,
+      updatedAt: serverTimestamp(),
+    });
+    await upgradeBatch.commit().catch((e) =>
+      handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`),
+    );
+
+    pubData.isAnonymous = false;
+    pubData.displayName = nextDisplayName;
+    pubData.avatarUrl = nextAvatarUrl;
+    pubData.username = nextUsername;
+    pubData.usernameLower = nextUsernameLower;
+    if (shouldBeAdmin) pubData.role = 'admin';
+    privData.email = u.email || '';
+    privData.emailVerified = u.emailVerified;
+  } else if (!u.isAnonymous && shouldBeAdmin && pubData.role !== 'admin') {
     await updateDoc(userRef, { role: 'admin', updatedAt: serverTimestamp() }).catch((e) =>
       handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`),
     );
     pubData.role = 'admin';
   }
 
-  const existingAch = Array.isArray(pubData.achievements) ? (pubData.achievements as AchievementBadge[]) : [];
-  const syncedAch = buildAchievements({
-    existing: existingAch,
-    reputation: Number(pubData.reputation || 0),
-    postCount: Number(pubData.postCount || 0),
-    followersCount: Number(pubData.followersCount || 0),
-  });
-  if (syncedAch.length > existingAch.length) {
-    await updateDoc(userRef, {
-      achievements: syncedAch,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
-    pubData.achievements = syncedAch;
+  if (!u.isAnonymous) {
+    const existingAch = Array.isArray(pubData.achievements) ? (pubData.achievements as AchievementBadge[]) : [];
+    const syncedAch = buildAchievements({
+      existing: existingAch,
+      reputation: Number(pubData.reputation || 0),
+      postCount: Number(pubData.postCount || 0),
+      followersCount: Number(pubData.followersCount || 0),
+    });
+    if (syncedAch.length > existingAch.length) {
+      await updateDoc(userRef, {
+        achievements: syncedAch,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+      pubData.achievements = syncedAch;
+    }
   }
 
   return {
-    user: mapUserDoc(pubData, privSnap.data()!, { includeEmail: true }),
+    user: mapUserDoc(pubData, privData, { includeEmail: true }),
   };
 }
 
@@ -778,7 +895,7 @@ export async function completeOnboarding(body: unknown): Promise<{ user: UserPro
 }
 
 export async function updateUserSettings(body: unknown): Promise<{ user: UserProfile }> {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const parsed = updateProfileSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid settings payload', 400);
@@ -810,7 +927,7 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
 }
 
 export async function updateUserTheme(body: unknown): Promise<{ theme: 'light' | 'dark' }> {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const nextTheme = (body as any)?.theme === 'dark' ? 'dark' : (body as any)?.theme === 'light' ? 'light' : null;
   if (!nextTheme) {
     throw new FirestoreApiError('Theme must be light or dark.', 400);
@@ -823,7 +940,7 @@ export async function updateUserTheme(body: unknown): Promise<{ theme: 'light' |
 }
 
 export async function exportUserAccountData() {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const [pubSnap, privSnap, postsSnap, watchlistsSnap, projectsSnap, bookmarksSnap] =
     await Promise.all([
       getDoc(doc(db, 'users', u.uid)).catch((e) =>
@@ -869,17 +986,22 @@ export async function exportUserAccountData() {
 }
 
 export async function deleteOwnAccount(): Promise<{ deleted: true }> {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const pubSnap = await getDoc(doc(db, 'users', u.uid)).catch((e) =>
     handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
   );
   const usernameLower = pubSnap.exists() ? pubSnap.data()?.usernameLower : null;
+  const isAnonUser = Boolean(u.isAnonymous || pubSnap.data()?.isAnonymous);
 
   const batch = writeBatch(db);
   batch.delete(doc(db, 'usersPrivate', u.uid));
   batch.delete(doc(db, 'users', u.uid));
-  if (usernameLower) {
-    batch.delete(doc(db, 'usernames', String(usernameLower)));
+  if (usernameLower && !isAnonUser && !String(usernameLower).startsWith('guest_')) {
+    const unameRef = doc(db, 'usernames', String(usernameLower));
+    const unameSnap = await getDoc(unameRef).catch(() => null);
+    if (unameSnap?.exists()) {
+      batch.delete(unameRef);
+    }
   }
   await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `users/${u.uid}`));
   return { deleted: true };
@@ -1293,7 +1415,7 @@ export async function getCommunityManage(slugInput: string) {
         ? collection(db, 'reports')
         : isOwnerOrAdmin
         ? query(collection(db, 'reports'), where('communityOwnerUid', '==', userRow.uid))
-        : query(collection(db, 'reports'), where('reporterUid', '==', userRow.uid)),
+        : query(collection(db, 'reports'), where('communityModUids', 'array-contains', userRow.uid)),
     ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'reports')),
     getDocs(
       isAdmin
@@ -1334,20 +1456,8 @@ export async function getCommunityManage(slugInput: string) {
   const reports = reportsSnap.docs
     .map((d) => d.data())
     .filter((r) => r.communityId === slug)
-    .sort((a, b) => toIso(b.createdAt).localeCompare(toIso(a.createdAt)))
-    .map((r) => ({
-      id: String(r.id),
-      reporterUid: String(r.reporterUid),
-      reporterUsername: String(r.reporterUsername),
-      targetType: r.targetType,
-      targetId: String(r.targetId),
-      communityId: r.communityId ?? null,
-      reason: String(r.reason),
-      details: String(r.details || ''),
-      status: r.status,
-      resolvedBy: r.resolvedBy ?? null,
-      createdAt: toIso(r.createdAt),
-    }));
+    .map((r) => mapReportDoc(r))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const logDocMap = new Map<string, DocumentData>();
   actorLogsSnap.docs.forEach((d) => logDocMap.set(d.id, d.data()));
@@ -1388,12 +1498,14 @@ export async function getCommunityManage(slugInput: string) {
 export async function resolveCommunityReport(slugInput: string, reportId: string, body: unknown) {
   const userRow = await getCurrentUserPublicRow();
   const slug = slugInput.toLowerCase();
-  const { comData } = await assertCommunityMod(slug, userRow.uid);
+  const { comData, isAdmin } = await assertCommunityMod(slug, userRow.uid);
+  const isOwnerOrAdmin = isAdmin || comData.ownerUid === userRow.uid;
 
-  const status = String((body as any)?.status || '');
-  if (status !== 'resolved' && status !== 'dismissed') {
-    throw new FirestoreApiError('Report status must be resolved or dismissed.', 400);
+  const parsed = resolveReportSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid report resolution payload.', 400);
   }
+  const { status, resolutionAction, resolutionNote, bulkForTarget } = parsed.data;
 
   const reportRef = doc(db, 'reports', reportId);
   const reportSnap = await getDoc(reportRef).catch((e) =>
@@ -1402,12 +1514,98 @@ export async function resolveCommunityReport(slugInput: string, reportId: string
   if (!reportSnap.exists() || reportSnap.data().communityId !== slug) {
     throw new FirestoreApiError('Report not found in this community.', 404);
   }
+  const repData = reportSnap.data();
 
-  await updateDoc(reportRef, {
-    status,
-    resolvedBy: userRow.uid,
-    updatedAt: serverTimestamp(),
-  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${reportId}`));
+  const reportsToUpdate: Array<{ id: string; reporterUid: string }> = [
+    { id: reportId, reporterUid: String(repData.reporterUid) },
+  ];
+
+  if (bulkForTarget && (status === 'resolved' || status === 'dismissed')) {
+    const relatedSnap = await getDocs(
+      isAdmin
+        ? collection(db, 'reports')
+        : isOwnerOrAdmin
+        ? query(collection(db, 'reports'), where('communityOwnerUid', '==', userRow.uid))
+        : query(collection(db, 'reports'), where('communityModUids', 'array-contains', userRow.uid)),
+    ).catch(() => null);
+    if (relatedSnap) {
+      relatedSnap.docs.forEach((d) => {
+        const rd = d.data();
+        if (
+          d.id !== reportId &&
+          rd.communityId === slug &&
+          rd.targetType === repData.targetType &&
+          rd.targetId === repData.targetId &&
+          (rd.status === 'open' || rd.status === 'in_review')
+        ) {
+          reportsToUpdate.push({ id: d.id, reporterUid: String(rd.reporterUid) });
+        }
+      });
+    }
+  }
+
+  const batch = writeBatch(db);
+  const resolvedStamp = status === 'resolved' || status === 'dismissed' ? serverTimestamp() : null;
+  for (const item of reportsToUpdate) {
+    batch.update(doc(db, 'reports', item.id), {
+      status,
+      resolvedBy: userRow.uid,
+      resolvedByUsername: String(userRow.username),
+      resolutionAction: status === 'resolved' ? resolutionAction : 'none',
+      resolutionNote: resolutionNote || '',
+      resolvedAt: resolvedStamp,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  let appliedContentMod = '';
+  if (status === 'resolved' && resolutionAction !== 'none') {
+    if (repData.targetType === 'post') {
+      const pRef = doc(db, 'posts', String(repData.targetId));
+      const pSnap = await getDoc(pRef).catch(() => null);
+      if (pSnap?.exists() && pSnap.data().communitySlug === slug) {
+        const pData = pSnap.data();
+        if (resolutionAction === 'content_removed') {
+          batch.update(pRef, { approvalStatus: 'removed', updatedAt: serverTimestamp() });
+          if (pData.approvalStatus === 'approved') {
+            batch.update(doc(db, 'communities', slug), {
+              postCount: Math.max(0, Number(comData.postCount || 1) - 1),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          appliedContentMod = 'removed post from feed';
+        } else if (resolutionAction === 'content_deleted') {
+          batch.update(pRef, { isDeleted: true, updatedAt: serverTimestamp() });
+          if (pData.approvalStatus === 'approved') {
+            batch.update(doc(db, 'communities', slug), {
+              postCount: Math.max(0, Number(comData.postCount || 1) - 1),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          appliedContentMod = 'deleted post';
+        } else if (resolutionAction === 'thread_locked') {
+          batch.update(pRef, { isLocked: true, updatedAt: serverTimestamp() });
+          appliedContentMod = 'locked post comments';
+        }
+      }
+    } else if (
+      repData.targetType === 'comment' &&
+      (resolutionAction === 'content_removed' || resolutionAction === 'content_deleted')
+    ) {
+      const cRef = doc(db, 'comments', String(repData.targetId));
+      const cSnap = await getDoc(cRef).catch(() => null);
+      if (cSnap?.exists() && cSnap.data().communitySlug === slug) {
+        batch.update(cRef, {
+          isDeleted: true,
+          body: '[removed by moderator]',
+          updatedAt: serverTimestamp(),
+        });
+        appliedContentMod = 'removed comment';
+      }
+    }
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${reportId}`));
 
   await writeModLog({
     communityId: slug,
@@ -1415,12 +1613,35 @@ export async function resolveCommunityReport(slugInput: string, reportId: string
     actorUid: userRow.uid,
     actorUsername: String(userRow.username),
     action: `report_${status}`,
-    targetType: 'report',
-    targetId: reportId,
-    details: `Marked community report ${reportId} as ${status}`,
+    targetType: String(repData.targetType || 'report'),
+    targetId: String(repData.targetId || reportId),
+    details: `Marked ${reportsToUpdate.length} report(s) as ${status}${appliedContentMod ? ` and ${appliedContentMod}` : ''}${resolutionNote ? `: ${resolutionNote}` : ''}`.slice(0, 400),
   });
 
-  return { ok: true };
+  if (status === 'resolved' || status === 'dismissed') {
+    const notifiedUids = new Set<string>();
+    for (const item of reportsToUpdate) {
+      if (item.reporterUid && item.reporterUid !== userRow.uid && !notifiedUids.has(item.reporterUid)) {
+        notifiedUids.add(item.reporterUid);
+        await createNotificationDoc({
+          userUid: item.reporterUid,
+          type: 'mod',
+          actorUid: userRow.uid,
+          actorUsername: String(userRow.username),
+          actorAvatarUrl: String(userRow.avatarUrl || ''),
+          title: `Your c/${slug} report was ${status}`,
+          body:
+            resolutionNote ||
+            (appliedContentMod
+              ? `Moderator action taken (${appliedContentMod}).`
+              : `Moderators reviewed your report and marked it ${status}.`),
+          link: '/settings#my-reports',
+        }).catch(() => {});
+      }
+    }
+  }
+
+  return { ok: true, updatedCount: reportsToUpdate.length };
 }
 
 export async function moderateCommunityPost(slugInput: string, postId: string, body: unknown) {
@@ -1886,6 +2107,54 @@ export async function unifiedSearch(params: URLSearchParams) {
   return { posts, communities, users, projects };
 }
 
+export async function getSemanticSearchCorpus(): Promise<{
+  posts: Post[];
+  communities: Community[];
+}> {
+  const viewerUid = auth.currentUser?.uid;
+
+  const [postsSnap, comSnap, viewerCtx] = await Promise.all([
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getViewerContext(viewerUid),
+  ]);
+
+  const communities = comSnap.docs
+    .map((d) => d.data())
+    .map((c) => mapCommunityDoc(c, viewerCtx.memberMap.get(String(c.slug)) || null))
+    .sort((a, b) => b.memberCount - a.memberCount || b.postCount - a.postCount)
+    .slice(0, 80);
+
+  const publicCommunitySlugs = new Set(communities.map((c) => c.slug));
+
+  const posts = postsSnap.docs
+    .map((d) => d.data())
+    .filter((p) => {
+      if (p.approvalStatus !== 'approved') return false;
+      if (viewerCtx.blockedSet.has(String(p.authorUid))) return false;
+      const slug = String(p.communitySlug || '');
+      // Exclude posts from private communities so private content is never sent to the shared semantic index
+      if (slug && !publicCommunitySlugs.has(slug)) return false;
+      return true;
+    })
+    .map((p) =>
+      mapPostDoc(p, {
+        userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+        isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+        userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+      }),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 140);
+
+  return { posts, communities };
+}
+
 export async function createPost(body: unknown) {
   const userRow = await getCurrentUserPublicRow();
   const policyStatus = getUserPolicyStatus({
@@ -2136,7 +2405,7 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
   const postData = postSnap.data();
   const slug = String(postData.communitySlug || '');
 
-  const [comSnap, commentsSnap, viewerCtx] = await Promise.all([
+  const [comSnap, commentsSnap, postsSnap, viewerCtx] = await Promise.all([
     slug
       ? getDoc(doc(db, 'communities', slug)).catch((e) =>
           handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
@@ -2145,6 +2414,7 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
     getDocs(query(collection(db, 'comments'), where('isDeleted', '==', false))).catch((e) =>
       handleFirestoreError(e, OperationType.LIST, 'comments'),
     ),
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch(() => null),
     getViewerContext(viewerUid),
   ]);
 
@@ -2158,8 +2428,43 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
     .map((c) => mapCommentDoc(c, viewerCtx.voteMap.get(`comment:${c.id}`) ?? 0))
     .sort((a, b) => {
       if (commentSort === 'new') return b.createdAt.localeCompare(a.createdAt);
+      if (commentSort === 'old') return a.createdAt.localeCompare(b.createdAt);
       return b.score - a.score || a.createdAt.localeCompare(b.createdAt);
     });
+
+  const postCategory = String(postData.communityCategory || '');
+  const postDivision = String(postData.communityDivision || '');
+  const relatedPosts = (postsSnap?.docs || [])
+    .map((d) => d.data())
+    .filter((p) => {
+      if (String(p.id) === postId) return false;
+      if (p.approvalStatus !== 'approved') return false;
+      if (viewerCtx.blockedSet.has(String(p.authorUid))) return false;
+      return true;
+    })
+    .map((p) => {
+      let weight = 0;
+      if (slug && String(p.communitySlug || '') === slug) weight = 3;
+      else if (postCategory && String(p.communityCategory || '') === postCategory) weight = 2;
+      else if (postDivision && String(p.communityDivision || '') === postDivision) weight = 1;
+      return { raw: p, weight };
+    })
+    .filter((entry) => entry.weight > 0)
+    .sort(
+      (a, b) =>
+        b.weight - a.weight ||
+        Number(b.raw.score || 0) - Number(a.raw.score || 0) ||
+        toIso(b.raw.createdAt).localeCompare(toIso(a.raw.createdAt)),
+    )
+    .slice(0, 4)
+    .map((entry) =>
+      mapPostDoc(entry.raw, {
+        userVote: viewerCtx.voteMap.get(`post:${entry.raw.id}`) ?? 0,
+        isBookmarked: viewerCtx.bookmarkSet.has(String(entry.raw.id)),
+        userReaction: viewerCtx.reactionMap.get(String(entry.raw.id)) ?? null,
+        userPollOptionId: viewerCtx.pollVoteMap.get(String(entry.raw.id)) ?? null,
+      }),
+    );
 
   return {
     post: mapPostDoc(postData, {
@@ -2173,6 +2478,7 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
         ? mapCommunityDoc(comSnap.data()!, viewerCtx.memberMap.get(slug) || null)
         : null,
     comments,
+    relatedPosts,
   };
 }
 
@@ -2255,7 +2561,7 @@ export async function deletePost(postId: string) {
 }
 
 export async function castVote(body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const { targetType, targetId, value } = body as {
     targetType?: 'post' | 'comment' | 'project';
     targetId?: string;
@@ -2326,7 +2632,7 @@ export async function castVote(body: unknown) {
     return handleFirestoreError(e, OperationType.WRITE, `${colName}/${targetId}`);
   });
 
-  if (result.delta !== 0 && result.authorUid && result.authorUid !== userRow.uid) {
+  if (!auth.currentUser?.isAnonymous && result.delta !== 0 && result.authorUid && result.authorUid !== userRow.uid) {
     const authorRef = doc(db, 'users', result.authorUid);
     const authorSnap = await getDoc(authorRef).catch(() => null);
     if (authorSnap?.exists()) {
@@ -2345,7 +2651,7 @@ export async function castVote(body: unknown) {
         title: `@${userRow.username} upvoted your post`,
         body: result.title,
         link: `/post/${targetId}`,
-      });
+      }).catch(() => {});
     }
   }
 
@@ -2353,7 +2659,7 @@ export async function castVote(body: unknown) {
 }
 
 export async function votePoll(postId: string, body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const optionId = String((body as any)?.optionId || '');
   if (!optionId) throw new FirestoreApiError('Option ID required', 400);
 
@@ -2404,7 +2710,7 @@ export async function votePoll(postId: string, body: unknown) {
 }
 
 export async function reactPost(postId: string, body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const reaction = String((body as any)?.reaction || '') as ReactionType;
   if (!REACTION_TYPES.includes(reaction)) {
     throw new FirestoreApiError('Invalid reaction type', 400);
@@ -2461,7 +2767,7 @@ export async function reactPost(postId: string, body: unknown) {
 }
 
 export async function listBookmarks() {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const viewerCtx = await getViewerContext(userRow.uid);
 
   const bmSnap = await getDocs(
@@ -2492,7 +2798,7 @@ export async function listBookmarks() {
 }
 
 export async function toggleBookmark(postId: string) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const bookmarkId = `${userRow.uid}_${postId}`;
   const bmRef = doc(db, 'bookmarks', bookmarkId);
   const snap = await getDoc(bmRef).catch((e) =>
@@ -2514,7 +2820,7 @@ export async function toggleBookmark(postId: string) {
 }
 
 export async function createComment(body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const parsed = createCommentSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid comment', 400);
@@ -2598,37 +2904,39 @@ export async function createComment(body: unknown) {
 
   await batch.commit().catch((e) => handleFirestoreError(e, OperationType.CREATE, `comments/${commentId}`));
 
-  const notifyUid = parentAuthorUid || String(postData.authorUid);
-  if (notifyUid !== userRow.uid) {
-    await createNotificationDoc({
-      userUid: notifyUid,
-      type: 'reply',
+  if (!auth.currentUser?.isAnonymous) {
+    const notifyUid = parentAuthorUid || String(postData.authorUid);
+    if (notifyUid !== userRow.uid) {
+      await createNotificationDoc({
+        userUid: notifyUid,
+        type: 'reply',
+        actorUid: userRow.uid,
+        actorUsername: String(userRow.username),
+        actorAvatarUrl: String(userRow.avatarUrl || ''),
+        title: parentAuthorUid
+          ? `@${userRow.username} replied to your comment`
+          : `@${userRow.username} commented on your post`,
+        body: d.body.slice(0, 140),
+        link: postLink,
+      }).catch(() => {});
+    }
+
+    await notifyMentions({
+      text: d.body,
       actorUid: userRow.uid,
       actorUsername: String(userRow.username),
       actorAvatarUrl: String(userRow.avatarUrl || ''),
-      title: parentAuthorUid
-        ? `@${userRow.username} replied to your comment`
-        : `@${userRow.username} commented on your post`,
-      body: d.body.slice(0, 140),
+      title: `@${userRow.username} mentioned you in a comment`,
       link: postLink,
-    });
+    }).catch(() => {});
   }
-
-  await notifyMentions({
-    text: d.body,
-    actorUid: userRow.uid,
-    actorUsername: String(userRow.username),
-    actorAvatarUrl: String(userRow.avatarUrl || ''),
-    title: `@${userRow.username} mentioned you in a comment`,
-    link: postLink,
-  });
 
   const cSnap = await getDoc(doc(db, 'comments', commentId));
   return { comment: mapCommentDoc(cSnap.data()!, 1) };
 }
 
 export async function updateComment(commentId: string, body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const nextBody = String((body as any)?.body || '').trim();
   if (!nextBody || nextBody.length > 5000) {
     throw new FirestoreApiError('Comment body must be 1–5000 characters.', 400);
@@ -2652,7 +2960,7 @@ export async function updateComment(commentId: string, body: unknown) {
 }
 
 export async function deleteComment(commentId: string) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const ref = doc(db, 'comments', commentId);
   const snap = await getDoc(ref).catch((e) =>
     handleFirestoreError(e, OperationType.GET, `comments/${commentId}`),
@@ -2681,8 +2989,21 @@ export async function deleteComment(commentId: string) {
 // Watchlists, Projects, Users, Follows, Blocks
 // =========================================================================
 
+export async function listMyWatchlists(): Promise<{ items: WatchlistEntry[] }> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const snap = await getDocs(
+    query(collection(db, 'watchlists'), where('userUid', '==', u.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'watchlists'));
+
+  const items = snap.docs
+    .map((d) => mapWatchlistDoc(d.data()))
+    .sort((a, b) => Number(b.isFavourite) - Number(a.isFavourite) || b.updatedAt.localeCompare(a.updatedAt));
+
+  return { items };
+}
+
 export async function createWatchlistItem(body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const parsed = watchlistEntrySchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid watchlist entry', 400);
@@ -2726,7 +3047,7 @@ export async function createWatchlistItem(body: unknown) {
 }
 
 export async function updateWatchlistItem(id: string, body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const parsed = updateWatchlistSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid watchlist update', 400);
@@ -2771,7 +3092,7 @@ export async function updateWatchlistItem(id: string, body: unknown) {
 }
 
 export async function deleteWatchlistItem(id: string) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const ref = doc(db, 'watchlists', id);
   const snap = await getDoc(ref).catch((e) =>
     handleFirestoreError(e, OperationType.GET, `watchlists/${id}`),
@@ -3550,7 +3871,7 @@ export async function sendTypingSignal(conversationId: string, uid: string) {
 // =========================================================================
 
 export async function listNotifications() {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const snap = await getDocs(
     query(collection(db, 'notifications'), where('userUid', '==', u.uid)),
   ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'notifications'));
@@ -3567,7 +3888,7 @@ export async function listNotifications() {
 }
 
 export async function markAllNotificationsRead() {
-  const u = requireSignedInUser();
+  const u = requireSignedInUser({ allowAnonymous: true });
   const snap = await getDocs(
     query(collection(db, 'notifications'), where('userUid', '==', u.uid)),
   ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'notifications'));
@@ -3583,7 +3904,7 @@ export async function markAllNotificationsRead() {
 }
 
 export async function markNotificationRead(id: string) {
-  requireSignedInUser();
+  requireSignedInUser({ allowAnonymous: true });
   await updateDoc(doc(db, 'notifications', id), {
     isRead: true,
     updatedAt: serverTimestamp(),
@@ -3592,34 +3913,120 @@ export async function markNotificationRead(id: string) {
 }
 
 export async function createReport(body: unknown) {
-  const userRow = await getCurrentUserPublicRow();
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
   const parsed = reportSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid report', 400);
   }
   const d = parsed.data;
-  const id = newId('rpt');
 
+  if (d.targetType === 'user' && d.targetId === userRow.uid) {
+    throw new FirestoreApiError('You cannot submit a report against your own account.', 400);
+  }
+
+  // Prevent duplicate active reports from the same reporter on the same target
+  const existingMine = await getDocs(
+    query(collection(db, 'reports'), where('reporterUid', '==', userRow.uid)),
+  ).catch(() => null);
+  const duplicate = existingMine?.docs.find((snap) => {
+    const rd = snap.data();
+    return (
+      rd.targetType === d.targetType &&
+      rd.targetId === d.targetId &&
+      (rd.status === 'open' || rd.status === 'in_review')
+    );
+  });
+  if (duplicate) {
+    throw new FirestoreApiError(
+      'You already have an active report under review for this item.',
+      409,
+    );
+  }
+
+  const id = newId('rpt');
   let communityId: string | null = null;
   let communityOwnerUid: string | null = null;
+  let communityModUids: string[] = [];
+  let targetTitle = '';
+  let targetPreview = '';
+  let targetAuthorUid: string | null = null;
+  let targetAuthorUsername: string | null = null;
+  let targetLink = '/';
+
   if (d.targetType === 'post') {
     const pSnap = await getDoc(doc(db, 'posts', d.targetId)).catch(() => null);
-    const slug = pSnap?.exists() ? String(pSnap.data().communitySlug || '').trim() : '';
+    if (!pSnap?.exists()) throw new FirestoreApiError('Reported post not found.', 404);
+    const p = pSnap.data();
+    const slug = String(p.communitySlug || '').trim();
     communityId = slug ? slug.slice(0, 32) : null;
+    targetTitle = String(p.title || 'Post').slice(0, 140);
+    targetPreview = String(p.body || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    targetAuthorUid = String(p.authorUid || '');
+    targetAuthorUsername = String(p.authorUsername || '');
+    targetLink = slug ? `/c/${slug}/post/${d.targetId}` : `/post/${d.targetId}`;
   } else if (d.targetType === 'comment') {
     const cSnap = await getDoc(doc(db, 'comments', d.targetId)).catch(() => null);
-    const slug = cSnap?.exists() ? String(cSnap.data().communitySlug || '').trim() : '';
+    if (!cSnap?.exists()) throw new FirestoreApiError('Reported comment not found.', 404);
+    const c = cSnap.data();
+    const slug = String(c.communitySlug || '').trim();
     communityId = slug ? slug.slice(0, 32) : null;
+    targetTitle = `Comment by @${String(c.authorUsername || 'member')}`.slice(0, 140);
+    targetPreview = String(c.body || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    targetAuthorUid = String(c.authorUid || '');
+    targetAuthorUsername = String(c.authorUsername || '');
+    targetLink = slug ? `/c/${slug}/post/${String(c.postId)}` : `/post/${String(c.postId)}`;
+  } else if (d.targetType === 'user') {
+    const uSnap = await getDoc(doc(db, 'users', d.targetId)).catch(() => null);
+    if (!uSnap?.exists()) throw new FirestoreApiError('Reported user profile not found.', 404);
+    const tu = uSnap.data();
+    targetAuthorUid = String(tu.uid || d.targetId);
+    targetAuthorUsername = tu.username ? String(tu.username) : null;
+    targetTitle = targetAuthorUsername ? `@${targetAuthorUsername}` : String(tu.displayName || 'Member');
+    targetPreview = String(tu.bio || tu.displayName || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    targetLink = targetAuthorUsername ? `/u/${targetAuthorUsername}` : '/';
   } else if (d.targetType === 'community') {
-    communityId = d.targetId.slice(0, 32);
+    const slug = d.targetId.slice(0, 32).toLowerCase();
+    communityId = slug;
+    const comSnap = await getDoc(doc(db, 'communities', slug)).catch(() => null);
+    if (!comSnap?.exists()) throw new FirestoreApiError('Reported community not found.', 404);
+    const com = comSnap.data();
+    targetTitle = `c/${slug} · ${String(com.name || slug)}`.slice(0, 140);
+    targetPreview = String(com.description || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    targetAuthorUid = String(com.ownerUid || '');
+    targetLink = `/c/${slug}`;
   }
 
   if (communityId) {
-    const comSnap = await getDoc(doc(db, 'communities', communityId)).catch(() => null);
+    const [comSnap, memsSnap] = await Promise.all([
+      getDoc(doc(db, 'communities', communityId)).catch(() => null),
+      getDocs(query(collection(db, 'communityMembers'), where('status', '==', 'active'))).catch(() => null),
+    ]);
     if (comSnap?.exists()) {
       communityOwnerUid = String(comSnap.data().ownerUid || '');
     }
+    if (memsSnap) {
+      communityModUids = Array.from(
+        new Set(
+          memsSnap.docs
+            .map((m) => m.data())
+            .filter(
+              (m) =>
+                m.communitySlug === communityId &&
+                (m.role === 'owner' || m.role === 'moderator'),
+            )
+            .map((m) => String(m.uid)),
+        ),
+      ).slice(0, 25);
+    }
   }
+
+  const matchedReason = REPORT_REASONS.find(
+    (r) =>
+      r.id === d.reasonCategory ||
+      r.label.toLowerCase() === d.reason.toLowerCase(),
+  );
+  const priority: ReportPriority =
+    d.priority || matchedReason?.defaultPriority || 'medium';
 
   await setDoc(
     doc(db, 'reports', id),
@@ -3631,15 +4038,57 @@ export async function createReport(body: unknown) {
       targetId: d.targetId,
       communityId,
       ...(communityOwnerUid ? { communityOwnerUid } : {}),
+      ...(communityModUids.length > 0 ? { communityModUids } : {}),
+      ...(matchedReason?.id || d.reasonCategory
+        ? { reasonCategory: (d.reasonCategory || matchedReason?.id || '').slice(0, 40) }
+        : {}),
       reason: d.reason,
       details: d.details || '',
+      priority,
       status: 'open',
+      targetTitle: targetTitle || undefined,
+      targetPreview: targetPreview || undefined,
+      targetAuthorUid: targetAuthorUid || undefined,
+      targetAuthorUsername: targetAuthorUsername || undefined,
+      targetLink: targetLink || undefined,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }),
   ).catch((e) => handleFirestoreError(e, OperationType.CREATE, `reports/${id}`));
 
-  return { id, ok: true };
+  if (
+    !auth.currentUser?.isAnonymous &&
+    communityId &&
+    communityOwnerUid &&
+    communityOwnerUid !== userRow.uid &&
+    (priority === 'high' || priority === 'critical')
+  ) {
+    await createNotificationDoc({
+      userUid: communityOwnerUid,
+      type: 'mod',
+      actorUid: userRow.uid,
+      actorUsername: String(userRow.username),
+      actorAvatarUrl: String(userRow.avatarUrl || ''),
+      title: `${priority.toUpperCase()} report in c/${communityId}`,
+      body: `${d.reason}${targetTitle ? ` — ${targetTitle}` : ''}`,
+      link: `/c/${communityId}/manage`,
+    }).catch(() => {});
+  }
+
+  return { id, priority, ok: true };
+}
+
+export async function listMyReports(): Promise<{ reports: ReportItem[] }> {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const snap = await getDocs(
+    query(collection(db, 'reports'), where('reporterUid', '==', userRow.uid)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'reports'));
+
+  const reports = snap.docs
+    .map((d) => mapReportDoc(d.data()))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  return { reports };
 }
 
 export async function createSupportTicket(body: unknown) {
@@ -3693,6 +4142,72 @@ export async function getPlatformStats() {
   };
 }
 
+export async function getLeaderboard(): Promise<LeaderboardResponse> {
+  const viewerUid = auth.currentUser?.uid;
+  const [usersSnap, comSnap, projSnap, viewerCtx] = await Promise.all([
+    getDocs(query(collection(db, 'users'), where('isSuspended', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'users'),
+    ),
+    getDocs(query(collection(db, 'communities'), where('visibility', 'in', ['public', 'restricted']))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getDocs(
+      query(
+        collection(db, 'projects'),
+        where('status', 'in', ['Concept', 'In Progress', 'Released', 'Open Source']),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'projects')),
+    getViewerContext(viewerUid),
+  ]);
+
+  const projectCountsByUid = new Map<string, number>();
+  const allProjects = projSnap.docs.map((d) => {
+    const raw = d.data();
+    const uid = String(raw.ownerUid || '');
+    if (uid) projectCountsByUid.set(uid, (projectCountsByUid.get(uid) || 0) + 1);
+    return mapProjectDoc(raw, viewerCtx.voteMap.get(`project:${d.id}`) ?? 0);
+  });
+
+  const contributors: LeaderboardContributor[] = usersSnap.docs
+    .map((d) => d.data())
+    .filter((u) => Boolean(u.username) && u.isAnonymous !== true)
+    .map((u) => {
+      const mapped = mapUserDoc(u);
+      return {
+        ...mapped,
+        projectsCount: projectCountsByUid.get(mapped.uid) || 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.reputation - a.reputation ||
+        Number(b.postCount || 0) - Number(a.postCount || 0) ||
+        b.followersCount - a.followersCount ||
+        a.createdAt.localeCompare(b.createdAt),
+    )
+    .slice(0, 50);
+
+  const communities = comSnap.docs
+    .map((d) => mapCommunityDoc(d.data(), viewerCtx.memberMap.get(String(d.data().slug)) || null))
+    .sort((a, b) => b.memberCount - a.memberCount || b.postCount - a.postCount)
+    .slice(0, 50);
+
+  const topProjects = allProjects
+    .sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 12);
+
+  return {
+    contributors,
+    communities,
+    topProjects,
+    summary: {
+      totalMembers: contributors.length,
+      totalCommunities: comSnap.size,
+      totalProjects: projSnap.size,
+    },
+  };
+}
+
 async function assertAdmin() {
   const userRow = await getCurrentUserPublicRow();
   const ok = await isCurrentUserAdmin();
@@ -3743,22 +4258,7 @@ export async function getAdminOverview() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const reports: ReportItem[] = reportsSnap.docs
-    .map((d) => {
-      const r = d.data();
-      return {
-        id: String(r.id),
-        reporterUid: String(r.reporterUid),
-        reporterUsername: String(r.reporterUsername),
-        targetType: r.targetType,
-        targetId: String(r.targetId),
-        communityId: r.communityId ?? null,
-        reason: String(r.reason),
-        details: String(r.details || ''),
-        status: r.status,
-        resolvedBy: r.resolvedBy ?? null,
-        createdAt: toIso(r.createdAt),
-      };
-    })
+    .map((d) => mapReportDoc(d.data()))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const tickets: SupportTicket[] = ticketsSnap.docs
@@ -3851,13 +4351,18 @@ export async function adminSuspendUser(targetUid: string, body: unknown) {
 
 export async function adminResolveReport(id: string, body: unknown) {
   const adminRow = await assertAdmin();
-  const status = (body as any)?.status;
-  if (status !== 'resolved' && status !== 'dismissed') {
-    throw new FirestoreApiError('Invalid report status', 400);
+  const parsed = resolveReportSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid report status', 400);
   }
+  const { status, resolutionAction, resolutionNote } = parsed.data;
   await updateDoc(doc(db, 'reports', id), {
     status,
     resolvedBy: adminRow.uid,
+    resolvedByUsername: String(adminRow.username),
+    resolutionAction: status === 'resolved' ? resolutionAction : 'none',
+    resolutionNote: resolutionNote || '',
+    resolvedAt: status === 'resolved' || status === 'dismissed' ? serverTimestamp() : null,
     updatedAt: serverTimestamp(),
   }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${id}`));
 
@@ -3868,7 +4373,7 @@ export async function adminResolveReport(id: string, body: unknown) {
     action: `report_${status}`,
     targetType: 'report',
     targetId: id,
-    details: `Marked report ${id} as ${status}`,
+    details: `Marked report ${id} as ${status}${resolutionNote ? `: ${resolutionNote}` : ''}`.slice(0, 400),
   });
   return { ok: true };
 }

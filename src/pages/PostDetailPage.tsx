@@ -1,6 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Code2, Edit3, Lock, Pin, Search, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  Code2,
+  Copy,
+  Edit3,
+  Link2,
+  Lock,
+  MessageSquare,
+  Pin,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import type {
@@ -14,6 +29,7 @@ import { PostCard } from '../components/feed/PostCard';
 import { CommentComposer, CommentTree } from '../components/comments/CommentTree';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 import { EmptyState } from '../components/ui/EmptyState';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function PostDetailPage() {
   const { postId } = useParams<{ postId: string; slug?: string }>();
@@ -23,10 +39,12 @@ export function PostDetailPage() {
   const [post, setPost] = useState<Post | null>(null);
   const [community, setCommunity] = useState<Community | null>(null);
   const [comments, setComments] = useState<CommentItem[]>([]);
+  const [relatedPosts, setRelatedPosts] = useState<Post[]>([]);
   const [commentSort, setCommentSort] = useState<'best' | 'new' | 'old'>('best');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [copiedMode, setCopiedMode] = useState<'link' | 'markdown' | null>(null);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -57,10 +75,12 @@ export function PostDetailPage() {
         post: Post;
         community: Community | null;
         comments: CommentItem[];
+        relatedPosts?: Post[];
       }>(`/api/posts/${postId}?commentSort=${commentSort}`);
       setPost(data.post);
       setCommunity(data.community);
       setComments(data.comments || []);
+      setRelatedPosts(data.relatedPosts || []);
     } catch (err: any) {
       setError(err?.message || 'Post not found');
     } finally {
@@ -192,17 +212,32 @@ export function PostDetailPage() {
   };
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />;
+    return (
+      <>
+        <SeoHead
+          title="Loading Discussion"
+          description="Loading discussion thread and comments on Aqua Community."
+        />
+        <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+      </>
+    );
   }
 
   if (error || !post) {
     return (
-      <EmptyState
-        title="Post unavailable"
-        description={error || 'This post may have been removed or belongs to a private community.'}
-        actionLabel="Back to Feed"
-        actionTo="/"
-      />
+      <>
+        <SeoHead
+          title="Post Unavailable"
+          description={error || 'This post may have been removed or belongs to a private community.'}
+          noIndex
+        />
+        <EmptyState
+          title="Post unavailable"
+          description={error || 'This post may have been removed or belongs to a private community.'}
+          actionLabel="Back to Feed"
+          actionTo="/"
+        />
+      </>
     );
   }
 
@@ -215,8 +250,62 @@ export function PostDetailPage() {
           (community.membershipRole === 'owner' || community.membershipRole === 'moderator'))),
   );
 
+  const postSeoDescription = post.isSpoiler
+    ? 'Spoiler-protected community discussion on Aqua Community. Open thread to reveal details and replies.'
+    : post.body?.trim() || `${post.postType} post by @${post.authorUsername} on Aqua Community.`;
+
+  const postStructuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'DiscussionForumPosting',
+    headline: post.title,
+    datePublished: post.createdAt,
+    author: {
+      '@type': 'Person',
+      name: post.authorDisplayName || `@${post.authorUsername}`,
+    },
+    interactionStatistic: {
+      '@type': 'InteractionCounter',
+      interactionType: 'https://schema.org/CommentAction',
+      userInteractionCount: post.commentCount,
+    },
+  };
+
+  const wordCount = [
+    post.title,
+    post.body,
+    post.codeSnippet?.code || '',
+    post.vibePrompt?.prompt || '',
+    post.vibePrompt?.outcomeNotes || '',
+  ]
+    .join(' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
+
+  const postPath = post.communitySlug ? `/c/${post.communitySlug}/post/${post.id}` : `/post/${post.id}`;
+  const fullPostUrl = `${window.location.origin}${(import.meta.env.BASE_URL || '/').replace(/\/$/, '')}${postPath}`;
+
+  const handleCopyShare = async (mode: 'link' | 'markdown') => {
+    const payload = mode === 'markdown' ? `[${post.title}](${fullPostUrl})` : fullPostUrl;
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopiedMode(mode);
+      window.setTimeout(() => setCopiedMode(null), 1800);
+    } catch {
+      setActionError('Unable to copy to clipboard.');
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      <SeoHead
+        title={post.communitySlug ? `${post.title} — c/${post.communitySlug}` : post.title}
+        description={postSeoDescription}
+        type="article"
+        image={post.isSpoiler ? null : post.mediaUrls?.[0] || null}
+        structuredData={postStructuredData}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         {community ? (
           <Link
@@ -304,6 +393,49 @@ export function PostDetailPage() {
           {actionError}
         </div>
       )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+            <Clock className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+            <span className="font-mono tabular-nums">~{readingMinutes} min read</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="font-mono tabular-nums">{wordCount} words</span>
+          {post.editedAt && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Edited {new Date(post.editedAt).toLocaleDateString()}</span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleCopyShare('link')}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {copiedMode === 'link' ? (
+              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Link2 className="h-3.5 w-3.5" />
+            )}
+            <span>{copiedMode === 'link' ? 'Copied Link' : 'Copy Link'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleCopyShare('markdown')}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {copiedMode === 'markdown' ? (
+              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            <span>{copiedMode === 'markdown' ? 'Copied Markdown' : 'Copy Markdown'}</span>
+          </button>
+        </div>
+      </div>
 
       <PostCard post={post} onUpdated={setPost} />
 
@@ -541,6 +673,54 @@ export function PostDetailPage() {
           onRefresh={loadPost}
         />
       </section>
+
+      {relatedPosts.length > 0 && (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Related Discussions
+            </h2>
+            {post.communitySlug && (
+              <Link
+                to={`/c/${post.communitySlug}`}
+                className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                More in c/{post.communitySlug} →
+              </Link>
+            )}
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {relatedPosts.map((rp) => {
+              const target = rp.communitySlug ? `/c/${rp.communitySlug}/post/${rp.id}` : `/post/${rp.id}`;
+              return (
+                <Link
+                  key={rp.id}
+                  to={target}
+                  className="flex flex-col justify-between rounded-lg border border-slate-200 p-3.5 transition-colors hover:border-sky-400 dark:border-slate-800 dark:hover:border-sky-500"
+                >
+                  <div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {rp.communitySlug ? `c/${rp.communitySlug}` : 'Personal Post'}
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      <span>@{rp.authorUsername}</span>
+                    </p>
+                    <h3 className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {rp.title}
+                    </h3>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-3 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <span>{rp.score} pts</span>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      {rp.commentCount}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Edit Post">
         <form onSubmit={handleSaveEdit} className="space-y-4">

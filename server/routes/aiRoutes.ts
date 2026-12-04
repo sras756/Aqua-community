@@ -4,6 +4,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, type AuthRequest } from '../auth.ts';
 import type { TrendingTopicItem } from '../../src/shared/types.ts';
+import {
+  getSemanticIndexStatus,
+  indexSemanticDocuments,
+  searchSemanticIndex,
+} from '../services/semanticSearchService.ts';
 
 export const aiRoutes = Router();
 
@@ -561,3 +566,100 @@ aiRoutes.post('/ai/code-review', async (req, res) => {
     return res.status(status).json({ error: message });
   }
 });
+
+const semanticPostSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  title: z.string().trim().min(1).max(250),
+  body: z.string().max(4000).optional().default(''),
+  flair: z.string().max(60).optional().default(''),
+  postType: z.string().max(40).optional().default('text'),
+  communitySlug: z.string().max(64).optional().default(''),
+  communityName: z.string().max(80).optional().default(''),
+  communityCategory: z.string().max(80).optional().default(''),
+  division: z.enum(['entertainment', 'technology', 'general']).optional().default('general'),
+  authorUsername: z.string().max(40).optional().default('member'),
+  vibePromptSummary: z.string().max(600).optional(),
+  codeLanguage: z.string().max(60).optional(),
+  devlogSummary: z.string().max(600).optional(),
+  updatedAt: z.string().max(60).optional().default(''),
+});
+
+const semanticCommunitySchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  slug: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(100),
+  division: z.enum(['entertainment', 'technology', 'general']).optional().default('general'),
+  category: z.string().max(80).optional().default('General'),
+  description: z.string().max(2000).optional().default(''),
+  welcomeMessage: z.string().max(800).optional().default(''),
+  memberCount: z.number().optional().default(0),
+  postCount: z.number().optional().default(0),
+  updatedAt: z.string().max(60).optional().default(''),
+});
+
+const semanticIndexSchema = z.object({
+  posts: z.array(semanticPostSchema).max(150).optional().default([]),
+  communities: z.array(semanticCommunitySchema).max(80).optional().default([]),
+  forceReindex: z.boolean().optional().default(false),
+});
+
+const semanticSearchSchema = z.object({
+  query: z.string().trim().min(2, 'Enter at least 2 characters for semantic search.').max(300),
+  posts: z.array(semanticPostSchema).max(150).optional(),
+  communities: z.array(semanticCommunitySchema).max(80).optional(),
+  allowedPostIds: z.array(z.string().min(1).max(128)).max(300).optional(),
+  allowedCommunityIds: z.array(z.string().min(1).max(64)).max(150).optional(),
+  division: z.enum(['all', 'entertainment', 'technology', 'general']).optional().default('all'),
+  limit: z.number().int().min(1).max(30).optional().default(20),
+});
+
+aiRoutes.get('/ai/semantic-search/status', (_req, res) => {
+  return res.json(getSemanticIndexStatus());
+});
+
+aiRoutes.post('/ai/semantic-search/index', async (req, res) => {
+  const parsed = semanticIndexSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid semantic index payload' });
+  }
+
+  try {
+    const indexStats = await indexSemanticDocuments(
+      parsed.data.posts,
+      parsed.data.communities,
+      parsed.data.forceReindex,
+    );
+    return res.json({ indexStats });
+  } catch (err: any) {
+    if (err?.message === 'GEMINI_API_KEY_MISSING') {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+      });
+    }
+    const message = err?.message || 'Semantic indexing failed';
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+    return res.status(status).json({ error: message });
+  }
+});
+
+aiRoutes.post('/ai/semantic-search', async (req, res) => {
+  const parsed = semanticSearchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid semantic search query' });
+  }
+
+  try {
+    const result = await searchSemanticIndex(parsed.data);
+    return res.json(result);
+  } catch (err: any) {
+    if (err?.message === 'GEMINI_API_KEY_MISSING') {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+      });
+    }
+    const message = err?.message || 'Semantic search request failed';
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 502;
+    return res.status(status).json({ error: message });
+  }
+});
+

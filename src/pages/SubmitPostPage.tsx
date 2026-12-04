@@ -17,6 +17,7 @@ import type { AiDraftAssistResult, Community, DriveAttachment, Post } from '../s
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
+import { SeoHead } from '../components/seo/SeoHead';
 
 const DRAFT_STORAGE_KEY = 'aqua_post_draft_v1';
 
@@ -55,7 +56,7 @@ interface PrefillState {
 }
 
 export function SubmitPostPage() {
-  const { profile, loginWithGoogle, refreshProfile } = useAuth();
+  const { profile, isAnonymous, loginWithGoogle, upgradeWithGoogle, refreshProfile } = useAuth();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -170,14 +171,55 @@ export function SubmitPostPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Create Post"
+          description="Sign in to publish discussions, code snippets, vibe coding prompts, polls, or game devlogs on Aqua Community."
+          noIndex
+        />
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
           Sign in to create a post
         </h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Publish personal posts or community discussions, code snippets, vibe coding prompts, polls, or game devlogs on Aqua Community.
         </p>
-        <div className="mt-5 flex justify-center">
+        <div className="mt-5 flex flex-col items-center gap-3">
           <GoogleSignInButton onClick={loginWithGoogle} />
+          <Link
+            to="/login"
+            className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+          >
+            View all sign-in options or browse as Anonymous Guest &rarr;
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAnonymous) {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Google Verification Required — Create Post"
+          description="Link your Google account to publish posts on Aqua Community."
+          noIndex
+        />
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Link Google Account to Publish Posts
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          You are currently browsing as Anonymous Guest (<span className="font-mono">@{profile.username}</span>). Publishing top-level threads requires a verified Google account. Linking Google preserves all your saved watchlists, votes, and bookmarks.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <GoogleSignInButton
+            label="Link Google Account"
+            onClick={upgradeWithGoogle}
+          />
+          <Link
+            to="/"
+            className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            Back to Feed
+          </Link>
         </div>
       </div>
     );
@@ -327,6 +369,11 @@ export function SubmitPostPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      <SeoHead
+        title="Create Post"
+        description="Compose a discussion, link, code snippet, vibe coding prompt, poll, or game devlog on Aqua Community."
+        noIndex
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Create Post</h1>

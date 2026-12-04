@@ -6,6 +6,7 @@ import { formatCount, timeAgo } from '../lib/format';
 import type { AnnouncementItem, NewspaperArticle, Post, ShowcaseProject } from '../shared/types';
 import type { PostDivision } from '../shared/taxonomy';
 import { isSafeHttpUrl } from '../shared/validators';
+import { SeoHead } from '../components/seo/SeoHead';
 
 type EditionCategory = 'all' | 'technology' | 'entertainment' | 'gaming' | 'world';
 
@@ -106,8 +107,34 @@ export function NewspaperPage() {
     year: 'numeric',
   }).format(new Date());
 
+  const activeTabLabel = EDITION_TABS.find((t) => t.id === category)?.label || 'All Editions';
+  const newspaperTitle = activeQuery
+    ? `Search "${activeQuery}" — The Aqua Chronicle`
+    : category === 'all'
+      ? 'The Aqua Chronicle — Live Tech & Entertainment News'
+      : `${activeTabLabel} Edition — The Aqua Chronicle`;
+  const newspaperDescription = activeQuery
+    ? `Live Google News wire dispatches and Aqua Community discussions matching "${activeQuery}".`
+    : 'Daily front-page dispatches combining live community threads, developer showcase releases, and real-time Google News reporting.';
+  const newspaperStructuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'The Aqua Chronicle',
+    description: newspaperDescription,
+    publisher: {
+      '@type': 'Organization',
+      name: 'Aqua Community',
+    },
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <SeoHead
+        title={newspaperTitle}
+        description={newspaperDescription}
+        image={leadStory?.imageUrl || null}
+        structuredData={newspaperStructuredData}
+      />
       <div className="rounded-xl border border-stone-200 bg-[#FBF9F5] p-6 text-[#1C1917] shadow-xs sm:p-10 dark:border-slate-800 dark:bg-[#0B1120] dark:text-[#F1F5F9]">
         {/* Editorial Masthead */}
         <header className="border-b border-stone-300 pb-6 dark:border-slate-700">

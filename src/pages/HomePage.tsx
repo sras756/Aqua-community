@@ -4,13 +4,16 @@ import { AlertTriangle, Code2, Gamepad2, Megaphone, MessageSquarePlus, Plus, Ref
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
+import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import type { AnnouncementItem, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
+import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
 import { AquaLogo } from '../components/ui/AquaLogo';
 import { EmptyState } from '../components/ui/EmptyState';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function HomePage() {
   const { profile } = useAuth();
@@ -46,8 +49,32 @@ export function HomePage() {
     loadFeed();
   }, [loadFeed]);
 
+  const homeStructuredData =
+    typeof window !== 'undefined'
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'WebApplication',
+          name: 'Aqua Community',
+          applicationCategory: 'SocialNetworkingApplication',
+          operatingSystem: 'Web',
+          url: `${window.location.origin}${import.meta.env.BASE_URL || '/'}`,
+          description:
+            'Aqua Community by Aqua Studio unites anime, manga, and drama fans with vibe coders, software engineers, and indie game creators.',
+          publisher: {
+            '@type': 'Organization',
+            name: 'Aqua Studio',
+          },
+        }
+      : null;
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <SeoHead
+        rawTitle
+        title="Aqua Community — Entertainment & Tech Creator Hub"
+        description="Explore live discussions, vibe coding prompts, indie game devlogs, watchlists, and creator communities on Aqua Community by Aqua Studio."
+        structuredData={homeStructuredData}
+      />
       <div className="space-y-4">
         {/* Announcements */}
         {announcements.map((ann) => (
@@ -71,7 +98,7 @@ export function HomePage() {
         {profile && (
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center gap-3">
-              {profile.avatarUrl ? (
+              {profile.avatarUrl && isSafeAssetOrHttpUrl(profile.avatarUrl) ? (
                 <img
                   src={profile.avatarUrl}
                   alt={profile.displayName}
@@ -361,6 +388,8 @@ export function HomePage() {
             </div>
           </div>
         </div>
+
+        <HomeCompanionWidget />
 
         <TrendingTopicsWidget posts={posts} loadingFeed={loading} />
 

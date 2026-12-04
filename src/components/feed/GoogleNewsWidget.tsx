@@ -24,7 +24,11 @@ export function GoogleNewsWidget() {
         setError(res.error);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to load Google News headlines.');
+      if (err?.status === 404) {
+        setError('Live news headlines require the Aqua backend server.');
+      } else {
+        setError(err?.message || 'Unable to load Google News headlines.');
+      }
     } finally {
       setLoading(false);
     }

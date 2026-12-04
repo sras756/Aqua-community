@@ -146,3 +146,87 @@ export const PROJECT_STATUSES = [
 ] as const;
 
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const REPORT_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
+export type ReportPriority = (typeof REPORT_PRIORITIES)[number];
+
+export const REPORT_STATUSES = ['open', 'in_review', 'resolved', 'dismissed'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const REPORT_RESOLUTION_ACTIONS = [
+  'none',
+  'content_removed',
+  'content_deleted',
+  'thread_locked',
+] as const;
+export type ReportResolutionAction = (typeof REPORT_RESOLUTION_ACTIONS)[number];
+
+export type ReportTargetType = 'post' | 'comment' | 'user' | 'community';
+
+export interface ReportReasonOption {
+  id: string;
+  label: string;
+  description: string;
+  defaultPriority: ReportPriority;
+  targets: readonly ReportTargetType[];
+}
+
+export const REPORT_REASONS: readonly ReportReasonOption[] = [
+  {
+    id: 'harassment',
+    label: 'Harassment, bullying, or hate speech',
+    description: 'Targeted abuse, slurs, threats, or dehumanizing attacks against a member or group.',
+    defaultPriority: 'critical',
+    targets: ['post', 'comment', 'user', 'community'],
+  },
+  {
+    id: 'unsafe_link',
+    label: 'Malicious link, phishing, or unsafe download',
+    description: 'Credential phishing, malware binaries, scam giveaways, or deceptive redirects.',
+    defaultPriority: 'critical',
+    targets: ['post', 'comment', 'user', 'community'],
+  },
+  {
+    id: 'prohibited_content',
+    label: 'Explicit, violent, or prohibited content',
+    description: 'Graphic violence, non-consensual media, doxxing, or severe safety violations.',
+    defaultPriority: 'critical',
+    targets: ['post', 'comment', 'user', 'community'],
+  },
+  {
+    id: 'impersonation',
+    label: 'Impersonation or deceptive identity',
+    description: 'Pretending to represent another creator, moderator, studio, or community.',
+    defaultPriority: 'high',
+    targets: ['user', 'community'],
+  },
+  {
+    id: 'spam',
+    label: 'Spam, bot activity, or repetitive self-promotion',
+    description: 'Unsolicited promotional blasts, duplicate threads, or automated link farming.',
+    defaultPriority: 'medium',
+    targets: ['post', 'comment', 'user', 'community'],
+  },
+  {
+    id: 'misinformation',
+    label: 'Misleading claims or fabricated news',
+    description: 'Deliberately deceptive technical advice, fake patch notes, or manipulated news.',
+    defaultPriority: 'medium',
+    targets: ['post', 'comment', 'community'],
+  },
+  {
+    id: 'spoiler',
+    label: 'Unmarked major spoiler',
+    description: 'Plot twists or endings for anime, manga, dramas, or games posted without spoiler tags.',
+    defaultPriority: 'low',
+    targets: ['post', 'comment'],
+  },
+  {
+    id: 'off_topic',
+    label: 'Off-topic or community rule violation',
+    description: 'Content that does not fit the community scope, flairs, or posted guidelines.',
+    defaultPriority: 'low',
+    targets: ['post', 'comment', 'community'],
+  },
+] as const;
+

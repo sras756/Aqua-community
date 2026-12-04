@@ -22,7 +22,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials, timeAgo } from '../lib/format';
 import { PROJECT_STATUSES, type ProjectStatus } from '../shared/taxonomy';
-import { isSafeHttpUrl } from '../shared/validators';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type {
   DriveAttachment,
   GitHubRepoItem,
@@ -34,6 +34,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 const SHOWCASE_CATEGORIES = [
   'Web development',
@@ -392,8 +393,16 @@ export function ShowcasePage() {
     );
   });
 
+  const showcaseTitle = categoryFilter
+    ? `${categoryFilter} — Developer Showcase`
+    : 'Developer Showcase — Published Sites & Apps';
+
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={showcaseTitle}
+        description="Discover live websites published via GitHub Pages, open-source developer tools, vibe-coded apps, and indie games built by Aqua Community creators."
+      />
       {/* Header */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -612,7 +621,7 @@ export function ShowcasePage() {
                       to={`/u/${proj.ownerUsername}`}
                       className="flex items-center gap-2 font-medium text-slate-700 hover:underline dark:text-slate-300"
                     >
-                      {proj.ownerAvatarUrl && isSafeHttpUrl(proj.ownerAvatarUrl) ? (
+                      {proj.ownerAvatarUrl && isSafeAssetOrHttpUrl(proj.ownerAvatarUrl) ? (
                         <img
                           src={proj.ownerAvatarUrl}
                           alt={proj.ownerDisplayName}

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, Megaphone, Plus, Settings, Shield, Tag, X } from 'lucide-react';
+import { Archive, Flag, Megaphone, Plus, Settings, Shield, Tag, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
@@ -9,6 +9,8 @@ import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import type { Community, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
+import { ReportModal } from '../components/ui/ReportModal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 interface ModeratorInfo {
   uid: string;
@@ -20,7 +22,7 @@ interface ModeratorInfo {
 
 export function CommunityDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, loginWithGoogle, upgradeWithGoogle } = useAuth();
   const [community, setCommunity] = useState<Community | null>(null);
   const [moderators, setModerators] = useState<ModeratorInfo[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -30,6 +32,7 @@ export function CommunityDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
 
   const loadCommunity = useCallback(async () => {
     if (!slug) return;
@@ -60,6 +63,10 @@ export function CommunityDetailPage() {
       await loginWithGoogle();
       return;
     }
+    if (profile.isAnonymous) {
+      await upgradeWithGoogle();
+      return;
+    }
     setActionError('');
     try {
       if (community.membershipStatus === 'active') {
@@ -76,6 +83,10 @@ export function CommunityDetailPage() {
   if (loading) {
     return (
       <div className="space-y-4">
+        <SeoHead
+          title={slug ? `c/${slug}` : 'Loading Community'}
+          description="Loading community discussions and creator threads on Aqua Community."
+        />
         <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
         <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
       </div>
@@ -84,12 +95,19 @@ export function CommunityDetailPage() {
 
   if (error || !community) {
     return (
-      <EmptyState
-        title="Community unavailable"
-        description={error || 'This community does not exist or requires membership.'}
-        actionLabel="Browse Communities"
-        actionTo="/c"
-      />
+      <>
+        <SeoHead
+          title="Community Unavailable"
+          description={error || 'This community does not exist or requires membership.'}
+          noIndex
+        />
+        <EmptyState
+          title="Community unavailable"
+          description={error || 'This community does not exist or requires membership.'}
+          actionLabel="Browse Communities"
+          actionTo="/c"
+        />
+      </>
     );
   }
 
@@ -100,6 +118,14 @@ export function CommunityDetailPage() {
 
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={`c/${community.slug} — ${community.name}`}
+        description={
+          community.description ||
+          `Join ${community.name} (${community.category}) on Aqua Community.`
+        }
+        image={community.bannerUrl || community.iconUrl || null}
+      />
       {/* Community Header */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="h-32 w-full bg-gradient-to-r from-sky-700 via-sky-600 to-slate-800">
@@ -185,6 +211,17 @@ export function CommunityDetailPage() {
                   <Settings className="h-4 w-4" />
                   Mod Tools
                 </Link>
+              )}
+
+              {profile && community.membershipRole !== 'owner' && (
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:text-red-600 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-300 dark:hover:text-red-400"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  Report
+                </button>
               )}
             </div>
           </div>
@@ -418,6 +455,16 @@ export function CommunityDetailPage() {
           </div>
         </aside>
       </div>
+
+      <ReportModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        targetType="community"
+        targetId={community.id}
+        communityId={community.id}
+        targetLabel={`Community c/${community.slug} (${community.name})`}
+        targetPreview={community.description}
+      />
     </div>
   );
 }

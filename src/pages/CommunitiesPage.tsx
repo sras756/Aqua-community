@@ -5,11 +5,13 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { DIVISION_META, type DivisionId } from '../shared/taxonomy';
 import type { Community } from '../shared/types';
+import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function CommunitiesPage() {
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, isAnonymous, loginWithGoogle, upgradeWithGoogle } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -89,8 +91,17 @@ export function CommunitiesPage() {
     }
   };
 
+  const directoryTitle =
+    division === 'all'
+      ? 'Communities Directory — Entertainment & Tech Spaces'
+      : `${DIVISION_META[division].label} Communities Directory`;
+
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={directoryTitle}
+        description="Browse active Aqua Community spaces across anime, manga, global dramas, vibe coding, software engineering, and indie game development."
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -230,6 +241,16 @@ export function CommunitiesPage() {
         title="Create a Community"
         maxWidth="max-w-lg"
       >
+        {isAnonymous ? (
+          <div className="space-y-4 py-3 text-center">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Launching and moderating a community requires a verified Google account. Link Google now to upgrade your guest session without losing your saved activity.
+            </p>
+            <div className="flex justify-center">
+              <GoogleSignInButton label="Link Google Account" onClick={upgradeWithGoogle} />
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleCreate} className="space-y-4">
           {formError && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
@@ -405,6 +426,7 @@ export function CommunitiesPage() {
             </button>
           </div>
         </form>
+        )}
       </Modal>
     </div>
   );

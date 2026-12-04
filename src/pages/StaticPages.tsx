@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { AquaLogo } from '../components/ui/AquaLogo';
-import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function AboutPage() {
   const [stats, setStats] = useState<{
@@ -17,8 +17,22 @@ export function AboutPage() {
     apiFetch<NonNullable<typeof stats>>('/api/platform-stats').then(setStats).catch(() => {});
   }, []);
 
+  const orgStructuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'Aqua Studio',
+    brand: 'Aqua Community',
+    description:
+      'Built by Aqua Studio, Aqua Community unites anime, manga, and drama fans with software engineers, vibe coders, and indie game creators.',
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
+      <SeoHead
+        title="About Aqua Community"
+        description="Learn how Aqua Community by Aqua Studio unites entertainment fandoms, software engineers, vibe coders, and indie game creators."
+        structuredData={orgStructuredData}
+      />
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="h-56 w-full bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
           <img
@@ -69,6 +83,10 @@ export function AboutPage() {
 export function GuidelinesPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <SeoHead
+        title="Community Guidelines"
+        description="Read Aqua Community standards for respectful dialogue, spoiler etiquette, honest attribution, and safe code sharing."
+      />
       <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Community Guidelines</h1>
       <section className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -97,6 +115,10 @@ export function GuidelinesPage() {
 export function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <SeoHead
+        title="Terms & Conditions"
+        description="Review Aqua Community Terms and Conditions covering user content ownership, automated policy enforcement, ranks, and appeals."
+      />
       <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
           Aqua Community Terms & Conditions
@@ -182,6 +204,10 @@ export function TermsPage() {
 export function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <SeoHead
+        title="Privacy Policy"
+        description="Understand how Aqua Community handles Google authentication, Firestore data, Google Drive Picker privacy, exports, and deletion."
+      />
       <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
           Aqua Community Privacy Policy
@@ -276,6 +302,10 @@ export function SupportPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 rounded-xl border border-slate-200 bg-white p-6 text-slate-900 sm:p-8 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
+      <SeoHead
+        title="Contact & Support"
+        description="Submit a support ticket, bug report, account inquiry, or moderation appeal to the Aqua Community team."
+      />
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Contact & Support</h1>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
@@ -357,38 +387,3 @@ export function SupportPage() {
   );
 }
 
-export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
-  const { profile, loginWithGoogle } = useAuth();
-
-  return (
-    <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100">
-      <div className="mb-4 flex justify-center">
-        <AquaLogo className="h-12 w-12" />
-      </div>
-      <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-        {mode === 'register'
-          ? 'Join Aqua Community'
-          : mode === 'forgot'
-          ? 'Google Account Recovery'
-          : 'Sign in to Aqua Community'}
-      </h1>
-      <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-        {mode === 'forgot'
-          ? 'Aqua Community uses Google Sign-In. Manage your Google password directly via Google Account Security.'
-          : 'Authenticate securely with your Google account to participate in communities, watchlists, and Google Drive integrations.'}
-      </p>
-      <div className="mt-6 flex justify-center">
-        {profile ? (
-          <Link
-            to="/"
-            className="rounded-lg bg-sky-600 px-5 py-2 text-sm font-medium text-white"
-          >
-            Continue to Feed
-          </Link>
-        ) : (
-          <GoogleSignInButton onClick={loginWithGoogle} />
-        )}
-      </div>
-    </div>
-  );
-}

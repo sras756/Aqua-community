@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowBigDown, ArrowBigUp, CornerDownRight, Edit3, Trash2 } from 'lucide-react';
+import { ArrowBigDown, ArrowBigUp, CornerDownRight, Edit3, Flag, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiFetch } from '../../lib/api';
 import { timeAgo } from '../../lib/format';
 import type { CommentItem } from '../../shared/types';
 import { MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ConfirmModal } from '../ui/Modal';
+import { ReportModal } from '../ui/ReportModal';
 
 interface CommentTreeProps {
   postId: string;
@@ -35,21 +36,29 @@ export function CommentComposer({
   onSubmitted: () => void;
   onCancel?: () => void;
 }) {
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, loginWithGoogle, loginAnonymously } = useAuth();
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   if (!profile) {
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-        <span>Sign in with Google to join this discussion. </span>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+        <span>Join the discussion:</span>
         <button
           type="button"
           onClick={() => loginWithGoogle()}
           className="font-medium text-sky-600 hover:underline dark:text-sky-400"
         >
-          Sign in now
+          Sign in with Google
+        </button>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          onClick={() => loginAnonymously()}
+          className="font-medium text-slate-700 hover:underline dark:text-slate-200"
+        >
+          Continue as Guest
         </button>
       </div>
     );
@@ -130,6 +139,7 @@ function CommentBranch({
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(node.body);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const handleVote = async (val: 1 | -1) => {
@@ -288,6 +298,16 @@ function CommentBranch({
                     </button>
                   </>
                 )}
+
+                {profile && !node.isDeleted && profile.uid !== node.authorUid && (
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(true)}
+                    className="inline-flex items-center gap-1 hover:text-red-600 dark:hover:text-red-400"
+                  >
+                    <Flag className="h-3.5 w-3.5" /> Report
+                  </button>
+                )}
               </div>
 
               {replyOpen && (
@@ -345,6 +365,16 @@ function CommentBranch({
         description="This will remove your comment content while keeping any nested replies intact."
         confirmLabel="Delete Comment"
         danger
+      />
+
+      <ReportModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        targetType="comment"
+        targetId={node.id}
+        communityId={node.communitySlug || null}
+        targetLabel={`Comment by @${node.authorUsername}`}
+        targetPreview={node.body}
       />
     </div>
   );

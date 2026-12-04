@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Edit3,
   FileText,
@@ -21,10 +21,11 @@ import type { ChatMessage, Conversation, DriveAttachment, UserProfile } from '..
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function MessagesPage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile, isAnonymous, loginWithGoogle, upgradeWithGoogle } = useAuth();
   const { subscribe, sendTyping } = useRealtime();
   const navigate = useNavigate();
 
@@ -151,12 +152,50 @@ export function MessagesPage() {
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Messages"
+          description="Sign in to exchange private direct messages and group conversations on Aqua Community."
+          noIndex
+        />
         <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">Real-Time Messaging</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Sign in with Google to exchange private direct messages and group conversations.
         </p>
-        <div className="mt-5 flex justify-center">
+        <div className="mt-5 flex flex-col items-center gap-3">
           <GoogleSignInButton onClick={loginWithGoogle} />
+          <Link
+            to="/login"
+            className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+          >
+            View sign-in options &rarr;
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isAnonymous) {
+    return (
+      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Google Verification Required — Messages"
+          description="Link your Google account to send direct messages on Aqua Community."
+          noIndex
+        />
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+          Link Google Account for Messaging
+        </h1>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          Anonymous guest sessions cannot initiate private direct messages or group chats. Link your Google account to unlock messaging while keeping all guest activity.
+        </p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <GoogleSignInButton label="Link Google Account" onClick={upgradeWithGoogle} />
+          <Link
+            to="/"
+            className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            Back to Feed
+          </Link>
         </div>
       </div>
     );
@@ -279,6 +318,11 @@ export function MessagesPage() {
 
   return (
     <div className="grid h-[calc(100vh-8.5rem)] min-h-[520px] overflow-hidden rounded-xl border border-slate-200 bg-white md:grid-cols-[300px_minmax(0,1fr)] dark:border-slate-800 dark:bg-slate-900">
+      <SeoHead
+        title={activeConversation ? `${getConvLabel(activeConversation)} — Messages` : 'Messages'}
+        description="Private direct messages and group conversations on Aqua Community."
+        noIndex
+      />
       {/* Left Conversation List */}
       <div className="flex flex-col border-b border-slate-200 md:border-b-0 md:border-r dark:border-slate-800">
         <div className="flex items-center justify-between border-b border-slate-200 p-4 dark:border-slate-800">

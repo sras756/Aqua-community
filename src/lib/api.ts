@@ -23,9 +23,11 @@ import {
   getCommunityManage,
   getExplore,
   getFeed,
+  getLeaderboard,
   getOrCreateCurrentUser,
   getPlatformStats,
   getPostDetail,
+  getSemanticSearchCorpus,
   getUserConnections,
   getUserProfileByUsername,
   joinCommunity,
@@ -35,6 +37,8 @@ import {
   listCommunities,
   listConversations,
   listMessages,
+  listMyReports,
+  listMyWatchlists,
   listNotifications,
   listProjects,
   markAllNotificationsRead,
@@ -134,7 +138,9 @@ async function dispatchFirestoreRoute(
   if (path === '/api/feed' && method === 'GET') return getFeed(params);
   if (path === '/api/explore' && method === 'GET') return getExplore(params);
   if (path === '/api/search' && method === 'GET') return unifiedSearch(params);
+  if (path === '/api/search/corpus' && method === 'GET') return getSemanticSearchCorpus();
   if (path === '/api/platform-stats' && method === 'GET') return getPlatformStats();
+  if (path === '/api/leaderboard' && method === 'GET') return getLeaderboard();
 
   // Posts, Votes, Polls, Reactions, Bookmarks, Comments
   if (path === '/api/posts' && method === 'POST') return createPost(body);
@@ -162,6 +168,7 @@ async function dispatchFirestoreRoute(
   if (m && method === 'DELETE') return deleteComment(decodeURIComponent(m[1]));
 
   // Watchlists & Projects
+  if (path === '/api/watchlists/mine' && method === 'GET') return listMyWatchlists();
   if (path === '/api/watchlists' && method === 'POST') return createWatchlistItem(body);
   m = path.match(/^\/api\/watchlists\/([^/]+)$/);
   if (m && method === 'PATCH') return updateWatchlistItem(decodeURIComponent(m[1]), body);
@@ -215,6 +222,7 @@ async function dispatchFirestoreRoute(
   m = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
   if (m && method === 'POST') return markNotificationRead(decodeURIComponent(m[1]));
 
+  if (path === '/api/reports/mine' && method === 'GET') return listMyReports();
   if (path === '/api/reports' && method === 'POST') return createReport(body);
   if (path === '/api/support-tickets' && method === 'POST') return createSupportTicket(body);
 
@@ -292,6 +300,20 @@ export async function apiFetch<T>(
   return (await res.text()) as unknown as T;
 }
 
+function inferMediaMimeType(file: File): string {
+  const raw = String(file.type || '').split(';')[0].trim().toLowerCase();
+  if (raw === 'image/jpg' || raw === 'image/pjpeg') return 'image/jpeg';
+  if (raw) return raw;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'gif') return 'image/gif';
+  if (ext === 'mp4') return 'video/mp4';
+  if (ext === 'webm') return 'video/webm';
+  return '';
+}
+
 export async function uploadMediaFile(file: File): Promise<{
   id: string;
   url: string;
@@ -303,12 +325,19 @@ export async function uploadMediaFile(file: File): Promise<{
   if (!idToken) {
     throw new ApiError('Sign in to upload media.', 401);
   }
+  if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
+    throw new ApiError('File must be under 10 MB.', 400);
+  }
+  const mimeType = inferMediaMimeType(file);
+  if (!mimeType) {
+    throw new ApiError('Unsupported image format. Use JPEG, PNG, WebP, or GIF.', 400);
+  }
   const buffer = await file.arrayBuffer();
   const res = await fetch(resolveServerUrl('/api/uploads'), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${idToken}`,
-      'Content-Type': file.type,
+      'Content-Type': mimeType,
       'X-File-Name': file.name,
     },
     body: buffer,

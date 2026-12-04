@@ -5,6 +5,7 @@ import {
   Award,
   ExternalLink,
   FileText,
+  Flag,
   Globe,
   Lock,
   MessageCircle,
@@ -30,7 +31,7 @@ import {
   type ProjectStatus,
   type WatchlistStatus,
 } from '../shared/taxonomy';
-import { isSafeHttpUrl } from '../shared/validators';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type {
   CommentItem,
   Community,
@@ -44,6 +45,8 @@ import { PostCard } from '../components/feed/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+import { ReportModal } from '../components/ui/ReportModal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 function watchlistMediaTypeToCategory(mediaType: string): string {
   if (mediaType === 'Pakistani drama') return 'Pakistani dramas';
@@ -55,7 +58,7 @@ function watchlistMediaTypeToCategory(mediaType: string): string {
 export function ProfilePage() {
   const { username } = useParams<{ username: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { profile: selfProfile, loginWithGoogle, refreshProfile } = useAuth();
+  const { profile: selfProfile, loginWithGoogle, upgradeWithGoogle, refreshProfile } = useAuth();
   const navigate = useNavigate();
 
   const initialTab = (searchParams.get('tab') as any) || 'posts';
@@ -74,6 +77,9 @@ export function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
+  const [coverImgFailed, setCoverImgFailed] = useState(false);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
   // Connections (Followers / Following) Modal
   const [connectionsModal, setConnectionsModal] = useState<'followers' | 'following' | null>(null);
@@ -123,6 +129,8 @@ export function ProfilePage() {
         communities: Community[];
       }>(`/api/users/${username}`);
       setUserProfile(data.profile);
+      setCoverImgFailed(false);
+      setAvatarImgFailed(false);
       setPosts(data.posts || []);
       setComments(data.comments || []);
       setWatchlists(data.watchlists || []);
@@ -168,6 +176,10 @@ export function ProfilePage() {
       await loginWithGoogle();
       return;
     }
+    if (selfProfile.isAnonymous) {
+      await upgradeWithGoogle();
+      return;
+    }
     setActionError('');
     try {
       await apiFetch(`/api/users/${userProfile.uid}/follow`, { method: 'POST' });
@@ -179,6 +191,10 @@ export function ProfilePage() {
 
   const handleBlock = async () => {
     if (!userProfile || !selfProfile) return;
+    if (selfProfile.isAnonymous) {
+      await upgradeWithGoogle();
+      return;
+    }
     setActionError('');
     try {
       await apiFetch(`/api/users/${userProfile.uid}/block`, { method: 'POST' });
@@ -192,6 +208,10 @@ export function ProfilePage() {
     if (!userProfile) return;
     if (!selfProfile) {
       await loginWithGoogle();
+      return;
+    }
+    if (selfProfile.isAnonymous) {
+      await upgradeWithGoogle();
       return;
     }
     setActionError('');
@@ -372,17 +392,33 @@ export function ProfilePage() {
   };
 
   if (loading) {
-    return <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />;
+    return (
+      <>
+        <SeoHead
+          title={username ? `@${username}` : 'Loading Profile'}
+          description="Loading creator profile, watchlists, posts, and showcase projects on Aqua Community."
+          type="profile"
+        />
+        <div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+      </>
+    );
   }
 
   if (error || !userProfile) {
     return (
-      <EmptyState
-        title="Profile unavailable"
-        description={error || 'This user handle does not exist.'}
-        actionLabel="Explore Communities"
-        actionTo="/explore"
-      />
+      <>
+        <SeoHead
+          title="Profile Unavailable"
+          description={error || 'This user handle does not exist on Aqua Community.'}
+          noIndex
+        />
+        <EmptyState
+          title="Profile unavailable"
+          description={error || 'This user handle does not exist.'}
+          actionLabel="Explore Communities"
+          actionTo="/explore"
+        />
+      </>
     );
   }
 
@@ -399,16 +435,40 @@ export function ProfilePage() {
     { label: 'X / Social', url: userProfile.socialLinks?.x },
   ].filter((item): item is { label: string; url: string } => Boolean(item.url && isSafeHttpUrl(item.url)));
 
+  const profileDescription =
+    userProfile.bio?.trim() ||
+    `Level ${rankInfo.current.level} ${rankInfo.current.title} (${userProfile.reputation} reputation) on Aqua Community — posts, watchlists, and showcase projects.`;
+
+  const profileStructuredData = {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    mainEntity: {
+      '@type': 'Person',
+      name: userProfile.displayName,
+      alternateName: `@${userProfile.username}`,
+      description: profileDescription,
+    },
+  };
+
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={`${userProfile.displayName} (@${userProfile.username})`}
+        description={profileDescription}
+        type="profile"
+        image={userProfile.coverUrl || userProfile.avatarUrl || null}
+        structuredData={profileStructuredData}
+      />
       {/* Header Card */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="h-36 w-full bg-gradient-to-r from-sky-800 via-cyan-800 to-slate-900">
-          {userProfile.coverUrl && isSafeHttpUrl(userProfile.coverUrl) && (
+          {userProfile.coverUrl && isSafeAssetOrHttpUrl(userProfile.coverUrl) && !coverImgFailed && (
             <img
+              key={userProfile.coverUrl}
               src={userProfile.coverUrl}
               alt={userProfile.displayName}
               referrerPolicy="no-referrer"
+              onError={() => setCoverImgFailed(true)}
               className="h-full w-full object-cover"
             />
           )}
@@ -416,11 +476,13 @@ export function ProfilePage() {
         <div className="p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-4">
-              {userProfile.avatarUrl && isSafeHttpUrl(userProfile.avatarUrl) ? (
+              {userProfile.avatarUrl && isSafeAssetOrHttpUrl(userProfile.avatarUrl) && !avatarImgFailed ? (
                 <img
+                  key={userProfile.avatarUrl}
                   src={userProfile.avatarUrl}
                   alt={userProfile.displayName}
                   referrerPolicy="no-referrer"
+                  onError={() => setAvatarImgFailed(true)}
                   className="-mt-12 h-20 w-20 rounded-full border-4 border-white object-cover dark:border-slate-900"
                 />
               ) : (
@@ -497,13 +559,22 @@ export function ProfilePage() {
                     <MessageCircle className="h-4 w-4" /> Message
                   </button>
                   {selfProfile && (
-                    <button
-                      type="button"
-                      onClick={handleBlock}
-                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 hover:text-red-600 dark:border-slate-700"
-                    >
-                      {userProfile.isBlocked ? 'Unblock' : 'Block'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleBlock}
+                        className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 hover:text-red-600 dark:border-slate-700"
+                      >
+                        {userProfile.isBlocked ? 'Unblock' : 'Block'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReportOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-500 hover:text-red-600 dark:border-slate-700"
+                      >
+                        <Flag className="h-3.5 w-3.5" /> Report
+                      </button>
+                    </>
                   )}
                 </>
               )}
@@ -1204,7 +1275,7 @@ export function ProfilePage() {
                 className="flex items-center justify-between gap-3 py-3 hover:opacity-85"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  {u.avatarUrl && isSafeHttpUrl(u.avatarUrl) ? (
+                  {u.avatarUrl && isSafeAssetOrHttpUrl(u.avatarUrl) ? (
                     <img
                       src={u.avatarUrl}
                       alt={u.displayName}
@@ -1437,6 +1508,17 @@ export function ProfilePage() {
         onClose={() => setDrivePickerOpen(false)}
         onSelect={(att) => setPDrive(att)}
       />
+
+      {userProfile && (
+        <ReportModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          targetType="user"
+          targetId={userProfile.uid}
+          targetLabel={`Member @${userProfile.username}`}
+          targetPreview={userProfile.bio || userProfile.displayName}
+        />
+      )}
     </div>
   );
 }

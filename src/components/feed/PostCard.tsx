@@ -22,7 +22,7 @@ import { POST_TYPE_LABELS, REACTION_LABELS, REACTION_TYPES, type ReactionType } 
 import { isSafeHttpUrl } from '../../shared/validators';
 import type { Post } from '../../shared/types';
 import { CodeSnippetBlock, MarkdownRenderer } from '../ui/MarkdownRenderer';
-import { Modal } from '../ui/Modal';
+import { ReportModal } from '../ui/ReportModal';
 
 interface PostCardProps {
   post: Post;
@@ -39,9 +39,6 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reportReason, setReportReason] = useState('Spam or self-promotion');
-  const [reportDetails, setReportDetails] = useState('');
-  const [reportDone, setReportDone] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -139,30 +136,6 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
       setTimeout(() => setCopiedLink(false), 1800);
     } catch {
       setErrorMsg('Unable to copy link to clipboard');
-    }
-  };
-
-  const submitReport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/reports', {
-        method: 'POST',
-        body: JSON.stringify({
-          targetType: 'post',
-          targetId: post.id,
-          communityId: post.communityId,
-          reason: reportReason,
-          details: reportDetails,
-        }),
-      });
-      setReportDone(true);
-      setTimeout(() => {
-        setReportOpen(false);
-        setReportDone(false);
-        setReportDetails('');
-      }, 1200);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Report failed');
     }
   };
 
@@ -552,7 +525,7 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
                 <span>{copiedLink ? 'Link Copied' : 'Share'}</span>
               </button>
 
-              {profile && (
+              {profile && profile.uid !== post.authorUid && (
                 <button
                   type="button"
                   onClick={() => setReportOpen(true)}
@@ -589,58 +562,15 @@ export function PostCard({ post: initialPost, compact = false, onUpdated }: Post
         </div>
       </div>
 
-      <Modal open={reportOpen} onClose={() => setReportOpen(false)} title="Report Post" maxWidth="max-w-md">
-        {reportDone ? (
-          <p className="py-4 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-            Report submitted to community moderators.
-          </p>
-        ) : (
-          <form onSubmit={submitReport} className="space-y-4">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Reason
-              </label>
-              <select
-                value={reportReason}
-                onChange={(e) => setReportReason(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              >
-                <option>Spam or self-promotion</option>
-                <option>Unmarked spoiler</option>
-                <option>Harassment or hate speech</option>
-                <option>Misinformation or unsafe link</option>
-                <option>Off-topic or violates community rules</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Additional context (optional)
-              </label>
-              <textarea
-                rows={3}
-                value={reportDetails}
-                onChange={(e) => setReportDetails(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReportOpen(false)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-              >
-                Submit Report
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <ReportModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        targetType="post"
+        targetId={post.id}
+        communityId={post.communityId || null}
+        targetLabel={`Post: ${post.title}`}
+        targetPreview={post.body}
+      />
     </article>
   );
 }

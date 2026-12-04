@@ -227,6 +227,8 @@ socialRoutes.post('/link-preview', requireAuth, async (req: AuthRequest, res) =>
 
 const ALLOWED_UPLOAD_MIMES = new Map<string, string>([
   ['image/jpeg', '.jpg'],
+  ['image/jpg', '.jpg'],
+  ['image/pjpeg', '.jpg'],
   ['image/png', '.png'],
   ['image/webp', '.webp'],
   ['image/gif', '.gif'],

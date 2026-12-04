@@ -4,6 +4,9 @@ import type {
   PostType,
   ProjectStatus,
   ReactionType,
+  ReportPriority,
+  ReportResolutionAction,
+  ReportStatus,
   WatchlistStatus,
 } from './taxonomy.ts';
 
@@ -43,6 +46,7 @@ export interface UserProfile {
   displayName: string;
   email?: string;
   emailVerified: boolean;
+  isAnonymous?: boolean;
   bio: string;
   avatarUrl: string;
   coverUrl: string;
@@ -318,10 +322,21 @@ export interface ReportItem {
   targetType: 'post' | 'comment' | 'user' | 'community';
   targetId: string;
   communityId: string | null;
+  reasonCategory?: string;
   reason: string;
   details: string;
-  status: 'open' | 'resolved' | 'dismissed';
+  priority: ReportPriority;
+  status: ReportStatus;
+  targetTitle?: string;
+  targetPreview?: string;
+  targetAuthorUid?: string | null;
+  targetAuthorUsername?: string | null;
+  targetLink?: string;
   resolvedBy: string | null;
+  resolvedByUsername?: string | null;
+  resolutionAction?: ReportResolutionAction;
+  resolutionNote?: string;
+  resolvedAt?: string | null;
   createdAt: string;
 }
 
@@ -436,3 +451,74 @@ export interface AiCodeReviewResult {
   edgeCases: string[];
   generatedAt: string;
 }
+
+export interface SemanticSearchPostPayload {
+  id: string;
+  title: string;
+  body: string;
+  flair: string;
+  postType: string;
+  communitySlug: string;
+  communityName: string;
+  communityCategory: string;
+  division: 'entertainment' | 'technology' | 'general';
+  authorUsername: string;
+  vibePromptSummary?: string;
+  codeLanguage?: string;
+  devlogSummary?: string;
+  updatedAt: string;
+}
+
+export interface SemanticSearchCommunityPayload {
+  id: string;
+  slug: string;
+  name: string;
+  division: 'entertainment' | 'technology' | 'general';
+  category: string;
+  description: string;
+  welcomeMessage: string;
+  memberCount: number;
+  postCount: number;
+  updatedAt: string;
+}
+
+export interface SemanticSearchMatch {
+  id: string;
+  kind: 'post' | 'community';
+  score: number;
+  relevancePercent: number;
+  matchedContext: string;
+}
+
+export interface SemanticSearchIndexStats {
+  indexedPosts: number;
+  indexedCommunities: number;
+  newlyEmbedded: number;
+  cacheHits: number;
+  model: string;
+  indexedAt: string;
+}
+
+export interface SemanticSearchResponse {
+  query: string;
+  posts: SemanticSearchMatch[];
+  communities: SemanticSearchMatch[];
+  indexStats: SemanticSearchIndexStats;
+  generatedAt: string;
+}
+
+export interface LeaderboardContributor extends UserProfile {
+  projectsCount: number;
+}
+
+export interface LeaderboardResponse {
+  contributors: LeaderboardContributor[];
+  communities: Community[];
+  topProjects: ShowcaseProject[];
+  summary: {
+    totalMembers: number;
+    totalCommunities: number;
+    totalProjects: number;
+  };
+}
+

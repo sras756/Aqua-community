@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowBigUp, ExternalLink, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowBigUp, ExternalLink, RefreshCw, Trophy } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { getInitials } from '../lib/format';
+import { formatCount, getInitials } from '../lib/format';
 import { DIVISION_META, type DivisionId } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { Community, Post, ShowcaseProject } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { EmptyState } from '../components/ui/EmptyState';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function ExplorePage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -57,8 +58,17 @@ export function ExplorePage() {
       ? `${import.meta.env.BASE_URL}src/assets/images/division_entertainment_banner_1795875407666.jpg`
       : `${import.meta.env.BASE_URL}src/assets/images/division_technology_banner_1795875407621.jpg`;
 
+  const exploreTitle = category
+    ? `${category} — Explore ${DIVISION_META[division].label}`
+    : `Explore ${DIVISION_META[division].label}`;
+
   return (
     <div className="space-y-6">
+      <SeoHead
+        title={exploreTitle}
+        description={DIVISION_META[division].subtitle}
+        image={bannerImg}
+      />
       {/* Division Switcher + Hero Banner */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="relative h-48 bg-gradient-to-br from-sky-800 via-cyan-800 to-slate-900 sm:h-56">
@@ -130,6 +140,38 @@ export function ExplorePage() {
             </button>
           ))}
         </div>
+
+        {!loading && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-4">
+              <span>
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatCount(trendingCommunities.length)}
+                </strong>{' '}
+                active communities
+              </span>
+              <span>
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatCount(trendingCommunities.reduce((acc, c) => acc + c.memberCount, 0))}
+                </strong>{' '}
+                cumulative members
+              </span>
+              <span>
+                <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                  {formatCount(risingPosts.length)}
+                </strong>{' '}
+                rising discussions
+              </span>
+            </div>
+            <Link
+              to="/leaderboard"
+              className="inline-flex items-center gap-1.5 font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              <span>View Community Leaderboard →</span>
+            </Link>
+          </div>
+        )}
       </div>
 
       {error && (

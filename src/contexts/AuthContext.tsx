@@ -4,6 +4,8 @@ import {
   auth,
   hasDriveAccessToken,
   isFirebaseConfigured,
+  linkAnonymousToGoogle,
+  signInAnonymouslyUser,
   signInWithGoogle,
   signOutUser,
 } from '../lib/firebase';
@@ -16,7 +18,10 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   driveConnected: boolean;
+  isAnonymous: boolean;
   loginWithGoogle: () => Promise<void>;
+  loginAnonymously: () => Promise<void>;
+  upgradeWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
@@ -27,7 +32,10 @@ const AuthContext = createContext<AuthContextValue>({
   profile: null,
   loading: true,
   driveConnected: false,
+  isAnonymous: false,
   loginWithGoogle: async () => {},
+  loginAnonymously: async () => {},
+  upgradeWithGoogle: async () => {},
   logout: async () => {},
   refreshProfile: async () => {},
   setProfile: () => {},
@@ -93,6 +101,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithGoogle = async () => {
     const result = await signInWithGoogle();
+    setFirebaseUser(result.user);
+    setDriveConnected(Boolean(result.driveAccessToken));
+    await refreshProfile();
+  };
+
+  const loginAnonymously = async () => {
+    const result = await signInAnonymouslyUser();
+    setFirebaseUser(result.user);
+    setDriveConnected(false);
+    await refreshProfile();
+  };
+
+  const upgradeWithGoogle = async () => {
+    const result = await linkAnonymousToGoogle();
+    setFirebaseUser(result.user);
     setDriveConnected(Boolean(result.driveAccessToken));
     await refreshProfile();
   };
@@ -103,6 +126,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfile(null);
   };
 
+  const isAnonymous = Boolean(profile?.isAnonymous ?? firebaseUser?.isAnonymous);
+
   return (
     <AuthContext.Provider
       value={{
@@ -110,7 +135,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         loading,
         driveConnected,
+        isAnonymous,
         loginWithGoogle,
+        loginAnonymously,
+        upgradeWithGoogle,
         logout,
         refreshProfile,
         setProfile,

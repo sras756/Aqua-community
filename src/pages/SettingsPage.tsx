@@ -6,12 +6,15 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Flag,
   Lock,
   LogOut,
   Mail,
   Moon,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -21,17 +24,26 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { exportUserAccountData } from '../lib/firestoreDb';
-import { getInitials } from '../lib/format';
+import { getInitials, timeAgo } from '../lib/format';
 import { formatBanDurationRemaining } from '../shared/policyEngine';
 import { getUserPolicyStatus, getUserRank, mergeCatalogAchievements } from '../shared/ranks';
-import { isSafeHttpUrl } from '../shared/validators';
-import type { DriveAttachment, UserProfile } from '../shared/types';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
+import type { DriveAttachment, ReportItem, UserProfile } from '../shared/types';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal } from '../components/ui/Modal';
+import { SeoHead } from '../components/seo/SeoHead';
 
 export function SettingsPage() {
-  const { profile, setProfile, driveConnected, loginWithGoogle, logout } = useAuth();
+  const {
+    profile,
+    isAnonymous,
+    setProfile,
+    driveConnected,
+    loginWithGoogle,
+    upgradeWithGoogle,
+    logout,
+  } = useAuth();
   const { setTheme } = useTheme();
   const navigate = useNavigate();
 
@@ -63,6 +75,8 @@ export function SettingsPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingTarget, setUploadingTarget] = useState<'avatar' | 'cover' | null>(null);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const [coverImgFailed, setCoverImgFailed] = useState(false);
 
   // Google Drive Backup & Confirmation States
   const [driveBackupConfirmOpen, setDriveBackupConfirmOpen] = useState(false);
@@ -80,12 +94,33 @@ export function SettingsPage() {
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
 
+  // Guest Upgrade & My Submitted Reports
+  const [upgradingGuest, setUpgradingGuest] = useState(false);
+  const [myReports, setMyReports] = useState<ReportItem[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [reportsError, setReportsError] = useState('');
+
+  const loadMyReports = async () => {
+    setReportsLoading(true);
+    setReportsError('');
+    try {
+      const res = await apiFetch<{ reports: ReportItem[] }>('/api/reports/mine');
+      setMyReports(res.reports || []);
+    } catch (err: any) {
+      setReportsError(err?.message || 'Unable to load submitted reports.');
+    } finally {
+      setReportsLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!profile) return;
     setDisplayName(profile.displayName);
     setBio(profile.bio);
     setAvatarUrl(profile.avatarUrl);
     setCoverUrl(profile.coverUrl);
+    setAvatarImgFailed(false);
+    setCoverImgFailed(false);
     setThemePref(profile.theme);
     setGithub(profile.socialLinks.github || '');
     setWebsite(profile.socialLinks.website || '');
@@ -96,11 +131,17 @@ export function SettingsPage() {
     setShowOnlineStatus(profile.privacy.showOnlineStatus);
     setAutoRevealSpoilers(profile.privacy.autoRevealSpoilers);
     setNotifPrefs(profile.notificationPrefs);
+    void loadMyReports();
   }, [profile]);
 
   if (!profile) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+        <SeoHead
+          title="Account Settings"
+          description="Sign in to manage your Aqua Community profile, theme, privacy controls, and Google Drive backups."
+          noIndex
+        />
         <h1 className="text-xl font-bold">Account Settings</h1>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           Sign in with Google to manage your account identity, privacy, notifications, and exports.
@@ -148,17 +189,27 @@ export function SettingsPage() {
   };
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>, target: 'avatar' | 'cover') => {
-    const file = e.target.files?.[0];
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
     setUploadingTarget(target);
     setErrorMsg('');
+    setSavedMsg('');
     try {
       const uploaded = await uploadMediaFile(file);
-      if (target === 'avatar') setAvatarUrl(uploaded.url);
-      else setCoverUrl(uploaded.url);
+      if (target === 'avatar') {
+        setAvatarUrl(uploaded.url);
+        setAvatarImgFailed(false);
+        setSavedMsg('Avatar image uploaded. Click "Save Settings" below to apply it to your profile.');
+      } else {
+        setCoverUrl(uploaded.url);
+        setCoverImgFailed(false);
+        setSavedMsg('Profile cover banner uploaded. Click "Save Settings" below to apply it to your profile.');
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Image upload failed');
     } finally {
+      inputEl.value = '';
       setUploadingTarget(null);
     }
   };
@@ -228,6 +279,20 @@ export function SettingsPage() {
     }
   };
 
+  const handleUpgradeGuest = async () => {
+    setErrorMsg('');
+    setSavedMsg('');
+    setUpgradingGuest(true);
+    try {
+      await upgradeWithGoogle();
+      setSavedMsg('Guest session linked to Google. Your activity is now permanently synced.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to link Google account right now.');
+    } finally {
+      setUpgradingGuest(false);
+    }
+  };
+
   const previewName = displayName.trim() || profile.displayName;
   const rankInfo = getUserRank(profile);
   const policyStatus = getUserPolicyStatus(profile);
@@ -240,6 +305,11 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
+      <SeoHead
+        title="Account & Privacy Settings"
+        description="Manage your Aqua Community profile identity, light/dark theme, privacy controls, and Google Drive exports."
+        noIndex
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -268,14 +338,38 @@ export function SettingsPage() {
         </div>
       </div>
 
+      {isAnonymous && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900/60 dark:bg-sky-950/30">
+          <div className="space-y-1">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              Anonymous Guest Session Active
+            </p>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              Link a Google account to claim a custom handle, publish posts, send DMs, join communities, and enable Google Drive backups — while keeping all guest watchlists, votes, bookmarks, and reports.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={upgradingGuest}
+            onClick={handleUpgradeGuest}
+            className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+          >
+            {upgradingGuest ? 'Linking Google...' : 'Link Google Account'}
+          </button>
+        </section>
+      )}
+
       {/* Live Account Overview & Identity Preview Card */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="h-28 w-full bg-gradient-to-r from-sky-700 via-cyan-700 to-slate-900">
-          {coverUrl && isSafeHttpUrl(coverUrl) && (
+          {coverUrl && isSafeAssetOrHttpUrl(coverUrl) && !coverImgFailed && (
             <img
+              key={coverUrl}
               src={coverUrl}
               alt="Cover preview"
               referrerPolicy="no-referrer"
+              onError={() => setCoverImgFailed(true)}
               className="h-full w-full object-cover"
             />
           )}
@@ -283,11 +377,13 @@ export function SettingsPage() {
         <div className="p-5">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="flex items-center gap-4">
-              {avatarUrl && isSafeHttpUrl(avatarUrl) ? (
+              {avatarUrl && isSafeAssetOrHttpUrl(avatarUrl) && !avatarImgFailed ? (
                 <img
+                  key={avatarUrl}
                   src={avatarUrl}
                   alt={previewName}
                   referrerPolicy="no-referrer"
+                  onError={() => setAvatarImgFailed(true)}
                   className="-mt-12 h-16 w-16 rounded-full border-4 border-white object-cover dark:border-slate-900"
                 />
               ) : (
@@ -536,22 +632,33 @@ export function SettingsPage() {
           <div className="space-y-2">
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Avatar Image</label>
             <input
-              type="url"
-              placeholder="https://..."
+              type="text"
+              placeholder="https://... or upload an image"
               value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
+              onChange={(e) => {
+                setAvatarUrl(e.target.value);
+                setAvatarImgFailed(false);
+              }}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="flex items-center gap-2 text-xs">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 <Upload className="h-3.5 w-3.5" />
                 {uploadingTarget === 'avatar' ? 'Uploading...' : 'Upload Avatar'}
-                <input type="file" accept="image/*" onChange={(e) => handleUploadImage(e, 'avatar')} className="hidden" />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => handleUploadImage(e, 'avatar')}
+                  className="hidden"
+                />
               </label>
               {avatarUrl && (
                 <button
                   type="button"
-                  onClick={() => setAvatarUrl('')}
+                  onClick={() => {
+                    setAvatarUrl('');
+                    setAvatarImgFailed(false);
+                  }}
                   className="text-slate-500 hover:text-red-600"
                 >
                   Clear
@@ -563,22 +670,33 @@ export function SettingsPage() {
           <div className="space-y-2">
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">Profile Cover Banner</label>
             <input
-              type="url"
-              placeholder="https://..."
+              type="text"
+              placeholder="https://... or upload a banner"
               value={coverUrl}
-              onChange={(e) => setCoverUrl(e.target.value)}
+              onChange={(e) => {
+                setCoverUrl(e.target.value);
+                setCoverImgFailed(false);
+              }}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <div className="flex items-center gap-2 text-xs">
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
                 <Upload className="h-3.5 w-3.5" />
                 {uploadingTarget === 'cover' ? 'Uploading...' : 'Upload Cover'}
-                <input type="file" accept="image/*" onChange={(e) => handleUploadImage(e, 'cover')} className="hidden" />
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={(e) => handleUploadImage(e, 'cover')}
+                  className="hidden"
+                />
               </label>
               {coverUrl && (
                 <button
                   type="button"
-                  onClick={() => setCoverUrl('')}
+                  onClick={() => {
+                    setCoverUrl('');
+                    setCoverImgFailed(false);
+                  }}
                   className="text-slate-500 hover:text-red-600"
                 >
                   Clear
@@ -715,7 +833,13 @@ export function SettingsPage() {
             <Download className="h-4 w-4" /> Download JSON Export
           </button>
 
-          {driveConnected ? (
+          {isAnonymous ? (
+            <GoogleSignInButton
+              label={upgradingGuest ? 'Linking Google...' : 'Link Google to Enable Drive Backup'}
+              onClick={handleUpgradeGuest}
+              disabled={upgradingGuest}
+            />
+          ) : driveConnected ? (
             <>
               <button
                 type="button"
@@ -794,6 +918,125 @@ export function SettingsPage() {
           </div>
         )}
       </div>
+
+      {/* My Safety & Submitted Reports Tracker */}
+      <section
+        id="my-reports"
+        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+              <Flag className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              My Safety &amp; Submitted Reports
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Track live moderation progress and resolutions on content or profiles you have reported.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={reportsLoading}
+            onClick={() => void loadMyReports()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${reportsLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {reportsError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-300">
+            {reportsError}
+          </div>
+        )}
+
+        {reportsLoading && myReports.length === 0 ? (
+          <div className="h-20 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+        ) : myReports.length === 0 ? (
+          <p className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+            You have not submitted any safety reports yet. Use the Report action on any post, comment, profile, or community if you spot a rule violation.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {myReports.map((rep) => {
+              const priorityColor =
+                rep.priority === 'critical'
+                  ? 'text-red-600 dark:text-red-400'
+                  : rep.priority === 'high'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : rep.priority === 'medium'
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-slate-500 dark:text-slate-400';
+
+              const statusColor =
+                rep.status === 'resolved'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : rep.status === 'in_review'
+                    ? 'text-sky-600 dark:text-sky-400'
+                    : rep.status === 'dismissed'
+                      ? 'text-slate-500 dark:text-slate-400'
+                      : 'text-amber-600 dark:text-amber-400';
+
+              return (
+                <div
+                  key={rep.id}
+                  className="rounded-lg border border-slate-200 p-3.5 text-xs dark:border-slate-800"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-slate-500 dark:text-slate-400">
+                      <span className={`font-semibold uppercase tracking-wide ${priorityColor}`}>
+                        {rep.priority || 'medium'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="capitalize">{rep.targetType}</span>
+                      {rep.communityId && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono">c/{rep.communityId}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{timeAgo(rep.createdAt)}</span>
+                    </div>
+                    <span className={`font-semibold capitalize ${statusColor}`}>
+                      {rep.status === 'in_review' ? 'In Review' : rep.status}
+                    </span>
+                  </div>
+
+                  <p className="mt-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
+                    {rep.reason}
+                  </p>
+
+                  {rep.targetTitle && (
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+                      <span className="truncate">{rep.targetTitle}</span>
+                      {rep.targetLink && (
+                        <Link
+                          to={rep.targetLink}
+                          className="font-medium text-sky-600 hover:underline shrink-0 dark:text-sky-400"
+                        >
+                          Open Target &rarr;
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
+                  {(rep.resolutionAction && rep.resolutionAction !== 'none') || rep.resolutionNote ? (
+                    <p className="mt-2 border-t border-slate-100 pt-2 text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                      Resolution:{' '}
+                      {rep.resolutionAction && rep.resolutionAction !== 'none'
+                        ? rep.resolutionAction.replace(/_/g, ' ')
+                        : 'Reviewed'}
+                      {rep.resolutionNote ? ` — "${rep.resolutionNote}"` : ''}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Danger Zone */}
       <div className="rounded-xl border border-red-200 bg-white p-6 dark:border-red-900/50 dark:bg-slate-900">
