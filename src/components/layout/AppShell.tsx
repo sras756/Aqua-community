@@ -30,7 +30,7 @@ import { CommandPalette } from '../ui/CommandPalette';
 import { OnboardingModal } from '../ui/OnboardingModal';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { profile, loading, isAnonymous, upgradeWithGoogle, logout } = useAuth();
+  const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { unreadNotifications } = useRealtime();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -330,7 +330,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         {/* Main Viewport */}
-        <main className="min-w-0 flex-1 pb-12">{children}</main>
+        <main className="min-w-0 flex-1 pb-12">
+          {firebaseUser && !profile && profileError && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              <span>{profileError}</span>
+              <button
+                type="button"
+                onClick={() => refreshProfile()}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50 whitespace-nowrap shrink-0 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-300"
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
 
       <OnboardingModal />

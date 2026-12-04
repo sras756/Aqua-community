@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FileText,
   FolderGit2,
+  Gauge,
   GitBranch,
   Github,
   Globe,
@@ -17,6 +18,7 @@ import {
   Search,
   Star,
   Trash2,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -30,6 +32,7 @@ import type {
   ShowcaseProject,
 } from '../shared/types';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
@@ -100,6 +103,11 @@ export function ShowcasePage() {
   const [detailProject, setDetailProject] = useState<ShowcaseProject | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShowcaseProject | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Google Developer Tools Modal
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [devToolsUrl, setDevToolsUrl] = useState('');
+  const [devToolsProjectTitle, setDevToolsProjectTitle] = useState('');
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
@@ -420,6 +428,18 @@ export function ShowcasePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDevToolsUrl('');
+                setDevToolsProjectTitle('');
+                setDevToolsOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Wrench className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              Google Dev Tools
+            </button>
             {profile ? (
               <>
                 <button
@@ -648,16 +668,30 @@ export function ShowcasePage() {
                         Details
                       </button>
                       {liveUrl && isSafeHttpUrl(liveUrl) && (
-                        <a
-                          href={liveUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-sky-600 hover:underline dark:text-sky-400"
-                        >
-                          <Globe className="h-3.5 w-3.5" />
-                          Visit Site
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                        <>
+                          <a
+                            href={liveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-sky-600 hover:underline dark:text-sky-400"
+                          >
+                            <Globe className="h-3.5 w-3.5" />
+                            Visit Site
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDevToolsUrl(liveUrl);
+                              setDevToolsProjectTitle(proj.title);
+                              setDevToolsOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 font-medium text-slate-600 hover:text-sky-600 hover:underline dark:text-slate-300 dark:hover:text-sky-400"
+                          >
+                            <Gauge className="h-3.5 w-3.5" />
+                            PageSpeed
+                          </button>
+                        </>
                       )}
                       {proj.githubUrl && isSafeHttpUrl(proj.githubUrl) && (
                         <a
@@ -1158,16 +1192,30 @@ export function ShowcasePage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
                   <div className="flex flex-wrap items-center gap-3 text-xs">
                     {detailLiveUrl && isSafeHttpUrl(detailLiveUrl) && (
-                      <a
-                        href={detailLiveUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
-                      >
-                        <Globe className="h-3.5 w-3.5" />
-                        Visit Site
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
+                      <>
+                        <a
+                          href={detailLiveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
+                        >
+                          <Globe className="h-3.5 w-3.5" />
+                          Visit Site
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDevToolsUrl(detailLiveUrl);
+                            setDevToolsProjectTitle(currentDetail.title);
+                            setDevToolsOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Gauge className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                          Audit with PageSpeed
+                        </button>
+                      </>
                     )}
                     {currentDetail.githubUrl && isSafeHttpUrl(currentDetail.githubUrl) && (
                       <a
@@ -1247,6 +1295,14 @@ export function ShowcasePage() {
         confirmLabel="Delete Project"
         danger
         loading={deleting}
+      />
+
+      <GoogleDevToolsModal
+        open={devToolsOpen}
+        onClose={() => setDevToolsOpen(false)}
+        initialTab="pagespeed"
+        initialUrl={devToolsUrl}
+        initialProjectTitle={devToolsProjectTitle}
       />
     </div>
   );

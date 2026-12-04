@@ -10,7 +10,12 @@ function resolveFirebaseProjectId(): string {
     process.env.FIREBASE_PROJECT_ID ||
     process.env.VITE_FIREBASE_PROJECT_ID ||
     ''
-  ).trim();
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .replace(/\.(firebaseapp\.com|web\.app|appspot\.com)$/i, '');
   if (fromEnv) return fromEnv;
 
   const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');

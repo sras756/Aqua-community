@@ -17,6 +17,7 @@ interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
   profile: UserProfile | null;
   loading: boolean;
+  profileError: string;
   driveConnected: boolean;
   isAnonymous: boolean;
   loginWithGoogle: () => Promise<void>;
@@ -31,6 +32,7 @@ const AuthContext = createContext<AuthContextValue>({
   firebaseUser: null,
   profile: null,
   loading: true,
+  profileError: '',
   driveConnected: false,
   isAnonymous: false,
   loginWithGoogle: async () => {},
@@ -45,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState('');
   const [driveConnected, setDriveConnected] = useState(false);
   const { theme, setTheme } = useTheme();
   const syncedUidRef = React.useRef<string | null>(null);
@@ -53,8 +56,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!auth?.currentUser) {
       syncedUidRef.current = null;
       setProfile(null);
+      setProfileError('');
       return;
     }
+    setProfileError('');
     try {
       const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
       setProfile(data.user);
@@ -64,8 +69,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setTheme(data.user.theme);
         }
       }
-    } catch {
+    } catch (err: any) {
       setProfile(null);
+      const raw = String(err?.message || '');
+      if (raw.toLowerCase().includes('offline') || raw.toLowerCase().includes('unavailable')) {
+        setProfileError(
+          'Unable to reach Cloud Firestore. Check your connection or Firebase database configuration, then retry.',
+        );
+      } else {
+        setProfileError(raw || 'Unable to load your Aqua Community profile.');
+      }
     }
   }, [setTheme]);
 
@@ -134,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         profile,
         loading,
+        profileError,
         driveConnected,
         isAnonymous,
         loginWithGoogle,

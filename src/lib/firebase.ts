@@ -10,7 +10,13 @@ import {
   type Auth,
   type User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -31,19 +37,54 @@ function cleanConfigValue(value: unknown): string {
   return trimmed;
 }
 
+function cleanProjectId(value: unknown): string {
+  const raw = cleanConfigValue(value);
+  if (!raw) return '';
+  const host = raw.replace(/^https?:\/\//i, '').split('/')[0] || '';
+  return host.replace(/\.(firebaseapp\.com|web\.app|appspot\.com)$/i, '');
+}
+
+const KNOWN_PROVISIONED_DATABASES: Record<string, string> = {
+  'gen-lang-client-0405170912': 'ai-studio-aquacommunity-39d6df44-7653-4932-b42b-4fa7eb4c5f07',
+};
+
+function cleanFirestoreDatabaseId(value: unknown, projectId: string): string {
+  const raw = cleanConfigValue(value);
+  const isInvalidOrDefault =
+    !raw ||
+    raw === '(default)' ||
+    /^https?:\/\//i.test(raw) ||
+    /firebasedatabase\.app|firebaseio\.com/i.test(raw) ||
+    raw.includes('/');
+  if (!isInvalidOrDefault) {
+    return raw;
+  }
+  if (raw && raw !== '(default)') {
+    console.warn(
+      `Ignoring invalid VITE_FIREBASE_FIRESTORE_DATABASE_ID ("${raw}" is not a Cloud Firestore database ID).`,
+    );
+  }
+  return KNOWN_PROVISIONED_DATABASES[projectId] || '';
+}
+
 const localConfigModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
   '../../firebase-applet-config.json',
   { eager: true },
 );
 const localConfig = Object.values(localConfigModules)[0]?.default;
 
+const resolvedProjectId = cleanProjectId(
+  localConfig?.projectId || import.meta.env.VITE_FIREBASE_PROJECT_ID,
+);
+
 const firebaseConfig: FirebaseAppletConfig = {
-  projectId: cleanConfigValue(localConfig?.projectId || import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  projectId: resolvedProjectId,
   appId: cleanConfigValue(localConfig?.appId || import.meta.env.VITE_FIREBASE_APP_ID),
   apiKey: cleanConfigValue(localConfig?.apiKey || import.meta.env.VITE_FIREBASE_API_KEY),
   authDomain: cleanConfigValue(localConfig?.authDomain || import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
-  firestoreDatabaseId: cleanConfigValue(
+  firestoreDatabaseId: cleanFirestoreDatabaseId(
     localConfig?.firestoreDatabaseId || import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
+    resolvedProjectId,
   ),
   storageBucket: cleanConfigValue(localConfig?.storageBucket || import.meta.env.VITE_FIREBASE_STORAGE_BUCKET),
   messagingSenderId: cleanConfigValue(
@@ -64,9 +105,16 @@ let initError: string | null = null;
 if (hasRequiredFields) {
   try {
     app = initializeApp(firebaseConfig);
-    firestoreDb = firebaseConfig.firestoreDatabaseId
-      ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-      : getFirestore(app);
+    const dbId = firebaseConfig.firestoreDatabaseId || undefined;
+    try {
+      firestoreDb = initializeFirestore(
+        app,
+        { experimentalAutoDetectLongPolling: true },
+        dbId,
+      );
+    } catch {
+      firestoreDb = dbId ? getFirestore(app, dbId) : getFirestore(app);
+    }
     firebaseAuth = getAuth(app);
   } catch (err: unknown) {
     initError =

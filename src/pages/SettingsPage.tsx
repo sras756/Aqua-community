@@ -19,6 +19,7 @@ import {
   Trash2,
   Upload,
   User as UserIcon,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -31,6 +32,7 @@ import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { DriveAttachment, ReportItem, UserProfile } from '../shared/types';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
+import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ConfirmModal } from '../components/ui/Modal';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -93,6 +95,7 @@ export function SettingsPage() {
   // Account Deletion Confirmation
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [devToolsModalOpen, setDevToolsModalOpen] = useState(false);
 
   // Guest Upgrade & My Submitted Reports
   const [upgradingGuest, setUpgradingGuest] = useState(false);
@@ -919,6 +922,29 @@ export function SettingsPage() {
         )}
       </div>
 
+      {/* Google Developer Services */}
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+              <Wrench className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              <span>Google Developer Services</span>
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Run live Google PageSpeed Insights / Lighthouse audits, scan open-source dependencies with Google OSV, and search official docs with Google Search grounding.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDevToolsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+          >
+            <Wrench className="h-4 w-4" />
+            <span>Open Dev Tools</span>
+          </button>
+        </div>
+      </div>
+
       {/* My Safety & Submitted Reports Tracker */}
       <section
         id="my-reports"
@@ -1089,6 +1115,11 @@ export function SettingsPage() {
         open={drivePickerOpen}
         onClose={() => setDrivePickerOpen(false)}
         onSelect={(att) => setPickedDriveFile(att)}
+      />
+
+      <GoogleDevToolsModal
+        open={devToolsModalOpen}
+        onClose={() => setDevToolsModalOpen(false)}
       />
     </div>
   );

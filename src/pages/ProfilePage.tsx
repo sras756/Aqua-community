@@ -18,6 +18,7 @@ import {
   Star,
   Trash2,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -45,6 +46,7 @@ import { PostCard } from '../components/feed/PostCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
+import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ReportModal } from '../components/ui/ReportModal';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -78,6 +80,7 @@ export function ProfilePage() {
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
+  const [devToolsOpen, setDevToolsOpen] = useState(false);
   const [coverImgFailed, setCoverImgFailed] = useState(false);
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
 
@@ -533,10 +536,18 @@ export function ProfilePage() {
                   </Link>
                   <Link
                     to="/settings"
-                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     Edit Profile
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => setDevToolsOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Wrench className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    <span>Google Dev Tools</span>
+                  </button>
                 </>
               ) : (
                 <>
@@ -1517,6 +1528,13 @@ export function ProfilePage() {
           targetId={userProfile.uid}
           targetLabel={`Member @${userProfile.username}`}
           targetPreview={userProfile.bio || userProfile.displayName}
+        />
+      )}
+
+      {userProfile && isSelf && (
+        <GoogleDevToolsModal
+          open={devToolsOpen}
+          onClose={() => setDevToolsOpen(false)}
         />
       )}
     </div>
