@@ -5,14 +5,19 @@ import path from 'node:path';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+const configuredDbPath = (process.env.AQUA_DB_PATH || '').trim();
+const DB_PATH = configuredDbPath || path.join(DATA_DIR, 'aqua.db');
+
+if (DB_PATH !== ':memory:') {
+  const dbDir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true });
+  }
 }
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-const DB_PATH = path.join(DATA_DIR, 'aqua.db');
 export const sqlite = new DatabaseSync(DB_PATH);
 
 sqlite.exec('PRAGMA journal_mode = WAL;');
@@ -320,6 +325,58 @@ CREATE TABLE IF NOT EXISTS semantic_index (
 );
 
 CREATE INDEX IF NOT EXISTS idx_semantic_kind ON semantic_index(kind, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  scope TEXT NOT NULL CHECK (scope IN ('read-only', 'read-write')),
+  author_uid TEXT NOT NULL,
+  created_by_uid TEXT NOT NULL,
+  rate_limit_per_min INTEGER NOT NULL DEFAULT 120,
+  rotated_from_id TEXT,
+  last_used_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+
+CREATE TABLE IF NOT EXISTS api_audit_logs (
+  id TEXT PRIMARY KEY,
+  api_key_id TEXT,
+  api_key_name TEXT NOT NULL,
+  actor_uid TEXT NOT NULL,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  changes_json TEXT NOT NULL DEFAULT '{}',
+  ip_address TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_audit_created ON api_audit_logs(created_at DESC);
+`);
+
+function ensureColumn(table: 'posts' | 'comments', column: string, definition: string) {
+  const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn('posts', 'slug', 'TEXT');
+ensureColumn('posts', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('posts', 'status', "TEXT NOT NULL DEFAULT 'published'");
+ensureColumn('comments', 'status', "TEXT NOT NULL DEFAULT 'approved'");
+
+sqlite.exec(`
+CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_slug ON posts(slug) WHERE slug IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_posts_status_created ON posts(status, is_deleted, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(post_id, status, is_deleted, created_at ASC);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

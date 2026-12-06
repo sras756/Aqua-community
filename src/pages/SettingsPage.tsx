@@ -34,6 +34,7 @@ import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ConfirmModal } from '../components/ui/Modal';
+import { AdminApiKeysSection } from '../components/ui/AdminApiKeysSection';
 import { SeoHead } from '../components/seo/SeoHead';
 
 export function SettingsPage() {
@@ -944,6 +945,8 @@ export function SettingsPage() {
           </button>
         </div>
       </div>
+
+      {profile.role === 'admin' && <AdminApiKeysSection />}
 
       {/* My Safety & Submitted Reports Tracker */}
       <section

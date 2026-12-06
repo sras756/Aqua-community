@@ -12,6 +12,9 @@ import { aiRoutes } from './server/routes/aiRoutes.ts';
 import { githubApiRoutes, githubAuthCallbackRoutes } from './server/routes/githubRoutes.ts';
 import newspaperRoutes from './server/routes/newspaperRoutes.ts';
 import { devToolsRoutes } from './server/routes/devToolsRoutes.ts';
+import { apiV1Routes } from './server/routes/apiV1Routes.ts';
+import { adminApiKeysRoutes } from './server/routes/adminApiKeysRoutes.ts';
+import { docsRoutes } from './server/routes/docsRoutes.ts';
 
 dotenv.config();
 
@@ -19,6 +22,36 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', true);
   app.use(express.json({ limit: '2mb' }));
+
+  app.use('/api', (req, res, next) => {
+    // /api/v1 enforces its own strict explicit CORS allowlist via corsApiV1.
+    if (req.path.startsWith('/v1')) {
+      return next();
+    }
+    const origin = req.headers.origin;
+    if (origin) {
+      const configuredOrigin = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+      const allowed =
+        origin === configuredOrigin ||
+        origin === 'https://gen-lang-client-0405170912.web.app' ||
+        origin === 'https://gen-lang-client-0405170912.firebaseapp.com' ||
+        /^https:\/\/[a-z0-9-]+\.(github\.io|vercel\.app|pages\.dev|netlify\.app)$/i.test(origin) ||
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+      if (allowed) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+        res.setHeader(
+          'Access-Control-Allow-Headers',
+          'Authorization, Content-Type, X-Google-Access-Token, X-GitHub-Session, X-File-Name',
+        );
+      }
+    }
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'aqua-community' });
@@ -33,6 +66,9 @@ async function startServer() {
   app.use('/api', communityRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', messagingRoutes);
+  app.use('/api', docsRoutes);
+  app.use('/api', apiV1Routes);
+  app.use('/api', adminApiKeysRoutes);
   app.use('/api', userAdminRoutes);
 
   app.use('/api/*', (_req, res) => {
