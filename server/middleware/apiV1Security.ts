@@ -143,10 +143,18 @@ export function requireApiKey(req: ApiV1Request, res: Response, next: NextFuncti
     });
   }
 
-  const verification = verifyBearerApiKey(rawKey);
+  const clientIp = req.clientIp || getClientIp(req);
+  req.clientIp = clientIp;
+  const verification = verifyBearerApiKey(rawKey, clientIp);
   if (!verification.valid || !verification.apiKey) {
     if (verification.reason === 'revoked') {
       return res.status(401).json({ error: 'API key has been revoked.' });
+    }
+    if (verification.reason === 'expired') {
+      return res.status(401).json({ error: 'API key has expired.' });
+    }
+    if (verification.reason === 'ip_not_allowed') {
+      return res.status(403).json({ error: 'Client IP address is not allowlisted for this API key.' });
     }
     if (verification.reason === 'suspended') {
       return res.status(403).json({ error: 'Associated author account is suspended.' });

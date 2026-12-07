@@ -167,9 +167,64 @@ export function buildOpenApiV1Spec(serverOrigin = 'http://localhost:3000') {
             reason: { type: 'string', maxLength: 300 },
           },
         },
+        Community: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            slug: { type: 'string' },
+            name: { type: 'string' },
+            division: { type: 'string', enum: ['entertainment', 'technology'] },
+            category: { type: 'string' },
+            description: { type: 'string' },
+            rules: { type: 'array', items: { type: 'string' } },
+            joinPolicy: { type: 'string', enum: ['open', 'approval'] },
+            ownerUid: { type: 'string' },
+            memberCount: { type: 'integer' },
+            postCount: { type: 'integer' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        Announcement: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            authorUid: { type: 'string' },
+            title: { type: 'string' },
+            body: { type: 'string' },
+            isActive: { type: 'boolean' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        Project: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            ownerUid: { type: 'string' },
+            title: { type: 'string' },
+            tagline: { type: 'string' },
+            description: { type: 'string' },
+            techStack: { type: 'array', items: { type: 'string' } },
+            category: { type: 'string' },
+            status: { type: 'string' },
+            githubUrl: { type: 'string' },
+            demoUrl: { type: 'string' },
+            score: { type: 'integer' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
       },
     },
     paths: {
+      '/api/v1/whoami': {
+        get: {
+          summary: 'Verify API key and inspect linked author & scope',
+          description: 'Returns key metadata, scope, rate limit, and linked public author profile.',
+          responses: {
+            '200': { description: 'Authenticated API key metadata and public author profile' },
+            '401': { description: 'Missing, invalid, revoked, or expired API key' },
+          },
+        },
+      },
       '/api/v1/articles': {
         get: {
           summary: 'List articles',
@@ -411,6 +466,129 @@ export function buildOpenApiV1Spec(serverOrigin = 'http://localhost:3000') {
               },
             },
           },
+        },
+      },
+      '/api/v1/users/{uidOrUsername}': {
+        get: {
+          summary: 'Get a single public user profile',
+          parameters: [{ name: 'uidOrUsername', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': {
+              description: 'Public user profile',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { user: { $ref: '#/components/schemas/PublicUser' } },
+                  },
+                },
+              },
+            },
+            '404': { description: 'User not found' },
+          },
+        },
+        patch: {
+          summary: 'Update public profile fields for the linked user',
+          description: 'Requires `read-write` scope. Only updates displayName, bio, and socialLinks.',
+          parameters: [{ name: 'uidOrUsername', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Updated public user profile' },
+            '403': { description: 'Forbidden (read-only key or unauthorized target user)' },
+          },
+        },
+      },
+      '/api/v1/communities': {
+        get: {
+          summary: 'List public communities',
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 100 } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'division', in: 'query', schema: { type: 'string', enum: ['entertainment', 'technology'] } },
+            { name: 'category', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Paginated communities list' } },
+        },
+        post: {
+          summary: 'Create a community',
+          description: 'Requires `read-write` scope.',
+          responses: {
+            '201': { description: 'Community created' },
+            '403': { description: 'Forbidden (read-only key)' },
+          },
+        },
+      },
+      '/api/v1/communities/{idOrSlug}': {
+        get: {
+          summary: 'Get a public community by ID or slug',
+          parameters: [{ name: 'idOrSlug', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Community details' }, '404': { description: 'Not found' } },
+        },
+        patch: {
+          summary: 'Update community metadata or rules',
+          description: 'Requires `read-write` scope.',
+          parameters: [{ name: 'idOrSlug', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Community updated' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/announcements': {
+        get: {
+          summary: 'List site announcements',
+          parameters: [
+            { name: 'includeInactive', in: 'query', schema: { type: 'boolean', default: false } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+          ],
+          responses: { '200': { description: 'Announcements list' } },
+        },
+        post: {
+          summary: 'Publish an announcement',
+          description: 'Requires `read-write` scope.',
+          responses: { '201': { description: 'Announcement created' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/announcements/{id}': {
+        patch: {
+          summary: 'Update or toggle an announcement',
+          description: 'Requires `read-write` scope.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Announcement updated' } },
+        },
+        delete: {
+          summary: 'Deactivate an announcement',
+          description: 'Requires `read-write` scope.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Announcement deactivated' } },
+        },
+      },
+      '/api/v1/projects': {
+        get: {
+          summary: 'List showcase projects',
+          parameters: [
+            { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+            { name: 'q', in: 'query', schema: { type: 'string' } },
+            { name: 'category', in: 'query', schema: { type: 'string' } },
+            { name: 'status', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Paginated projects list' } },
+        },
+        post: {
+          summary: 'Publish a showcase project',
+          description: 'Requires `read-write` scope.',
+          responses: { '201': { description: 'Project created' }, '403': { description: 'Forbidden' } },
+        },
+      },
+      '/api/v1/projects/{id}': {
+        get: {
+          summary: 'Get a single showcase project',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Project details' }, '404': { description: 'Not found' } },
+        },
+        patch: {
+          summary: 'Update a showcase project',
+          description: 'Requires `read-write` scope.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { '200': { description: 'Project updated' }, '403': { description: 'Forbidden' } },
         },
       },
     },

@@ -1,12 +1,16 @@
 import 'dotenv/config';
+import path from 'node:path';
 import {
   createApiKey,
+  getApiKeyOverviewStats,
   listApiAuditLogs,
   listApiKeys,
+  purgeInactiveApiKeys,
   recordApiAuditLog,
   resolveAuthorAccount,
   revokeApiKey,
   rotateApiKey,
+  updateApiKey,
   type ApiKeyScope,
 } from '../services/apiKeyService.ts';
 
@@ -37,16 +41,33 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
   return { positional, flags };
 }
 
+function parseExpiresInDays(raw?: string): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'never' || cleaned === 'none' || cleaned === '0' || cleaned === 'null') {
+    return null;
+  }
+  const days = Number.parseInt(cleaned, 10);
+  if (!Number.isFinite(days) || days < 1 || days > 3650) {
+    console.error('Error: --expires-in must be a positive number of days (1-3650) or "never".');
+    process.exit(1);
+  }
+  return new Date(Date.now() + days * 86_400_000).toISOString();
+}
+
 function printHelp() {
   console.log(`
 Aqua Community API Key CLI
 
 Usage:
-  npm run api-keys -- create --name "AI Assistant" --scope read-write [--author <uid>] [--rate-limit 120]
+  npm run api-keys -- create --name "Claude Assistant" --scope read-write [--desc "Notes"] [--rate-limit 120] [--expires-in 90] [--ips 1.2.3.4] [--author <uid>]
   npm run api-keys -- list
+  npm run api-keys -- update <keyId> [--name "..."] [--desc "..."] [--scope read-only|read-write] [--rate-limit 240] [--expires-in 30|never] [--ips ""]
   npm run api-keys -- rotate <keyId>
   npm run api-keys -- revoke <keyId>
-  npm run api-keys -- logs [--limit 25]
+  npm run api-keys -- prune
+  npm run api-keys -- logs [--limit 25] [--q search]
+  npm run api-keys -- claude-config [--url http://localhost:3000] [--key aq_live_...]
 `);
 }
 
@@ -73,14 +94,18 @@ function main() {
     const scope: ApiKeyScope = rawScope;
     const rawLimit = flags['rate-limit'] || flags.limit;
     const rateLimit = rawLimit ? Number.parseInt(rawLimit, 10) : undefined;
+    const expiresAt = parseExpiresInDays(flags['expires-in']);
     const actorUid = resolveAuthorAccount(flags.author);
 
     const created = createApiKey({
       name,
+      description: flags.desc || flags.description || '',
       scope,
       createdByUid: actorUid,
       authorUid: actorUid,
       rateLimitPerMinute: rateLimit,
+      allowedIps: flags.ips,
+      expiresAt: expiresAt ?? null,
     });
 
     recordApiAuditLog({
@@ -92,7 +117,13 @@ function main() {
       action: 'api_key.create',
       targetType: 'api_key',
       targetId: created.apiKey.id,
-      changes: { scope, authorUid: actorUid },
+      changes: {
+        scope,
+        authorUid: actorUid,
+        rateLimitPerMinute: created.apiKey.rateLimitPerMinute,
+        expiresAt: created.apiKey.expiresAt,
+        allowedIps: created.apiKey.allowedIps,
+      },
       ipAddress: 'cli',
     });
 
@@ -101,12 +132,21 @@ function main() {
     console.log(`  Name:       ${created.apiKey.name}`);
     console.log(`  Scope:      ${created.apiKey.scope}`);
     console.log(`  Author UID: ${created.apiKey.authorUid}`);
+    console.log(`  Rate Limit: ${created.apiKey.rateLimitPerMinute}/min`);
+    console.log(`  Expires At: ${created.apiKey.expiresAt || 'never'}`);
+    console.log(
+      `  IP Filter:  ${created.apiKey.allowedIps.length > 0 ? created.apiKey.allowedIps.join(', ') : 'any IP'}`,
+    );
     console.log(`  Raw Key:    ${created.rawKey}\n`);
     return;
   }
 
   if (command === 'list') {
     const keys = listApiKeys();
+    const stats = getApiKeyOverviewStats();
+    console.log(
+      `\nKeys: ${stats.totalKeys} total (${stats.activeKeys} active, ${stats.expiredKeys} expired, ${stats.revokedKeys} revoked) · Total API Requests: ${stats.totalRequests}\n`,
+    );
     if (keys.length === 0) {
       console.log('No API keys found.');
       return;
@@ -117,12 +157,59 @@ function main() {
         name: k.name,
         prefix: `${k.keyPrefix}...`,
         scope: k.scope,
-        authorUid: k.authorUid,
+        requests: k.requestCount,
         rateLimit: `${k.rateLimitPerMinute}/min`,
-        status: k.revokedAt ? `revoked (${k.revokedAt})` : 'active',
+        ips: k.allowedIps.length ? k.allowedIps.join(',') : 'any',
+        expiresAt: k.expiresAt ? k.expiresAt.slice(0, 10) : 'never',
+        status: k.revokedAt
+          ? 'revoked'
+          : k.expiresAt && Date.parse(k.expiresAt) <= Date.now()
+            ? 'expired'
+            : 'active',
         lastUsedAt: k.lastUsedAt || 'never',
       })),
     );
+    return;
+  }
+
+  if (command === 'update') {
+    const keyId = (positional[0] || flags.id || '').trim();
+    if (!keyId) {
+      console.error('Error: provide the key ID to update.');
+      process.exit(1);
+    }
+    let scope: ApiKeyScope | undefined;
+    if (flags.scope !== undefined) {
+      if (flags.scope !== 'read-only' && flags.scope !== 'read-write') {
+        console.error('Error: --scope must be "read-only" or "read-write".');
+        process.exit(1);
+      }
+      scope = flags.scope;
+    }
+    const rawLimit = flags['rate-limit'] || flags.limit;
+    const rateLimitPerMinute = rawLimit ? Number.parseInt(rawLimit, 10) : undefined;
+    const expiresAt = parseExpiresInDays(flags['expires-in']);
+    const actorUid = resolveAuthorAccount();
+
+    const updated = updateApiKey(
+      keyId,
+      {
+        name: flags.name,
+        description: flags.desc ?? flags.description,
+        scope,
+        rateLimitPerMinute,
+        allowedIps: flags.ips,
+        expiresAt,
+      },
+      actorUid,
+      'cli',
+    );
+    if (!updated) {
+      console.error(`Error: API key "${keyId}" not found.`);
+      process.exit(1);
+    }
+    console.log(`Updated API key "${updated.id}" (${updated.name}):`);
+    console.log(`  Scope: ${updated.scope} · Limit: ${updated.rateLimitPerMinute}/min · Expires: ${updated.expiresAt || 'never'}`);
     return;
   }
 
@@ -162,9 +249,16 @@ function main() {
     return;
   }
 
+  if (command === 'prune') {
+    const actorUid = resolveAuthorAccount();
+    const { deletedCount } = purgeInactiveApiKeys(actorUid, 'cli');
+    console.log(`Removed ${deletedCount} revoked/expired API key(s).`);
+    return;
+  }
+
   if (command === 'logs') {
     const limit = flags.limit ? Number.parseInt(flags.limit, 10) : 25;
-    const logs = listApiAuditLogs(limit);
+    const logs = listApiAuditLogs(limit, flags.q || '');
     if (logs.length === 0) {
       console.log('No API audit logs recorded yet.');
       return;
@@ -178,6 +272,31 @@ function main() {
         method: l.method,
         path: l.path,
       })),
+    );
+    return;
+  }
+
+  if (command === 'claude-config') {
+    const pluginScript = path.resolve(process.cwd(), 'plugins/claude-aqua-mcp/index.mjs');
+    const url = (flags.url || process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const key = flags.key || 'aq_live_replace_with_your_api_key';
+    console.log(
+      JSON.stringify(
+        {
+          mcpServers: {
+            'aqua-community': {
+              command: 'node',
+              args: [pluginScript],
+              env: {
+                AQUA_BASE_URL: url === 'MY_APP_URL' ? 'http://localhost:3000' : url,
+                AQUA_API_KEY: key,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
     );
     return;
   }

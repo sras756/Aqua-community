@@ -72,3 +72,17 @@ export function normalizeSlug(raw: string): string {
     .slice(0, 80);
   return cleaned || 'article';
 }
+
+export function sanitizeHttpUrl(raw: unknown, maxLength = 500): string {
+  const trimmed = String(raw || '').trim().slice(0, maxLength);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, maxLength);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}

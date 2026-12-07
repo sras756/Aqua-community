@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import http from 'node:http';
+import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 // Force an isolated in-memory SQLite database before loading any server modules.
@@ -14,9 +16,14 @@ const { docsRoutes } = await import('../server/routes/docsRoutes.ts');
 const { clearApiV1RateLimits } = await import('../server/middleware/apiV1Security.ts');
 const {
   createApiKey,
+  getApiKeyById,
+  getApiKeyOverviewStats,
   listApiAuditLogs,
+  listApiKeys,
+  purgeInactiveApiKeys,
   revokeApiKey,
   rotateApiKey,
+  updateApiKey,
 } = await import('../server/services/apiKeyService.ts');
 
 let server: http.Server;
@@ -441,5 +448,309 @@ describe('Aqua Community /api/v1 REST API', () => {
     revokeApiKey(readOnlyKeyId, 'u_admin', '127.0.0.1');
     const afterRevoke = await apiReq('/api/v1/articles', { token: readOnlyKey });
     assert.equal(afterRevoke.status, 401);
+  });
+
+  it('enforces key expiration, IP allowlists, inline updates, and usage stats', async () => {
+    const expired = createApiKey({
+      name: 'Expired Key',
+      scope: 'read-only',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+      expiresAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const expiredRes = await apiReq('/api/v1/articles', { token: expired.rawKey });
+    assert.equal(expiredRes.status, 401);
+
+    const ipRestricted = createApiKey({
+      name: 'IP Restricted Key',
+      description: 'Office network only',
+      scope: 'read-only',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+      allowedIps: ['10.99.0.0/24'],
+    });
+    const deniedIpRes = await apiReq('/api/v1/articles', { token: ipRestricted.rawKey });
+    assert.equal(deniedIpRes.status, 403);
+
+    // Inline update adds localhost CIDR and upgrades scope
+    const updated = updateApiKey(
+      ipRestricted.apiKey.id,
+      {
+        name: 'Updated Local Key',
+        scope: 'read-write',
+        rateLimitPerMinute: 250,
+        allowedIps: ['127.0.0.1'],
+      },
+      'u_admin',
+      '127.0.0.1',
+    );
+    assert.ok(updated);
+    assert.equal(updated.name, 'Updated Local Key');
+    assert.equal(updated.scope, 'read-write');
+    assert.equal(updated.rateLimitPerMinute, 250);
+
+    const allowedAfterEdit = await apiReq('/api/v1/users', { token: ipRestricted.rawKey });
+    assert.equal(allowedAfterEdit.status, 200);
+
+    const fetched = getApiKeyById(ipRestricted.apiKey.id);
+    assert.ok(fetched && fetched.requestCount >= 1);
+
+    const stats = getApiKeyOverviewStats();
+    assert.ok(stats.totalKeys >= 4);
+    assert.ok(stats.expiredKeys >= 1);
+    assert.ok(stats.totalRequests >= 1);
+  });
+
+  it('runs the zero-dependency Claude MCP plugin stdio server against /api/v1', async () => {
+    const pluginKey = createApiKey({
+      name: 'Claude MCP E2E Key',
+      scope: 'read-write',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+    });
+
+    const pluginPath = path.resolve(process.cwd(), 'plugins/claude-aqua-mcp/index.mjs');
+    const child = spawn(process.execPath, [pluginPath], {
+      env: {
+        ...process.env,
+        AQUA_BASE_URL: baseUrl,
+        AQUA_API_KEY: pluginKey.rawKey,
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    const responses: any[] = [];
+    let buffer = '';
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        child.kill();
+        reject(new Error('Claude MCP plugin timed out'));
+      }, 5000);
+
+      child.stdout.on('data', (chunk) => {
+        buffer += chunk.toString('utf8');
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          responses.push(JSON.parse(line));
+          if (responses.length >= 3) {
+            clearTimeout(timeout);
+            resolve();
+          }
+        }
+      });
+
+      child.on('error', (err) => {
+        clearTimeout(timeout);
+        reject(err);
+      });
+
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`,
+      );
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`,
+      );
+      child.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: {
+            name: 'aqua_create_article',
+            arguments: {
+              title: 'Published via Claude MCP Plugin',
+              body: 'End-to-end article created by Claude stdio tool call.',
+              tags: ['claude', 'mcp'],
+            },
+          },
+        })}\n`,
+      );
+    });
+
+    child.kill();
+
+    const initMsg = responses.find((r) => r.id === 1);
+    const toolsMsg = responses.find((r) => r.id === 2);
+    const callMsg = responses.find((r) => r.id === 3);
+
+    assert.equal(initMsg.result.serverInfo.name, 'aqua-community-mcp');
+    assert.ok(toolsMsg.result.tools.some((t: any) => t.name === 'aqua_whoami'));
+    assert.ok(toolsMsg.result.tools.some((t: any) => t.name === 'aqua_create_article'));
+    assert.ok(toolsMsg.result.tools.some((t: any) => t.name === 'aqua_list_users'));
+    assert.equal(Boolean(callMsg.result.isError), false);
+
+    const parsedToolPayload = JSON.parse(callMsg.result.content[0].text);
+    assert.equal(parsedToolPayload.article.title, 'Published via Claude MCP Plugin');
+  });
+
+  it('supports Read/Write API for communities, announcements, projects, and single user profiles', async () => {
+    const rwKey = createApiKey({
+      name: 'Full Read-Write Key',
+      scope: 'read-write',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+    });
+    const roKey = createApiKey({
+      name: 'Full Read-Only Key',
+      scope: 'read-only',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+    });
+
+    // Communities: read-only rejects POST with 403; read-write creates & patches
+    const comForbidden = await apiReq('/api/v1/communities', {
+      method: 'POST',
+      token: roKey.rawKey,
+      body: { name: 'Blocked Hub', description: 'Should fail on read-only key' },
+    });
+    assert.equal(comForbidden.status, 403);
+
+    const comCreate = await apiReq('/api/v1/communities', {
+      method: 'POST',
+      token: rwKey.rawKey,
+      body: {
+        name: 'Aqua Builders',
+        division: 'technology',
+        category: 'Open-source projects',
+        description: 'Community for Aqua open-source contributors.',
+        rules: ['Be respectful'],
+      },
+    });
+    assert.equal(comCreate.status, 201);
+    const communitySlug = (comCreate.data as any).community.slug;
+
+    const comGet = await apiReq(`/api/v1/communities/${communitySlug}`, { token: roKey.rawKey });
+    assert.equal(comGet.status, 200);
+    assert.equal((comGet.data as any).community.name, 'Aqua Builders');
+
+    const comPatch = await apiReq(`/api/v1/communities/${communitySlug}`, {
+      method: 'PATCH',
+      token: rwKey.rawKey,
+      body: { name: 'Aqua Core Builders' },
+    });
+    assert.equal(comPatch.status, 200);
+    assert.equal((comPatch.data as any).community.name, 'Aqua Core Builders');
+
+    // Announcements: create, list, deactivate
+    const annCreate = await apiReq('/api/v1/announcements', {
+      method: 'POST',
+      token: rwKey.rawKey,
+      body: { title: 'API v1 Launch', body: 'Read/write endpoints are now live!' },
+    });
+    assert.equal(annCreate.status, 201);
+    const annId = (annCreate.data as any).announcement.id;
+
+    const annDel = await apiReq(`/api/v1/announcements/${annId}`, {
+      method: 'DELETE',
+      token: rwKey.rawKey,
+    });
+    assert.equal(annDel.status, 200);
+    assert.equal((annDel.data as any).isActive, false);
+
+    // Projects: create & sanitize javascript: URLs
+    const prjCreate = await apiReq('/api/v1/projects', {
+      method: 'POST',
+      token: rwKey.rawKey,
+      body: {
+        title: 'Aqua Telemetry Agent',
+        tagline: 'Live water telemetry dashboard',
+        description: 'Open-source telemetry collector and dashboard for Aqua Community.',
+        techStack: ['TypeScript', 'SQLite'],
+        githubUrl: 'https://github.com/aqua/telemetry',
+        demoUrl: 'javascript:alert(1)',
+      },
+    });
+    assert.equal(prjCreate.status, 201);
+    const project = (prjCreate.data as any).project;
+    assert.equal(project.githubUrl, 'https://github.com/aqua/telemetry');
+    assert.equal(project.demoUrl, '');
+
+    const prjPatch = await apiReq(`/api/v1/projects/${project.id}`, {
+      method: 'PATCH',
+      token: rwKey.rawKey,
+      body: { status: 'Open Source' },
+    });
+    assert.equal(prjPatch.status, 200);
+    assert.equal((prjPatch.data as any).project.status, 'Open Source');
+
+    // User lookup & profile PATCH (public fields only; rejects non-admin editing others)
+    const userGet = await apiReq('/api/v1/users/coral_dev', { token: roKey.rawKey });
+    assert.equal(userGet.status, 200);
+    assert.equal('email' in (userGet.data as any).user, false);
+
+    const nonAdminKey = createApiKey({
+      name: 'Member Key',
+      scope: 'read-write',
+      createdByUid: 'u_member',
+      authorUid: 'u_member',
+    });
+    const forbiddenUserPatch = await apiReq('/api/v1/users/aqua_owner', {
+      method: 'PATCH',
+      token: nonAdminKey.rawKey,
+      body: { bio: 'Hijack attempt' },
+    });
+    assert.equal(forbiddenUserPatch.status, 403);
+
+    const selfUserPatch = await apiReq('/api/v1/users/coral_dev', {
+      method: 'PATCH',
+      token: nonAdminKey.rawKey,
+      body: { bio: 'Updated builder bio', socialLinks: { github: 'https://github.com/coral' } },
+    });
+    assert.equal(selfUserPatch.status, 200);
+    assert.equal((selfUserPatch.data as any).user.bio, 'Updated builder bio');
+    assert.equal('email' in (selfUserPatch.data as any).user, false);
+  });
+
+  it('supports /api/v1/whoami, malformed key fast-rejection, and purging inactive keys', async () => {
+    const activeKey = createApiKey({
+      name: 'WhoAmI Inspector Key',
+      scope: 'read-write',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+      rateLimitPerMinute: 90,
+    });
+
+    const whoamiRes = await apiReq('/api/v1/whoami', { token: activeKey.rawKey });
+    assert.equal(whoamiRes.status, 200);
+    const whoami = whoamiRes.data as any;
+    assert.equal(whoami.key.name, 'WhoAmI Inspector Key');
+    assert.equal(whoami.key.scope, 'read-write');
+    assert.equal(whoami.key.rateLimitPerMinute, 90);
+    assert.equal(whoami.author.uid, 'u_admin');
+    assert.equal(whoami.author.username, 'aqua_owner');
+    assert.equal('email' in whoami.author, false);
+
+    // Malformed token fails fast with 401
+    const malformed = await apiReq('/api/v1/whoami', { token: 'aq_live_short' });
+    assert.equal(malformed.status, 401);
+
+    // Unknown well-formed token hits negative cache cleanly on repeated calls
+    const missingToken = 'aq_live_' + 'A'.repeat(40);
+    const miss1 = await apiReq('/api/v1/whoami', { token: missingToken });
+    const miss2 = await apiReq('/api/v1/whoami', { token: missingToken });
+    assert.equal(miss1.status, 401);
+    assert.equal(miss2.status, 401);
+
+    // Create a revoked key and verify purgeInactiveApiKeys removes inactive keys while retaining active ones
+    const doomed = createApiKey({
+      name: 'Temp Revoked Key',
+      scope: 'read-only',
+      createdByUid: 'u_admin',
+      authorUid: 'u_admin',
+    });
+    revokeApiKey(doomed.apiKey.id, 'u_admin', '127.0.0.1');
+
+    const beforeKeys = listApiKeys();
+    assert.ok(beforeKeys.some((k) => k.id === doomed.apiKey.id));
+
+    const purgeRes = purgeInactiveApiKeys('u_admin', '127.0.0.1');
+    assert.ok(purgeRes.deletedCount >= 1);
+
+    const afterKeys = listApiKeys();
+    assert.equal(afterKeys.some((k) => k.id === doomed.apiKey.id), false);
+    assert.ok(afterKeys.some((k) => k.id === activeKey.apiKey.id));
   });
 });

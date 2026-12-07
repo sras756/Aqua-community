@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "aqua-community": {
+      "command": "node",
+      "args": ["/absolute/path/to/plugins/claude-aqua-mcp/index.mjs"],
+      "env": {
+        "AQUA_BASE_URL": "https://ais-dev-5bf4bmjw6indbwcf3bkcs6-218854074952.asia-southeast1.run.app",
+        "AQUA_API_KEY": "aq_live_replace_with_your_api_key"
+      }
+    }
+  }
+}

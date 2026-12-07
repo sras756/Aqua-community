@@ -361,7 +361,11 @@ CREATE TABLE IF NOT EXISTS api_audit_logs (
 CREATE INDEX IF NOT EXISTS idx_api_audit_created ON api_audit_logs(created_at DESC);
 `);
 
-function ensureColumn(table: 'posts' | 'comments', column: string, definition: string) {
+function ensureColumn(
+  table: 'posts' | 'comments' | 'api_keys',
+  column: string,
+  definition: string,
+) {
   const cols = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === column)) {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -372,11 +376,16 @@ ensureColumn('posts', 'slug', 'TEXT');
 ensureColumn('posts', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('posts', 'status', "TEXT NOT NULL DEFAULT 'published'");
 ensureColumn('comments', 'status', "TEXT NOT NULL DEFAULT 'approved'");
+ensureColumn('api_keys', 'description', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('api_keys', 'allowed_ips_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('api_keys', 'expires_at', 'TEXT');
+ensureColumn('api_keys', 'request_count', 'INTEGER NOT NULL DEFAULT 0');
 
 sqlite.exec(`
 CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_slug ON posts(slug) WHERE slug IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_posts_status_created ON posts(status, is_deleted, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(post_id, status, is_deleted, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_revoked_expires ON api_keys(revoked_at, expires_at);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

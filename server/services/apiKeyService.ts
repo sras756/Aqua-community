@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { sqlite, withTransaction } from '../db.ts';
+import { safeJsonParse, sqlite, withTransaction } from '../db.ts';
 import { newId } from '../helpers.ts';
 
 export type ApiKeyScope = 'read-only' | 'read-write';
@@ -7,11 +7,15 @@ export type ApiKeyScope = 'read-only' | 'read-write';
 export interface ApiKeyMetadata {
   id: string;
   name: string;
+  description: string;
   keyPrefix: string;
   scope: ApiKeyScope;
   authorUid: string;
   createdByUid: string;
   rateLimitPerMinute: number;
+  allowedIps: string[];
+  expiresAt: string | null;
+  requestCount: number;
   rotatedFromId: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -33,6 +37,15 @@ export interface ApiAuditLogEntry {
   createdAt: string;
 }
 
+export interface ApiKeyOverviewStats {
+  totalKeys: number;
+  activeKeys: number;
+  revokedKeys: number;
+  expiredKeys: number;
+  totalRequests: number;
+  writeActionsLast24h: number;
+}
+
 const DEFAULT_ADMIN_EMAIL = 'srasmarkhor7289@gmail.com';
 const DEFAULT_PRIVACY = JSON.stringify({
   profileVisibility: 'public',
@@ -50,6 +63,88 @@ const DEFAULT_NOTIFS = JSON.stringify({
   moderation: true,
 });
 
+// Short-TTL cache for verified keys + buffered usage writes to keep high-frequency AI calls fast.
+interface CachedKeyEntry {
+  apiKey: ApiKeyMetadata;
+  keyHash: string;
+  authorSuspended: boolean;
+  cachedAt: number;
+  pendingRequests: number;
+  lastFlushedAt: number;
+}
+
+const KEY_CACHE_TTL_MS = 15_000;
+const NEGATIVE_CACHE_TTL_MS = 10_000;
+const USAGE_FLUSH_INTERVAL_MS = 10_000;
+const MAX_KEY_CACHE_ENTRIES = 500;
+const API_KEY_FORMAT_RE = /^aq_live_[A-Za-z0-9_-]{32,96}$/;
+
+const keyVerifyCache = new Map<string, CachedKeyEntry>();
+const negativeVerifyCache = new Map<string, { reason: 'invalid' | 'revoked'; cachedAt: number }>();
+
+export function clearApiKeyCache() {
+  keyVerifyCache.clear();
+  negativeVerifyCache.clear();
+}
+
+function setNegativeCache(hash: string, reason: 'invalid' | 'revoked') {
+  if (negativeVerifyCache.size >= MAX_KEY_CACHE_ENTRIES) {
+    const firstKey = negativeVerifyCache.keys().next().value;
+    if (firstKey) negativeVerifyCache.delete(firstKey);
+  }
+  negativeVerifyCache.set(hash, { reason, cachedAt: Date.now() });
+}
+
+function setPositiveCache(hash: string, entry: CachedKeyEntry) {
+  negativeVerifyCache.delete(hash);
+  if (!keyVerifyCache.has(hash) && keyVerifyCache.size >= MAX_KEY_CACHE_ENTRIES) {
+    const firstKey = keyVerifyCache.keys().next().value;
+    if (firstKey) {
+      const oldest = keyVerifyCache.get(firstKey);
+      if (oldest && oldest.pendingRequests > 0) flushCachedUsage(oldest);
+      keyVerifyCache.delete(firstKey);
+    }
+  }
+  keyVerifyCache.set(hash, entry);
+}
+
+function invalidateKeyCacheById(id: string) {
+  negativeVerifyCache.clear();
+  for (const [hash, entry] of keyVerifyCache.entries()) {
+    if (entry.apiKey.id === id) {
+      if (entry.pendingRequests > 0) {
+        flushCachedUsage(entry);
+      }
+      keyVerifyCache.delete(hash);
+    }
+  }
+}
+
+function flushCachedUsage(entry: CachedKeyEntry) {
+  if (entry.pendingRequests <= 0) return;
+  const delta = entry.pendingRequests;
+  const lastUsedAt = entry.apiKey.lastUsedAt || new Date().toISOString();
+  entry.pendingRequests = 0;
+  entry.lastFlushedAt = Date.now();
+  try {
+    sqlite
+      .prepare(
+        `UPDATE api_keys
+         SET last_used_at = ?, request_count = request_count + ?
+         WHERE id = ?`,
+      )
+      .run(lastUsedAt, delta, entry.apiKey.id);
+  } catch {
+    // Ignore usage write errors on closed test DB handles
+  }
+}
+
+export function flushAllPendingApiKeyUsage() {
+  for (const entry of keyVerifyCache.values()) {
+    flushCachedUsage(entry);
+  }
+}
+
 export function hashApiKey(rawKey: string): string {
   return crypto.createHash('sha256').update(rawKey, 'utf8').digest('hex');
 }
@@ -62,6 +157,71 @@ export function getDefaultRateLimitPerMin(): number {
   const parsed = Number.parseInt(process.env.API_V1_RATE_LIMIT_PER_MIN || '120', 10);
   if (!Number.isFinite(parsed) || parsed < 1 || parsed > 10000) return 120;
   return parsed;
+}
+
+export function normalizeAllowedIps(input?: string[] | string): string[] {
+  const rawItems = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+      ? input.split(/[,\n]/)
+      : [];
+  const unique = new Set<string>();
+  for (const item of rawItems) {
+    const cleaned = String(item || '').trim().slice(0, 64);
+    if (!cleaned) continue;
+    // Allow IPv4, IPv6, or simple CIDR notation (no arbitrary strings)
+    if (/^[0-9a-fA-F:./]+$/.test(cleaned)) {
+      unique.add(cleaned);
+    }
+  }
+  return Array.from(unique).slice(0, 20);
+}
+
+export function normalizeIpForMatch(ip: string): string {
+  const trimmed = ip.trim();
+  if (trimmed.startsWith('::ffff:')) {
+    return trimmed.slice('::ffff:'.length);
+  }
+  return trimmed;
+}
+
+function ipMatchesRule(clientIpRaw: string, ruleRaw: string): boolean {
+  const clientIp = normalizeIpForMatch(clientIpRaw);
+  const rule = normalizeIpForMatch(ruleRaw);
+  if (!clientIp || !rule) return false;
+  if (clientIp === rule) return true;
+  if (rule === '127.0.0.1' && clientIp === '::1') return true;
+  if (rule === '::1' && clientIp === '127.0.0.1') return true;
+
+  // Support IPv4 /prefix CIDR matching (e.g., 10.0.0.0/24)
+  if (rule.includes('/') && !rule.includes(':') && !clientIp.includes(':')) {
+    const [subnetStr, bitsStr] = rule.split('/');
+    const bits = Number.parseInt(bitsStr, 10);
+    if (!Number.isFinite(bits) || bits < 0 || bits > 32) return false;
+    const toInt = (ipStr: string): number | null => {
+      const parts = ipStr.split('.');
+      if (parts.length !== 4) return null;
+      let acc = 0;
+      for (const p of parts) {
+        const n = Number.parseInt(p, 10);
+        if (!Number.isFinite(n) || n < 0 || n > 255) return null;
+        acc = (acc << 8) | n;
+      }
+      return acc >>> 0;
+    };
+    const subnetInt = toInt(subnetStr);
+    const clientInt = toInt(clientIp);
+    if (subnetInt === null || clientInt === null) return false;
+    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+    return (subnetInt & mask) === (clientInt & mask);
+  }
+
+  return false;
+}
+
+export function isClientIpAllowed(clientIp: string, allowedIps: string[]): boolean {
+  if (!allowedIps || allowedIps.length === 0) return true;
+  return allowedIps.some((rule) => ipMatchesRule(clientIp, rule));
 }
 
 export function resolveAuthorAccount(preferredUid?: string): string {
@@ -121,11 +281,15 @@ function mapApiKeyRow(row: Record<string, any>): ApiKeyMetadata {
   return {
     id: String(row.id),
     name: String(row.name),
+    description: String(row.description || ''),
     keyPrefix: String(row.key_prefix),
     scope: row.scope === 'read-write' ? 'read-write' : 'read-only',
     authorUid: String(row.author_uid),
     createdByUid: String(row.created_by_uid),
     rateLimitPerMinute: Number(row.rate_limit_per_min || 120),
+    allowedIps: safeJsonParse<string[]>(row.allowed_ips_json, []),
+    expiresAt: row.expires_at ? String(row.expires_at) : null,
+    requestCount: Number(row.request_count || 0),
     rotatedFromId: row.rotated_from_id ? String(row.rotated_from_id) : null,
     lastUsedAt: row.last_used_at ? String(row.last_used_at) : null,
     revokedAt: row.revoked_at ? String(row.revoked_at) : null,
@@ -135,10 +299,13 @@ function mapApiKeyRow(row: Record<string, any>): ApiKeyMetadata {
 
 export function createApiKey(params: {
   name: string;
+  description?: string;
   scope: ApiKeyScope;
   createdByUid: string;
   authorUid?: string;
   rateLimitPerMinute?: number;
+  allowedIps?: string[] | string;
+  expiresAt?: string | null;
   rotatedFromId?: string | null;
 }): { apiKey: ApiKeyMetadata; rawKey: string } {
   const id = newId('key');
@@ -151,23 +318,30 @@ export function createApiKey(params: {
     typeof params.rateLimitPerMinute === 'number' && params.rateLimitPerMinute >= 1
       ? Math.min(10000, Math.floor(params.rateLimitPerMinute))
       : getDefaultRateLimitPerMin();
+  const cleanDescription = String(params.description || '').trim().slice(0, 240);
+  const cleanAllowedIps = normalizeAllowedIps(params.allowedIps);
+  const cleanExpiresAt = params.expiresAt ? new Date(params.expiresAt).toISOString() : null;
 
   sqlite
     .prepare(
       `INSERT INTO api_keys (
-        id, name, key_prefix, key_hash, scope, author_uid, created_by_uid,
-        rate_limit_per_min, rotated_from_id, last_used_at, revoked_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
+        id, name, description, key_prefix, key_hash, scope, author_uid, created_by_uid,
+        rate_limit_per_min, allowed_ips_json, expires_at, request_count,
+        rotated_from_id, last_used_at, revoked_at, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, NULL, ?)`,
     )
     .run(
       id,
       params.name.trim().slice(0, 80),
+      cleanDescription,
       keyPrefix,
       keyHash,
       params.scope,
       authorUid,
       params.createdByUid,
       rateLimit,
+      JSON.stringify(cleanAllowedIps),
+      cleanExpiresAt,
       params.rotatedFromId ?? null,
       now,
     );
@@ -180,6 +354,7 @@ export function createApiKey(params: {
 }
 
 export function listApiKeys(): ApiKeyMetadata[] {
+  flushAllPendingApiKeyUsage();
   const rows = sqlite
     .prepare('SELECT * FROM api_keys ORDER BY created_at DESC')
     .all() as Record<string, any>[];
@@ -187,10 +362,121 @@ export function listApiKeys(): ApiKeyMetadata[] {
 }
 
 export function getApiKeyById(id: string): ApiKeyMetadata | null {
+  flushAllPendingApiKeyUsage();
   const row = sqlite.prepare('SELECT * FROM api_keys WHERE id = ?').get(id) as
     | Record<string, any>
     | undefined;
   return row ? mapApiKeyRow(row) : null;
+}
+
+export function getApiKeyOverviewStats(): ApiKeyOverviewStats {
+  flushAllPendingApiKeyUsage();
+  const keys = listApiKeys();
+  const nowMs = Date.now();
+  let activeKeys = 0;
+  let revokedKeys = 0;
+  let expiredKeys = 0;
+  let totalRequests = 0;
+
+  for (const k of keys) {
+    totalRequests += k.requestCount;
+    if (k.revokedAt) {
+      revokedKeys += 1;
+    } else if (k.expiresAt && Date.parse(k.expiresAt) <= nowMs) {
+      expiredKeys += 1;
+    } else {
+      activeKeys += 1;
+    }
+  }
+
+  const sinceIso = new Date(nowMs - 86_400_000).toISOString();
+  const auditRow = sqlite
+    .prepare('SELECT COUNT(*) AS c FROM api_audit_logs WHERE created_at >= ?')
+    .get(sinceIso) as { c: number };
+
+  return {
+    totalKeys: keys.length,
+    activeKeys,
+    revokedKeys,
+    expiredKeys,
+    totalRequests,
+    writeActionsLast24h: Number(auditRow?.c || 0),
+  };
+}
+
+export function updateApiKey(
+  id: string,
+  updates: {
+    name?: string;
+    description?: string;
+    scope?: ApiKeyScope;
+    rateLimitPerMinute?: number;
+    allowedIps?: string[] | string;
+    expiresAt?: string | null;
+  },
+  actorUid: string,
+  ipAddress = '',
+): ApiKeyMetadata | null {
+  const existing = getApiKeyById(id);
+  if (!existing) return null;
+
+  const nextName =
+    updates.name !== undefined ? updates.name.trim().slice(0, 80) : existing.name;
+  const nextDescription =
+    updates.description !== undefined ? updates.description.trim().slice(0, 240) : existing.description;
+  const nextScope = updates.scope ?? existing.scope;
+  const nextRateLimit =
+    typeof updates.rateLimitPerMinute === 'number'
+      ? Math.max(1, Math.min(10000, Math.floor(updates.rateLimitPerMinute)))
+      : existing.rateLimitPerMinute;
+  const nextAllowedIps =
+    updates.allowedIps !== undefined ? normalizeAllowedIps(updates.allowedIps) : existing.allowedIps;
+  const nextExpiresAt =
+    updates.expiresAt === undefined
+      ? existing.expiresAt
+      : updates.expiresAt === null || updates.expiresAt === ''
+        ? null
+        : new Date(updates.expiresAt).toISOString();
+
+  sqlite
+    .prepare(
+      `UPDATE api_keys
+       SET name = ?, description = ?, scope = ?, rate_limit_per_min = ?,
+           allowed_ips_json = ?, expires_at = ?
+       WHERE id = ?`,
+    )
+    .run(
+      nextName,
+      nextDescription,
+      nextScope,
+      nextRateLimit,
+      JSON.stringify(nextAllowedIps),
+      nextExpiresAt,
+      id,
+    );
+
+  invalidateKeyCacheById(id);
+
+  recordApiAuditLog({
+    apiKeyId: id,
+    apiKeyName: nextName,
+    actorUid,
+    method: 'PATCH',
+    path: `/api/admin/api-keys/${id}`,
+    action: 'api_key.update',
+    targetType: 'api_key',
+    targetId: id,
+    changes: {
+      name: nextName,
+      scope: nextScope,
+      rateLimitPerMinute: nextRateLimit,
+      allowedIps: nextAllowedIps,
+      expiresAt: nextExpiresAt,
+    },
+    ipAddress,
+  });
+
+  return getApiKeyById(id);
 }
 
 export function revokeApiKey(id: string, actorUid: string, ipAddress = ''): ApiKeyMetadata | null {
@@ -199,6 +485,7 @@ export function revokeApiKey(id: string, actorUid: string, ipAddress = ''): ApiK
   if (!existing.revokedAt) {
     const now = new Date().toISOString();
     sqlite.prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ?').run(now, id);
+    invalidateKeyCacheById(id);
     recordApiAuditLog({
       apiKeyId: id,
       apiKeyName: existing.name,
@@ -228,12 +515,17 @@ export function rotateApiKey(
     if (!existing.revokedAt) {
       sqlite.prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ?').run(now, id);
     }
+    invalidateKeyCacheById(id);
+
     const created = createApiKey({
       name: existing.name,
+      description: existing.description,
       scope: existing.scope,
       createdByUid: actorUid,
       authorUid: existing.authorUid,
       rateLimitPerMinute: existing.rateLimitPerMinute,
+      allowedIps: existing.allowedIps,
+      expiresAt: existing.expiresAt,
       rotatedFromId: existing.id,
     });
     recordApiAuditLog({
@@ -252,47 +544,127 @@ export function rotateApiKey(
   });
 }
 
-export function verifyBearerApiKey(rawKey: string): {
+export function purgeInactiveApiKeys(actorUid: string, ipAddress = ''): { deletedCount: number } {
+  flushAllPendingApiKeyUsage();
+  const nowIso = new Date().toISOString();
+  const result = sqlite
+    .prepare(
+      `DELETE FROM api_keys
+       WHERE revoked_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= ?)`,
+    )
+    .run(nowIso);
+  const deletedCount = Number(result.changes || 0);
+  clearApiKeyCache();
+  if (deletedCount > 0) {
+    recordApiAuditLog({
+      apiKeyId: null,
+      apiKeyName: 'admin',
+      actorUid,
+      method: 'DELETE',
+      path: '/api/admin/api-keys/inactive',
+      action: 'api_key.purge_inactive',
+      targetType: 'api_key',
+      targetId: `count:${deletedCount}`,
+      changes: { deletedCount },
+      ipAddress,
+    });
+  }
+  return { deletedCount };
+}
+
+export function verifyBearerApiKey(rawKey: string, clientIp = ''): {
   valid: boolean;
-  reason?: 'invalid' | 'revoked' | 'suspended';
+  reason?: 'invalid' | 'revoked' | 'expired' | 'suspended' | 'ip_not_allowed';
   apiKey?: ApiKeyMetadata;
 } {
-  if (!rawKey || !rawKey.startsWith('aq_live_')) {
+  if (!rawKey || !API_KEY_FORMAT_RE.test(rawKey)) {
     return { valid: false, reason: 'invalid' };
   }
 
   const candidateHash = hashApiKey(rawKey);
-  const row = sqlite
-    .prepare('SELECT * FROM api_keys WHERE key_hash = ?')
-    .get(candidateHash) as Record<string, any> | undefined;
+  const nowMs = Date.now();
 
-  if (!row) {
-    return { valid: false, reason: 'invalid' };
+  const neg = negativeVerifyCache.get(candidateHash);
+  if (neg && nowMs - neg.cachedAt <= NEGATIVE_CACHE_TTL_MS) {
+    return { valid: false, reason: neg.reason };
   }
 
-  const storedBuf = Buffer.from(String(row.key_hash), 'utf8');
-  const candidateBuf = Buffer.from(candidateHash, 'utf8');
-  if (storedBuf.length !== candidateBuf.length || !crypto.timingSafeEqual(storedBuf, candidateBuf)) {
-    return { valid: false, reason: 'invalid' };
+  const cached = keyVerifyCache.get(candidateHash);
+  let entry: CachedKeyEntry | undefined = cached;
+
+  if (!entry || nowMs - entry.cachedAt > KEY_CACHE_TTL_MS) {
+    if (entry && entry.pendingRequests > 0) {
+      flushCachedUsage(entry);
+    }
+
+    const row = sqlite
+      .prepare('SELECT * FROM api_keys WHERE key_hash = ?')
+      .get(candidateHash) as Record<string, any> | undefined;
+
+    if (!row) {
+      keyVerifyCache.delete(candidateHash);
+      setNegativeCache(candidateHash, 'invalid');
+      return { valid: false, reason: 'invalid' };
+    }
+
+    const storedBuf = Buffer.from(String(row.key_hash), 'utf8');
+    const candidateBuf = Buffer.from(candidateHash, 'utf8');
+    if (storedBuf.length !== candidateBuf.length || !crypto.timingSafeEqual(storedBuf, candidateBuf)) {
+      setNegativeCache(candidateHash, 'invalid');
+      return { valid: false, reason: 'invalid' };
+    }
+
+    if (row.revoked_at) {
+      keyVerifyCache.delete(candidateHash);
+      setNegativeCache(candidateHash, 'revoked');
+      return { valid: false, reason: 'revoked' };
+    }
+
+    const mapped = mapApiKeyRow(row);
+    const authorRow = sqlite
+      .prepare('SELECT is_suspended FROM users WHERE uid = ?')
+      .get(mapped.authorUid) as { is_suspended: number } | undefined;
+
+    entry = {
+      apiKey: mapped,
+      keyHash: candidateHash,
+      authorSuspended: Boolean(authorRow?.is_suspended),
+      cachedAt: nowMs,
+      pendingRequests: 0,
+      lastFlushedAt: nowMs,
+    };
+    setPositiveCache(candidateHash, entry);
   }
 
-  if (row.revoked_at) {
+  if (entry.apiKey.revokedAt) {
     return { valid: false, reason: 'revoked' };
   }
 
-  const authorRow = sqlite
-    .prepare('SELECT is_suspended FROM users WHERE uid = ?')
-    .get(String(row.author_uid)) as { is_suspended: number } | undefined;
-  if (authorRow?.is_suspended) {
+  if (entry.apiKey.expiresAt && Date.parse(entry.apiKey.expiresAt) <= nowMs) {
+    return { valid: false, reason: 'expired' };
+  }
+
+  if (entry.authorSuspended) {
     return { valid: false, reason: 'suspended' };
   }
 
-  const now = new Date().toISOString();
-  sqlite.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(now, row.id);
+  if (clientIp && !isClientIpAllowed(clientIp, entry.apiKey.allowedIps)) {
+    return { valid: false, reason: 'ip_not_allowed' };
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  entry.apiKey.lastUsedAt = nowIso;
+  entry.apiKey.requestCount += 1;
+  entry.pendingRequests += 1;
+
+  // Persist first hit immediately, then batch subsequent hits every USAGE_FLUSH_INTERVAL_MS
+  if (entry.apiKey.requestCount === 1 || nowMs - entry.lastFlushedAt >= USAGE_FLUSH_INTERVAL_MS) {
+    flushCachedUsage(entry);
+  }
 
   return {
     valid: true,
-    apiKey: mapApiKeyRow({ ...row, last_used_at: now }),
+    apiKey: { ...entry.apiKey },
   };
 }
 
@@ -331,11 +703,20 @@ export function recordApiAuditLog(params: {
     );
 }
 
-export function listApiAuditLogs(limit = 50): ApiAuditLogEntry[] {
+export function listApiAuditLogs(limit = 50, actionFilter = ''): ApiAuditLogEntry[] {
   const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
-  const rows = sqlite
-    .prepare('SELECT * FROM api_audit_logs ORDER BY created_at DESC LIMIT ?')
-    .all(safeLimit) as Record<string, any>[];
+  const cleanFilter = actionFilter.trim().toLowerCase();
+  const rows = cleanFilter
+    ? (sqlite
+        .prepare(
+          `SELECT * FROM api_audit_logs
+           WHERE LOWER(action) LIKE ? OR LOWER(api_key_name) LIKE ? OR LOWER(target_id) LIKE ?
+           ORDER BY created_at DESC LIMIT ?`,
+        )
+        .all(`%${cleanFilter}%`, `%${cleanFilter}%`, `%${cleanFilter}%`, safeLimit) as Record<string, any>[])
+    : (sqlite
+        .prepare('SELECT * FROM api_audit_logs ORDER BY created_at DESC LIMIT ?')
+        .all(safeLimit) as Record<string, any>[]);
 
   return rows.map((row) => {
     let changes: Record<string, unknown> = {};

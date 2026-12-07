@@ -14,15 +14,47 @@ import {
 import { recordApiAuditLog, resolveAuthorAccount } from '../services/apiKeyService.ts';
 import {
   normalizeSlug,
+  sanitizeHttpUrl,
   sanitizePlainText,
   sanitizeRichContent,
   sanitizeTagList,
 } from '../services/sanitize.ts';
-import { POST_TYPES } from '../../src/shared/taxonomy.ts';
+import { ALL_CATEGORIES, POST_TYPES, PROJECT_STATUSES } from '../../src/shared/taxonomy.ts';
 
 export const apiV1Routes = Router();
 
 apiV1Routes.use('/v1', corsApiV1, preAuthRateLimit, requireApiKey, rateLimitApiV1);
+
+apiV1Routes.get('/v1/whoami', (req: ApiV1Request, res) => {
+  const key = req.apiKey!;
+  const authorRow = sqlite
+    .prepare(
+      `SELECT uid, username, display_name, bio, avatar_url, reputation, role, is_suspended
+       FROM users WHERE uid = ?`,
+    )
+    .get(key.authorUid) as Record<string, any> | undefined;
+
+  return res.json({
+    key: {
+      id: key.id,
+      name: key.name,
+      keyPrefix: key.keyPrefix,
+      scope: key.scope,
+      rateLimitPerMinute: key.rateLimitPerMinute,
+      expiresAt: key.expiresAt,
+      requestCount: key.requestCount,
+    },
+    author: authorRow
+      ? {
+          uid: String(authorRow.uid),
+          username: authorRow.username ? String(authorRow.username) : null,
+          displayName: String(authorRow.display_name || 'Aqua Member'),
+          role: authorRow.role === 'admin' ? 'admin' : 'user',
+          reputation: Number(authorRow.reputation || 0),
+        }
+      : { uid: key.authorUid, username: null, displayName: 'Aqua Member', role: 'user', reputation: 0 },
+  });
+});
 
 function ensureCommunity(communitySlugInput?: string): {
   id: string;
@@ -1031,4 +1063,821 @@ apiV1Routes.get('/v1/users', (req: ApiV1Request, res) => {
       totalPages: Math.max(1, Math.ceil(totalRow.c / limit)),
     },
   });
+});
+
+apiV1Routes.get('/v1/users/:uidOrUsername', (req: ApiV1Request, res) => {
+  const key = String(req.params.uidOrUsername || '').trim();
+  if (!key) {
+    return res.status(400).json({ error: 'User UID or username is required.' });
+  }
+
+  const row = sqlite
+    .prepare(
+      `SELECT uid, username, display_name, bio, avatar_url, cover_url,
+              reputation, role, is_suspended, achievements_json, social_links_json,
+              created_at, updated_at
+       FROM users
+       WHERE uid = ? OR username_lower = LOWER(?)
+       LIMIT 1`,
+    )
+    .get(key, key) as Record<string, any> | undefined;
+
+  if (!row) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+
+  return res.json({ user: mapPublicUserRow(row) });
+});
+
+const patchPublicUserSchema = z.object({
+  displayName: z.string().trim().min(2).max(60).optional(),
+  bio: z.string().trim().max(400).optional(),
+  socialLinks: z
+    .object({
+      github: z.string().trim().max(300).optional(),
+      website: z.string().trim().max(300).optional(),
+      x: z.string().trim().max(300).optional(),
+    })
+    .optional(),
+});
+
+apiV1Routes.patch('/v1/users/:uidOrUsername', requireWriteScope, (req: ApiV1Request, res) => {
+  const targetKey = String(req.params.uidOrUsername || '').trim();
+  const target = sqlite
+    .prepare('SELECT * FROM users WHERE uid = ? OR username_lower = LOWER(?) LIMIT 1')
+    .get(targetKey, targetKey) as Record<string, any> | undefined;
+
+  if (!target) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+
+  const apiKey = req.apiKey!;
+  const actorRow = sqlite
+    .prepare('SELECT uid, role FROM users WHERE uid = ?')
+    .get(apiKey.authorUid) as { uid: string; role: string } | undefined;
+
+  if (target.uid !== apiKey.authorUid && actorRow?.role !== 'admin') {
+    return res.status(403).json({
+      error: 'Forbidden: API key can only update its linked author profile unless linked to an admin.',
+    });
+  }
+
+  const parsed = patchPublicUserSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid user update payload.' });
+  }
+
+  const nextDisplayName =
+    parsed.data.displayName !== undefined
+      ? sanitizePlainText(parsed.data.displayName, 60)
+      : String(target.display_name);
+  if (nextDisplayName.length < 2) {
+    return res.status(400).json({ error: 'displayName must be at least 2 valid characters.' });
+  }
+
+  const nextBio =
+    parsed.data.bio !== undefined ? sanitizePlainText(parsed.data.bio, 400) : String(target.bio || '');
+  const existingSocial = safeJsonParse<Record<string, string>>(target.social_links_json, {});
+  const nextSocial: Record<string, string> = { ...existingSocial };
+  if (parsed.data.socialLinks) {
+    if (parsed.data.socialLinks.github !== undefined) {
+      nextSocial.github = sanitizeHttpUrl(parsed.data.socialLinks.github, 300);
+    }
+    if (parsed.data.socialLinks.website !== undefined) {
+      nextSocial.website = sanitizeHttpUrl(parsed.data.socialLinks.website, 300);
+    }
+    if (parsed.data.socialLinks.x !== undefined) {
+      nextSocial.x = sanitizeHttpUrl(parsed.data.socialLinks.x, 300);
+    }
+  }
+
+  const now = new Date().toISOString();
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `UPDATE users SET display_name = ?, bio = ?, social_links_json = ?, updated_at = ? WHERE uid = ?`,
+      )
+      .run(nextDisplayName, nextBio, JSON.stringify(nextSocial), now, target.uid);
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: apiKey.authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'user.profile_update',
+      targetType: 'user',
+      targetId: String(target.uid),
+      changes: {
+        displayNameChanged: nextDisplayName !== target.display_name,
+        bioChanged: nextBio !== target.bio,
+        socialLinksUpdated: Boolean(parsed.data.socialLinks),
+      },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const updated = sqlite
+    .prepare(
+      `SELECT uid, username, display_name, bio, avatar_url, cover_url,
+              reputation, role, is_suspended, achievements_json, social_links_json,
+              created_at, updated_at
+       FROM users WHERE uid = ?`,
+    )
+    .get(target.uid) as Record<string, any>;
+
+  return res.json({ user: mapPublicUserRow(updated) });
+});
+
+// ---------------------------------------------------------------------------
+// COMMUNITIES (/api/v1/communities)
+// ---------------------------------------------------------------------------
+
+function mapCommunityRow(row: Record<string, any>) {
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    name: String(row.name),
+    division: String(row.division),
+    category: String(row.category),
+    description: String(row.description || ''),
+    rules: safeJsonParse<string[]>(row.rules_json, []),
+    visibility: String(row.visibility || 'public'),
+    joinPolicy: String(row.join_policy || 'open'),
+    postApprovalRequired: Boolean(row.post_approval_required),
+    allowedPostTypes: safeJsonParse<string[]>(row.allowed_post_types_json, [...POST_TYPES]),
+    ownerUid: String(row.owner_uid),
+    memberCount: Number(row.member_count || 0),
+    postCount: Number(row.post_count || 0),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+apiV1Routes.get('/v1/communities', (req: ApiV1Request, res) => {
+  const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+  const limit = Math.max(
+    1,
+    Math.min(100, Number.parseInt(String(req.query.limit || '20'), 10) || 20),
+  );
+  const offset = (page - 1) * limit;
+  const search = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const division = typeof req.query.division === 'string' ? req.query.division.trim().toLowerCase() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+
+  const where: string[] = ["visibility = 'public'"];
+  const params: Array<string | number> = [];
+
+  if (search) {
+    where.push('(LOWER(name) LIKE ? OR LOWER(slug) LIKE ? OR LOWER(description) LIKE ?)');
+    const pat = `%${search}%`;
+    params.push(pat, pat, pat);
+  }
+  if (division === 'entertainment' || division === 'technology') {
+    where.push('LOWER(division) = ?');
+    params.push(division);
+  }
+  if (category) {
+    where.push('LOWER(category) = ?');
+    params.push(category);
+  }
+
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+  const totalRow = sqlite
+    .prepare(`SELECT COUNT(*) AS c FROM communities ${whereSql}`)
+    .get(...params) as { c: number };
+  const rows = sqlite
+    .prepare(
+      `SELECT * FROM communities ${whereSql}
+       ORDER BY member_count DESC, created_at DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...params, limit, offset) as Record<string, any>[];
+
+  return res.json({
+    communities: rows.map(mapCommunityRow),
+    pagination: {
+      page,
+      limit,
+      total: totalRow.c,
+      totalPages: Math.max(1, Math.ceil(totalRow.c / limit)),
+    },
+  });
+});
+
+apiV1Routes.get('/v1/communities/:idOrSlug', (req: ApiV1Request, res) => {
+  const idOrSlug = String(req.params.idOrSlug || '').trim();
+  const row = sqlite
+    .prepare("SELECT * FROM communities WHERE (id = ? OR LOWER(slug) = LOWER(?)) AND visibility = 'public' LIMIT 1")
+    .get(idOrSlug, idOrSlug) as Record<string, any> | undefined;
+
+  if (!row) {
+    return res.status(404).json({ error: 'Community not found.' });
+  }
+  return res.json({ community: mapCommunityRow(row) });
+});
+
+const createCommunitySchema = z.object({
+  name: z.string().trim().min(3, 'Community name must be at least 3 characters.').max(60),
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-zA-Z0-9-]+$/, 'Slug may only contain letters, numbers, and hyphens.')
+    .optional(),
+  division: z.enum(['entertainment', 'technology']).default('technology'),
+  category: z.string().trim().min(2).max(50).default('Open-source projects'),
+  description: z.string().trim().min(5).max(500),
+  rules: z.array(z.string().trim().min(2).max(200)).max(15).optional().default([]),
+  joinPolicy: z.enum(['open', 'approval']).optional().default('open'),
+});
+
+apiV1Routes.post('/v1/communities', requireWriteScope, (req: ApiV1Request, res) => {
+  const parsed = createCommunitySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid community payload.' });
+  }
+
+  const cleanName = sanitizePlainText(parsed.data.name, 60);
+  const cleanDescription = sanitizeRichContent(parsed.data.description, 500);
+  const cleanCategory = sanitizePlainText(parsed.data.category, 50) || 'General';
+  const cleanRules = parsed.data.rules
+    .map((r) => sanitizePlainText(r, 200))
+    .filter(Boolean);
+
+  if (cleanName.length < 3 || cleanDescription.length < 5) {
+    return res.status(400).json({ error: 'Community name and description are too short after sanitization.' });
+  }
+
+  const baseSlug = normalizeSlug(parsed.data.slug || cleanName).slice(0, 40);
+  const existingSlug = sqlite
+    .prepare('SELECT id FROM communities WHERE LOWER(slug) = LOWER(?)')
+    .get(baseSlug) as { id: string } | undefined;
+  if (existingSlug) {
+    return res.status(409).json({ error: `Community slug "${baseSlug}" already exists.` });
+  }
+
+  const apiKey = req.apiKey!;
+  const ownerUid = resolveAuthorAccount(apiKey.authorUid);
+  const id = newId('com');
+  const now = new Date().toISOString();
+
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `INSERT INTO communities (
+          id, slug, name, division, category, description, icon_url, banner_url,
+          rules_json, visibility, join_policy, post_approval_required,
+          allowed_post_types_json, owner_uid, member_count, post_count, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, 'public', ?, 0, ?, ?, 1, 0, ?, ?)`,
+      )
+      .run(
+        id,
+        baseSlug,
+        cleanName,
+        parsed.data.division,
+        cleanCategory,
+        cleanDescription,
+        JSON.stringify(cleanRules),
+        parsed.data.joinPolicy,
+        JSON.stringify(POST_TYPES),
+        ownerUid,
+        now,
+        now,
+      );
+
+    sqlite
+      .prepare(
+        `INSERT OR IGNORE INTO memberships (community_id, user_uid, role, status, created_at)
+         VALUES (?, ?, 'owner', 'active', ?)`,
+      )
+      .run(id, ownerUid, now);
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: ownerUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'community.create',
+      targetType: 'community',
+      targetId: id,
+      changes: {
+        slug: baseSlug,
+        name: cleanName,
+        division: parsed.data.division,
+        category: cleanCategory,
+      },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const created = sqlite.prepare('SELECT * FROM communities WHERE id = ?').get(id) as Record<string, any>;
+  return res.status(201).json({ community: mapCommunityRow(created) });
+});
+
+const patchCommunitySchema = z.object({
+  name: z.string().trim().min(3).max(60).optional(),
+  description: z.string().trim().min(5).max(500).optional(),
+  category: z.string().trim().min(2).max(50).optional(),
+  rules: z.array(z.string().trim().min(2).max(200)).max(15).optional(),
+  joinPolicy: z.enum(['open', 'approval']).optional(),
+});
+
+apiV1Routes.patch('/v1/communities/:idOrSlug', requireWriteScope, (req: ApiV1Request, res) => {
+  const idOrSlug = String(req.params.idOrSlug || '').trim();
+  const existing = sqlite
+    .prepare('SELECT * FROM communities WHERE id = ? OR LOWER(slug) = LOWER(?) LIMIT 1')
+    .get(idOrSlug, idOrSlug) as Record<string, any> | undefined;
+
+  if (!existing) {
+    return res.status(404).json({ error: 'Community not found.' });
+  }
+
+  const parsed = patchCommunitySchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid community update payload.' });
+  }
+
+  const nextName =
+    parsed.data.name !== undefined ? sanitizePlainText(parsed.data.name, 60) : String(existing.name);
+  const nextDescription =
+    parsed.data.description !== undefined
+      ? sanitizeRichContent(parsed.data.description, 500)
+      : String(existing.description);
+  const nextCategory =
+    parsed.data.category !== undefined
+      ? sanitizePlainText(parsed.data.category, 50)
+      : String(existing.category);
+  const nextRules =
+    parsed.data.rules !== undefined
+      ? parsed.data.rules.map((r) => sanitizePlainText(r, 200)).filter(Boolean)
+      : safeJsonParse<string[]>(existing.rules_json, []);
+  const nextJoinPolicy = parsed.data.joinPolicy ?? String(existing.join_policy || 'open');
+
+  const now = new Date().toISOString();
+  const apiKey = req.apiKey!;
+
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `UPDATE communities
+         SET name = ?, description = ?, category = ?, rules_json = ?, join_policy = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        nextName,
+        nextDescription,
+        nextCategory,
+        JSON.stringify(nextRules),
+        nextJoinPolicy,
+        now,
+        existing.id,
+      );
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: apiKey.authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'community.update',
+      targetType: 'community',
+      targetId: String(existing.id),
+      changes: {
+        name: nextName,
+        category: nextCategory,
+        joinPolicy: nextJoinPolicy,
+      },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const updated = sqlite.prepare('SELECT * FROM communities WHERE id = ?').get(existing.id) as Record<string, any>;
+  return res.json({ community: mapCommunityRow(updated) });
+});
+
+// ---------------------------------------------------------------------------
+// ANNOUNCEMENTS (/api/v1/announcements)
+// ---------------------------------------------------------------------------
+
+function mapAnnouncementRow(row: Record<string, any>) {
+  return {
+    id: String(row.id),
+    authorUid: String(row.author_uid),
+    title: String(row.title),
+    body: String(row.body),
+    isActive: Boolean(row.is_active),
+    createdAt: String(row.created_at),
+  };
+}
+
+apiV1Routes.get('/v1/announcements', (req: ApiV1Request, res) => {
+  const includeInactive = String(req.query.includeInactive || '').toLowerCase() === 'true';
+  const limit = Math.max(
+    1,
+    Math.min(50, Number.parseInt(String(req.query.limit || '20'), 10) || 20),
+  );
+
+  const whereSql = includeInactive ? '' : 'WHERE is_active = 1';
+  const rows = sqlite
+    .prepare(`SELECT * FROM announcements ${whereSql} ORDER BY created_at DESC LIMIT ?`)
+    .all(limit) as Record<string, any>[];
+
+  return res.json({ announcements: rows.map(mapAnnouncementRow) });
+});
+
+const createAnnouncementSchema = z.object({
+  title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(140),
+  body: z.string().trim().min(3, 'Announcement body is required.').max(4000),
+  isActive: z.boolean().optional().default(true),
+});
+
+apiV1Routes.post('/v1/announcements', requireWriteScope, (req: ApiV1Request, res) => {
+  const parsed = createAnnouncementSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid announcement payload.' });
+  }
+
+  const cleanTitle = sanitizePlainText(parsed.data.title, 140);
+  const cleanBody = sanitizeRichContent(parsed.data.body, 4000);
+  if (cleanTitle.length < 3 || cleanBody.length < 3) {
+    return res.status(400).json({ error: 'Announcement title and body cannot be empty.' });
+  }
+
+  const apiKey = req.apiKey!;
+  const authorUid = resolveAuthorAccount(apiKey.authorUid);
+  const id = newId('ann');
+  const now = new Date().toISOString();
+
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `INSERT INTO announcements (id, author_uid, title, body, is_active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, authorUid, cleanTitle, cleanBody, parsed.data.isActive ? 1 : 0, now);
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'announcement.create',
+      targetType: 'announcement',
+      targetId: id,
+      changes: { title: cleanTitle, isActive: parsed.data.isActive },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const created = sqlite.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as Record<string, any>;
+  return res.status(201).json({ announcement: mapAnnouncementRow(created) });
+});
+
+const patchAnnouncementSchema = z.object({
+  title: z.string().trim().min(3).max(140).optional(),
+  body: z.string().trim().min(3).max(4000).optional(),
+  isActive: z.boolean().optional(),
+});
+
+apiV1Routes.patch('/v1/announcements/:id', requireWriteScope, (req: ApiV1Request, res) => {
+  const id = String(req.params.id || '').trim();
+  const existing = sqlite.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as
+    | Record<string, any>
+    | undefined;
+  if (!existing) {
+    return res.status(404).json({ error: 'Announcement not found.' });
+  }
+
+  const parsed = patchAnnouncementSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid announcement update.' });
+  }
+
+  const nextTitle =
+    parsed.data.title !== undefined ? sanitizePlainText(parsed.data.title, 140) : String(existing.title);
+  const nextBody =
+    parsed.data.body !== undefined ? sanitizeRichContent(parsed.data.body, 4000) : String(existing.body);
+  const nextActive =
+    parsed.data.isActive !== undefined ? parsed.data.isActive : Boolean(existing.is_active);
+  const apiKey = req.apiKey!;
+
+  withTransaction(() => {
+    sqlite
+      .prepare('UPDATE announcements SET title = ?, body = ?, is_active = ? WHERE id = ?')
+      .run(nextTitle, nextBody, nextActive ? 1 : 0, id);
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: apiKey.authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'announcement.update',
+      targetType: 'announcement',
+      targetId: id,
+      changes: { title: nextTitle, isActive: nextActive },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const updated = sqlite.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as Record<string, any>;
+  return res.json({ announcement: mapAnnouncementRow(updated) });
+});
+
+apiV1Routes.delete('/v1/announcements/:id', requireWriteScope, (req: ApiV1Request, res) => {
+  const id = String(req.params.id || '').trim();
+  const existing = sqlite.prepare('SELECT * FROM announcements WHERE id = ?').get(id) as
+    | Record<string, any>
+    | undefined;
+  if (!existing) {
+    return res.status(404).json({ error: 'Announcement not found.' });
+  }
+
+  const apiKey = req.apiKey!;
+  withTransaction(() => {
+    sqlite.prepare('UPDATE announcements SET is_active = 0 WHERE id = ?').run(id);
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: apiKey.authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'announcement.deactivate',
+      targetType: 'announcement',
+      targetId: id,
+      changes: { previousIsActive: Boolean(existing.is_active), nextIsActive: false },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  return res.json({ ok: true, id, isActive: false });
+});
+
+// ---------------------------------------------------------------------------
+// PROJECTS / SHOWCASE (/api/v1/projects)
+// ---------------------------------------------------------------------------
+
+function mapProjectRow(row: Record<string, any>) {
+  return {
+    id: String(row.id),
+    ownerUid: String(row.owner_uid),
+    communityId: row.community_id ? String(row.community_id) : null,
+    title: String(row.title),
+    tagline: String(row.tagline),
+    description: String(row.description),
+    techStack: safeJsonParse<string[]>(row.tech_stack_json, []),
+    category: String(row.category),
+    status: String(row.status),
+    githubUrl: String(row.github_url || ''),
+    demoUrl: String(row.demo_url || ''),
+    score: Number(row.score || 0),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+apiV1Routes.get('/v1/projects', (req: ApiV1Request, res) => {
+  const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+  const limit = Math.max(
+    1,
+    Math.min(100, Number.parseInt(String(req.query.limit || '20'), 10) || 20),
+  );
+  const offset = (page - 1) * limit;
+  const search = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+  const status = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+  const owner = typeof req.query.owner === 'string' ? req.query.owner.trim() : '';
+
+  const where: string[] = [];
+  const params: Array<string | number> = [];
+
+  if (search) {
+    where.push(
+      '(LOWER(title) LIKE ? OR LOWER(tagline) LIKE ? OR LOWER(description) LIKE ? OR LOWER(tech_stack_json) LIKE ?)',
+    );
+    const pat = `%${search}%`;
+    params.push(pat, pat, pat, pat);
+  }
+  if (category) {
+    where.push('LOWER(category) = ?');
+    params.push(category);
+  }
+  if (status) {
+    where.push('LOWER(status) = ?');
+    params.push(status);
+  }
+  if (owner) {
+    where.push('owner_uid = ?');
+    params.push(owner);
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+  const totalRow = sqlite
+    .prepare(`SELECT COUNT(*) AS c FROM projects ${whereSql}`)
+    .get(...params) as { c: number };
+  const rows = sqlite
+    .prepare(
+      `SELECT * FROM projects ${whereSql}
+       ORDER BY created_at DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...params, limit, offset) as Record<string, any>[];
+
+  return res.json({
+    projects: rows.map(mapProjectRow),
+    pagination: {
+      page,
+      limit,
+      total: totalRow.c,
+      totalPages: Math.max(1, Math.ceil(totalRow.c / limit)),
+    },
+  });
+});
+
+apiV1Routes.get('/v1/projects/:id', (req: ApiV1Request, res) => {
+  const id = String(req.params.id || '').trim();
+  const row = sqlite.prepare('SELECT * FROM projects WHERE id = ?').get(id) as
+    | Record<string, any>
+    | undefined;
+  if (!row) {
+    return res.status(404).json({ error: 'Project not found.' });
+  }
+  return res.json({ project: mapProjectRow(row) });
+});
+
+const createProjectSchema = z.object({
+  title: z.string().trim().min(2).max(100),
+  tagline: z.string().trim().min(4).max(180),
+  description: z.string().trim().min(10).max(10000),
+  techStack: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
+  category: z.string().trim().min(2).max(60).default(ALL_CATEGORIES[ALL_CATEGORIES.length - 1]),
+  status: z.enum(PROJECT_STATUSES).optional().default('In Progress'),
+  githubUrl: z.string().trim().max(500).optional().default(''),
+  demoUrl: z.string().trim().max(500).optional().default(''),
+  communityId: z.string().trim().max(128).nullable().optional().default(null),
+});
+
+apiV1Routes.post('/v1/projects', requireWriteScope, (req: ApiV1Request, res) => {
+  const parsed = createProjectSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project payload.' });
+  }
+
+  const cleanTitle = sanitizePlainText(parsed.data.title, 100);
+  const cleanTagline = sanitizePlainText(parsed.data.tagline, 180);
+  const cleanDescription = sanitizeRichContent(parsed.data.description, 10000);
+  const cleanCategory = sanitizePlainText(parsed.data.category, 60);
+  const cleanTech = parsed.data.techStack.map((t) => sanitizePlainText(t, 40)).filter(Boolean);
+  const cleanGithub = sanitizeHttpUrl(parsed.data.githubUrl, 500);
+  const cleanDemo = sanitizeHttpUrl(parsed.data.demoUrl, 500);
+
+  if (cleanTitle.length < 2 || cleanTagline.length < 4 || !cleanDescription) {
+    return res.status(400).json({ error: 'Project fields cannot be empty after sanitization.' });
+  }
+
+  const apiKey = req.apiKey!;
+  const ownerUid = resolveAuthorAccount(apiKey.authorUid);
+  const id = newId('prj');
+  const now = new Date().toISOString();
+
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `INSERT INTO projects (
+          id, owner_uid, community_id, title, tagline, description,
+          tech_stack_json, category, status, github_url, demo_url,
+          screenshots_json, score, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?, ?)`,
+      )
+      .run(
+        id,
+        ownerUid,
+        parsed.data.communityId || null,
+        cleanTitle,
+        cleanTagline,
+        cleanDescription,
+        JSON.stringify(cleanTech),
+        cleanCategory,
+        parsed.data.status,
+        cleanGithub,
+        cleanDemo,
+        now,
+        now,
+      );
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: ownerUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'project.create',
+      targetType: 'project',
+      targetId: id,
+      changes: { title: cleanTitle, category: cleanCategory, status: parsed.data.status },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const created = sqlite.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Record<string, any>;
+  return res.status(201).json({ project: mapProjectRow(created) });
+});
+
+const patchProjectSchema = z.object({
+  title: z.string().trim().min(2).max(100).optional(),
+  tagline: z.string().trim().min(4).max(180).optional(),
+  description: z.string().trim().min(10).max(10000).optional(),
+  techStack: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+  category: z.string().trim().min(2).max(60).optional(),
+  status: z.enum(PROJECT_STATUSES).optional(),
+  githubUrl: z.string().trim().max(500).optional(),
+  demoUrl: z.string().trim().max(500).optional(),
+});
+
+apiV1Routes.patch('/v1/projects/:id', requireWriteScope, (req: ApiV1Request, res) => {
+  const id = String(req.params.id || '').trim();
+  const existing = sqlite.prepare('SELECT * FROM projects WHERE id = ?').get(id) as
+    | Record<string, any>
+    | undefined;
+  if (!existing) {
+    return res.status(404).json({ error: 'Project not found.' });
+  }
+
+  const parsed = patchProjectSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid project update.' });
+  }
+
+  const nextTitle =
+    parsed.data.title !== undefined ? sanitizePlainText(parsed.data.title, 100) : String(existing.title);
+  const nextTagline =
+    parsed.data.tagline !== undefined
+      ? sanitizePlainText(parsed.data.tagline, 180)
+      : String(existing.tagline);
+  const nextDescription =
+    parsed.data.description !== undefined
+      ? sanitizeRichContent(parsed.data.description, 10000)
+      : String(existing.description);
+  const nextCategory =
+    parsed.data.category !== undefined
+      ? sanitizePlainText(parsed.data.category, 60)
+      : String(existing.category);
+  const nextStatus = parsed.data.status ?? String(existing.status);
+  const nextTech =
+    parsed.data.techStack !== undefined
+      ? parsed.data.techStack.map((t) => sanitizePlainText(t, 40)).filter(Boolean)
+      : safeJsonParse<string[]>(existing.tech_stack_json, []);
+  const nextGithub =
+    parsed.data.githubUrl !== undefined
+      ? sanitizeHttpUrl(parsed.data.githubUrl, 500)
+      : String(existing.github_url || '');
+  const nextDemo =
+    parsed.data.demoUrl !== undefined
+      ? sanitizeHttpUrl(parsed.data.demoUrl, 500)
+      : String(existing.demo_url || '');
+
+  const now = new Date().toISOString();
+  const apiKey = req.apiKey!;
+
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `UPDATE projects
+         SET title = ?, tagline = ?, description = ?, tech_stack_json = ?,
+             category = ?, status = ?, github_url = ?, demo_url = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        nextTitle,
+        nextTagline,
+        nextDescription,
+        JSON.stringify(nextTech),
+        nextCategory,
+        nextStatus,
+        nextGithub,
+        nextDemo,
+        now,
+        id,
+      );
+
+    recordApiAuditLog({
+      apiKeyId: apiKey.id,
+      apiKeyName: apiKey.name,
+      actorUid: apiKey.authorUid,
+      method: req.method,
+      path: req.originalUrl || req.path,
+      action: 'project.update',
+      targetType: 'project',
+      targetId: id,
+      changes: { title: nextTitle, status: nextStatus },
+      ipAddress: req.clientIp || getClientIp(req),
+    });
+  });
+
+  const updated = sqlite.prepare('SELECT * FROM projects WHERE id = ?').get(id) as Record<string, any>;
+  return res.json({ project: mapProjectRow(updated) });
 });
