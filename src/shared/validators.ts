@@ -73,6 +73,18 @@ export const updateProfileSchema = z.object({
     dmPermission: z.enum(['everyone', 'followers', 'mutuals', 'nobody']),
     showOnlineStatus: z.boolean(),
     autoRevealSpoilers: z.boolean(),
+    publicSystem: z
+      .object({
+        creatorFocus: z.enum(['member', 'developer', 'manga_artist', 'full_stack']),
+        publicHeadline: z.string().trim().max(140).default(''),
+        showInDirectory: z.boolean(),
+        showWatchlists: z.boolean(),
+        showMangaWorks: z.boolean(),
+        showShowcaseProjects: z.boolean(),
+        showReputation: z.boolean(),
+        allowSearchIndexing: z.boolean(),
+      })
+      .optional(),
   }),
   notificationPrefs: z.object({
     replies: z.boolean(),

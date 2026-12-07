@@ -112,6 +112,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [refreshProfile]);
 
+  useEffect(() => {
+    if (!profileError || !firebaseUser) return;
+    const handleOnline = () => {
+      void refreshProfile();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [profileError, firebaseUser, refreshProfile]);
+
   const loginWithGoogle = async () => {
     const result = await signInWithGoogle();
     setFirebaseUser(result.user);

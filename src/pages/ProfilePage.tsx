@@ -37,6 +37,7 @@ import type {
   CommentItem,
   Community,
   DriveAttachment,
+  MangaSeries,
   Post,
   ShowcaseProject,
   UserProfile,
@@ -64,8 +65,8 @@ export function ProfilePage() {
   const navigate = useNavigate();
 
   const initialTab = (searchParams.get('tab') as any) || 'posts';
-  const [tab, setTab] = useState<'posts' | 'comments' | 'watchlists' | 'projects' | 'communities'>(
-    ['posts', 'comments', 'watchlists', 'projects', 'communities'].includes(initialTab)
+  const [tab, setTab] = useState<'posts' | 'comments' | 'watchlists' | 'projects' | 'manga' | 'communities'>(
+    ['posts', 'comments', 'watchlists', 'projects', 'manga', 'communities'].includes(initialTab)
       ? initialTab
       : 'posts',
   );
@@ -75,6 +76,7 @@ export function ProfilePage() {
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [watchlists, setWatchlists] = useState<WatchlistEntry[]>([]);
   const [projects, setProjects] = useState<ShowcaseProject[]>([]);
+  const [mangaWorks, setMangaWorks] = useState<MangaSeries[]>([]);
   const [communities, setCommunities] = useState<Community[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -139,6 +141,11 @@ export function ProfilePage() {
       setWatchlists(data.watchlists || []);
       setProjects(data.projects || []);
       setCommunities(data.communities || []);
+      if (data.profile?.uid) {
+        apiFetch<{ series: MangaSeries[] }>(`/api/manga?authorUid=${encodeURIComponent(data.profile.uid)}`)
+          .then((res) => setMangaWorks(res.series || []))
+          .catch(() => setMangaWorks([]));
+      }
     } catch (err: any) {
       setError(err?.message || 'Profile not found');
     } finally {
@@ -152,7 +159,7 @@ export function ProfilePage() {
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    if (t && ['posts', 'comments', 'watchlists', 'projects', 'communities'].includes(t)) {
+    if (t && ['posts', 'comments', 'watchlists', 'projects', 'manga', 'communities'].includes(t)) {
       setTab(t as any);
     }
   }, [searchParams]);
@@ -453,14 +460,17 @@ export function ProfilePage() {
     },
   };
 
+  const pubSystem = userProfile.privacy.publicSystem;
+
   return (
     <div className="space-y-6">
       <SeoHead
         title={`${userProfile.displayName} (@${userProfile.username})`}
-        description={profileDescription}
+        description={pubSystem?.publicHeadline?.trim() || profileDescription}
         type="profile"
         image={userProfile.coverUrl || userProfile.avatarUrl || null}
         structuredData={profileStructuredData}
+        noIndex={pubSystem?.allowSearchIndexing === false}
       />
       {/* Header Card */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -499,12 +509,24 @@ export function ProfilePage() {
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-mono">@{userProfile.username}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className={`font-semibold ${rankInfo.current.accentClass}`}>
-                    Lv.{rankInfo.current.level} {rankInfo.current.title}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{userProfile.reputation} reputation</span>
+                  {(isSelf || pubSystem?.showReputation !== false) && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={`font-semibold ${rankInfo.current.accentClass}`}>
+                        Lv.{rankInfo.current.level} {rankInfo.current.title}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{userProfile.reputation} reputation</span>
+                    </>
+                  )}
+                  {pubSystem?.creatorFocus && pubSystem.creatorFocus !== 'member' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium capitalize text-sky-700 dark:text-sky-400">
+                        {pubSystem.creatorFocus.replace('_', ' ')}
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <button
                     type="button"
@@ -522,6 +544,11 @@ export function ProfilePage() {
                     {userProfile.followingCount} following
                   </button>
                 </div>
+                {pubSystem?.publicHeadline && (
+                  <p className="mt-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                    {pubSystem.publicHeadline}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -618,7 +645,8 @@ export function ProfilePage() {
 
           {/* Community Rank & Achievement Badges */}
           <div className="mt-5 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {(isSelf || pubSystem?.showReputation !== false) && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Community Rank
@@ -648,7 +676,8 @@ export function ProfilePage() {
                   />
                 </div>
               </div>
-            </div>
+              </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between">
@@ -701,12 +730,15 @@ export function ProfilePage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           {([
-            ['posts', `Posts (${posts.length})`],
-            ['comments', `Comments (${comments.length})`],
-            ['watchlists', `Watchlists (${watchlists.length})`],
-            ['projects', `Projects (${projects.length})`],
-            ['communities', `Communities (${communities.length})`],
-          ] as const).map(([key, label]) => (
+            ['posts', `Posts (${posts.length})`, true],
+            ['comments', `Comments (${comments.length})`, true],
+            ['watchlists', `Watchlists (${watchlists.length})`, isSelf || pubSystem?.showWatchlists !== false],
+            ['projects', `Projects (${projects.length})`, isSelf || pubSystem?.showShowcaseProjects !== false],
+            ['manga', `Manga (${mangaWorks.length})`, isSelf || pubSystem?.showMangaWorks !== false],
+            ['communities', `Communities (${communities.length})`, true],
+          ] as const)
+            .filter(([, , visible]) => visible)
+            .map(([key, label]) => (
             <button
               key={key}
               type="button"
@@ -844,6 +876,14 @@ export function ProfilePage() {
       )}
 
       {tab === 'watchlists' && (() => {
+        if (!isSelf && pubSystem?.showWatchlists === false) {
+          return (
+            <EmptyState
+              title="Watchlist is private"
+              description="This creator keeps their watchlist hidden in Public System settings."
+            />
+          );
+        }
         if (watchlists.length === 0) {
           return (
             <EmptyState
@@ -1154,7 +1194,12 @@ export function ProfilePage() {
       })()}
 
       {tab === 'projects' && (
-        projects.length === 0 ? (
+        !isSelf && pubSystem?.showShowcaseProjects === false ? (
+          <EmptyState
+            title="Showcase projects are private"
+            description="This creator keeps their Developer Showcase projects hidden in Public System settings."
+          />
+        ) : projects.length === 0 ? (
           <EmptyState
             title="No Developer Showcase projects yet"
             description="Showcase software tools, AI workflows, open-source repositories, and indie games."
@@ -1226,6 +1271,57 @@ export function ProfilePage() {
                   )}
                 </div>
               </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {tab === 'manga' && (
+        !isSelf && pubSystem?.showMangaWorks === false ? (
+          <EmptyState
+            title="Manga works are private"
+            description="This creator keeps their Manga & Manhwa works hidden in Public System settings."
+          />
+        ) : mangaWorks.length === 0 ? (
+          <EmptyState
+            title="No manga or manhwa series published yet"
+            description="Creators can publish original Manga, Manhwa, Manhua, and Webtoons from the Manga Reader Studio."
+            actionLabel={isSelf ? 'Open Manga Studio' : undefined}
+            actionTo={isSelf ? '/manga' : undefined}
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {mangaWorks.map((m) => (
+              <Link
+                key={m.id}
+                to={`/manga/${m.slug}`}
+                className="flex gap-3.5 rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="h-24 w-18 shrink-0 overflow-hidden rounded-md bg-gradient-to-br from-slate-800 to-sky-900">
+                  {m.coverUrl && isSafeAssetOrHttpUrl(m.coverUrl) && (
+                    <img
+                      src={m.coverUrl}
+                      alt={m.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-sky-700 dark:text-sky-400">
+                    {m.format} · {m.status}
+                  </p>
+                  <h3 className="mt-0.5 truncate text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {m.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">
+                    {m.synopsis}
+                  </p>
+                  <p className="mt-2 font-mono text-[11px] text-slate-500 tabular-nums">
+                    {m.chaptersCount} chapters · {m.viewsCount} reads
+                  </p>
+                </div>
+              </Link>
             ))}
           </div>
         )

@@ -109,7 +109,7 @@ if (hasRequiredFields) {
     try {
       firestoreDb = initializeFirestore(
         app,
-        { experimentalAutoDetectLongPolling: true },
+        { experimentalForceLongPolling: true },
         dbId,
       );
     } catch {
@@ -126,6 +126,11 @@ if (hasRequiredFields) {
   }
 }
 
+export const missingFirebaseConfigKeys: string[] = [
+  !firebaseConfig.apiKey ? 'VITE_FIREBASE_API_KEY' : '',
+  !firebaseConfig.projectId ? 'VITE_FIREBASE_PROJECT_ID' : '',
+  !firebaseConfig.appId ? 'VITE_FIREBASE_APP_ID' : '',
+].filter(Boolean);
 export const firebaseInitError: string | null = initError;
 export const isFirebaseConfigured = Boolean(app && firestoreDb && firebaseAuth);
 export const db = firestoreDb as Firestore;

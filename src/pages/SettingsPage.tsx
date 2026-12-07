@@ -3,10 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   Award,
   Calendar,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FileText,
   Flag,
+  Globe,
   Lock,
   LogOut,
   Mail,
@@ -29,7 +32,7 @@ import { getInitials, timeAgo } from '../lib/format';
 import { formatBanDurationRemaining } from '../shared/policyEngine';
 import { getUserPolicyStatus, getUserRank, mergeCatalogAchievements } from '../shared/ranks';
 import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
-import type { DriveAttachment, ReportItem, UserProfile } from '../shared/types';
+import type { CreatorFocus, DriveAttachment, PublicCreatorProfile, ReportItem, UserProfile } from '../shared/types';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
@@ -64,6 +67,18 @@ export function SettingsPage() {
   const [dmPermission, setDmPermission] = useState<'everyone' | 'followers' | 'mutuals' | 'nobody'>('everyone');
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [autoRevealSpoilers, setAutoRevealSpoilers] = useState(false);
+
+  // Public System & Creator Discovery State
+  const [creatorFocus, setCreatorFocus] = useState<CreatorFocus>('member');
+  const [publicHeadline, setPublicHeadline] = useState('');
+  const [showInDirectory, setShowInDirectory] = useState(true);
+  const [showWatchlistsPub, setShowWatchlistsPub] = useState(true);
+  const [showMangaWorksPub, setShowMangaWorksPub] = useState(true);
+  const [showShowcasePub, setShowShowcasePub] = useState(true);
+  const [showReputationPub, setShowReputationPub] = useState(true);
+  const [allowSearchIndexing, setAllowSearchIndexing] = useState(true);
+  const [copiedKey, setCopiedKey] = useState<'profile' | 'feed' | null>(null);
+  const [publicDirectory, setPublicDirectory] = useState<PublicCreatorProfile[]>([]);
 
   const [notifPrefs, setNotifPrefs] = useState({
     replies: true,
@@ -134,6 +149,33 @@ export function SettingsPage() {
     setDmPermission(profile.privacy.dmPermission);
     setShowOnlineStatus(profile.privacy.showOnlineStatus);
     setAutoRevealSpoilers(profile.privacy.autoRevealSpoilers);
+    const ps = profile.privacy.publicSystem;
+    if (ps) {
+      setCreatorFocus(ps.creatorFocus);
+      setPublicHeadline(ps.publicHeadline || '');
+      setShowInDirectory(ps.showInDirectory);
+      setShowWatchlistsPub(ps.showWatchlists);
+      setShowMangaWorksPub(ps.showMangaWorks);
+      setShowShowcasePub(ps.showShowcaseProjects);
+      setShowReputationPub(ps.showReputation);
+      setAllowSearchIndexing(ps.allowSearchIndexing);
+    }
+    void apiFetch<{ settings: PublicCreatorProfile }>('/api/public-system/me')
+      .then((res) => {
+        if (!res.settings) return;
+        setCreatorFocus(res.settings.creatorFocus);
+        setPublicHeadline(res.settings.publicHeadline || '');
+        setShowInDirectory(res.settings.showInDirectory);
+        setShowWatchlistsPub(res.settings.showWatchlists);
+        setShowMangaWorksPub(res.settings.showMangaWorks);
+        setShowShowcasePub(res.settings.showShowcaseProjects);
+        setShowReputationPub(res.settings.showReputation);
+        setAllowSearchIndexing(res.settings.allowSearchIndexing);
+      })
+      .catch(() => {});
+    void apiFetch<{ creators: PublicCreatorProfile[] }>('/api/public-system/directory')
+      .then((res) => setPublicDirectory(res.creators || []))
+      .catch(() => {});
     setNotifPrefs(profile.notificationPrefs);
     void loadMyReports();
   }, [profile]);
@@ -163,6 +205,16 @@ export function SettingsPage() {
     setErrorMsg('');
     setSaving(true);
     try {
+      const publicSystemPayload = {
+        creatorFocus,
+        publicHeadline: publicHeadline.trim(),
+        showInDirectory,
+        showWatchlists: showWatchlistsPub,
+        showMangaWorks: showMangaWorksPub,
+        showShowcaseProjects: showShowcasePub,
+        showReputation: showReputationPub,
+        allowSearchIndexing,
+      };
       const data = await apiFetch<{ user: UserProfile }>('/api/settings', {
         method: 'PATCH',
         body: JSON.stringify({
@@ -178,13 +230,26 @@ export function SettingsPage() {
             dmPermission,
             showOnlineStatus,
             autoRevealSpoilers,
+            publicSystem: publicSystemPayload,
           },
           notificationPrefs: notifPrefs,
         }),
       });
+      await apiFetch('/api/public-system/me', {
+        method: 'PUT',
+        body: JSON.stringify({
+          username: data.user.username || '',
+          displayName: data.user.displayName,
+          avatarUrl: data.user.avatarUrl || '',
+          ...publicSystemPayload,
+        }),
+      }).catch(() => {});
+      void apiFetch<{ creators: PublicCreatorProfile[] }>('/api/public-system/directory')
+        .then((res) => setPublicDirectory(res.creators || []))
+        .catch(() => {});
       setProfile(data.user);
       setTheme(data.user.theme);
-      setSavedMsg('Account settings saved.');
+      setSavedMsg('Account & Public System settings saved.');
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to save settings');
     } finally {
@@ -792,6 +857,152 @@ export function SettingsPage() {
               Auto-expand spoilers (uncheck to blur by default)
             </label>
           </div>
+        </div>
+
+        <div className="border-t border-slate-200 pt-5 dark:border-slate-800">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                <Globe className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                <span>Public System &amp; Creator Discovery</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Configure how your public creator card, works, and JSON feed appear across the public web and directory.
+              </p>
+            </div>
+            {profile.username && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}/u/${profile.username}`;
+                    void navigator.clipboard.writeText(url);
+                    setCopiedKey('profile');
+                    setTimeout(() => setCopiedKey(null), 2000);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {copiedKey === 'profile' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  Copy Public URL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = `${window.location.origin}/api/public-system/user/${profile.username}`;
+                    void navigator.clipboard.writeText(url);
+                    setCopiedKey('feed');
+                    setTimeout(() => setCopiedKey(null), 2000);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {copiedKey === 'feed' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                  Copy Public JSON Feed
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Public Creator Focus
+              </label>
+              <select
+                value={creatorFocus}
+                onChange={(e) => setCreatorFocus(e.target.value as CreatorFocus)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="member">Community Reader &amp; Member</option>
+                <option value="developer">Software Developer</option>
+                <option value="manga_artist">Manga &amp; Manhwa Artist</option>
+                <option value="full_stack">Full-Stack Creator (Code + Art)</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Public Directory Headline
+              </label>
+              <input
+                type="text"
+                maxLength={140}
+                value={publicHeadline}
+                onChange={(e) => setPublicHeadline(e.target.value)}
+                placeholder="e.g. Indie webtoon artist & TypeScript builder"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-2 text-xs text-slate-700 sm:grid-cols-2 dark:text-slate-300">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showInDirectory}
+                onChange={(e) => setShowInDirectory(e.target.checked)}
+              />
+              List profile in Public Creator Directory
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={allowSearchIndexing}
+                onChange={(e) => setAllowSearchIndexing(e.target.checked)}
+              />
+              Allow search engine indexing (SEO meta)
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showMangaWorksPub}
+                onChange={(e) => setShowMangaWorksPub(e.target.checked)}
+              />
+              Expose published Manga &amp; Manhwa works publicly
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showShowcasePub}
+                onChange={(e) => setShowShowcasePub(e.target.checked)}
+              />
+              Expose Developer Showcase projects publicly
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showWatchlistsPub}
+                onChange={(e) => setShowWatchlistsPub(e.target.checked)}
+              />
+              Display watchlists on public profile
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={showReputationPub}
+                onChange={(e) => setShowReputationPub(e.target.checked)}
+              />
+              Display community rank &amp; reputation publicly
+            </label>
+          </div>
+
+          {publicDirectory.length > 0 && (
+            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Active Public Directory Creators ({publicDirectory.length})
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {publicDirectory.slice(0, 8).map((c) => (
+                  <Link
+                    key={c.uid}
+                    to={`/u/${c.username}`}
+                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-sky-300"
+                  >
+                    @{c.username}
+                    {c.creatorFocus !== 'member' ? ` · ${c.creatorFocus.replace('_', ' ')}` : ''}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="border-t border-slate-200 pt-5 dark:border-slate-800">

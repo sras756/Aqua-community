@@ -70,12 +70,24 @@ import type {
 
 const INITIAL_ADMIN_EMAIL = 'srasmarkhor7289@gmail.com';
 
+const DEFAULT_PUBLIC_SYSTEM = {
+  creatorFocus: 'member' as const,
+  publicHeadline: '',
+  showInDirectory: true,
+  showWatchlists: true,
+  showMangaWorks: true,
+  showShowcaseProjects: true,
+  showReputation: true,
+  allowSearchIndexing: true,
+};
+
 const DEFAULT_PRIVACY = {
   profileVisibility: 'public' as const,
   watchlistVisibility: 'public' as const,
   dmPermission: 'everyone' as const,
   showOnlineStatus: true,
   autoRevealSpoilers: false,
+  publicSystem: DEFAULT_PUBLIC_SYSTEM,
 };
 
 const DEFAULT_NOTIFICATION_PREFS = {
@@ -203,7 +215,16 @@ function mapUserDoc(
     lastViolationAt: toIsoOrNull(pub.lastViolationAt),
     ...(options?.isFollowing !== undefined ? { isFollowing: options.isFollowing } : {}),
     ...(options?.isBlocked !== undefined ? { isBlocked: options.isBlocked } : {}),
-    privacy: priv?.privacy ? { ...DEFAULT_PRIVACY, ...priv.privacy } : { ...DEFAULT_PRIVACY },
+    privacy: priv?.privacy
+      ? {
+          ...DEFAULT_PRIVACY,
+          ...priv.privacy,
+          publicSystem: {
+            ...DEFAULT_PUBLIC_SYSTEM,
+            ...(priv.privacy.publicSystem || {}),
+          },
+        }
+      : { ...DEFAULT_PRIVACY },
     notificationPrefs: priv?.notificationPrefs
       ? { ...DEFAULT_NOTIFICATION_PREFS, ...priv.notificationPrefs }
       : { ...DEFAULT_NOTIFICATION_PREFS },
@@ -705,14 +726,33 @@ function buildAchievements(params: {
 // Auth & Onboarding & User Settings
 // =========================================================================
 
+async function getDocResilient(
+  ref: ReturnType<typeof doc>,
+  path: string,
+) {
+  try {
+    return await getDoc(ref);
+  } catch (err: any) {
+    const code = String(err?.code || '').toLowerCase();
+    const msg = String(err?.message || '').toLowerCase();
+    if (code === 'unavailable' || msg.includes('offline') || msg.includes('unavailable')) {
+      await new Promise((r) => setTimeout(r, 900));
+      return await getDoc(ref).catch((retryErr) =>
+        handleFirestoreError(retryErr, OperationType.GET, path),
+      );
+    }
+    return handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
 export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
   const u = requireSignedInUser({ allowAnonymous: true });
   const userRef = doc(db, 'users', u.uid);
   const privRef = doc(db, 'usersPrivate', u.uid);
 
   const [pubSnap, privSnap] = await Promise.all([
-    getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
-    getDoc(privRef).catch((e) => handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`)),
+    getDocResilient(userRef, `users/${u.uid}`),
+    getDocResilient(privRef, `usersPrivate/${u.uid}`),
   ]);
 
   const shouldBeAdmin = isCurrentUserAdminEmail();
@@ -918,7 +958,10 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
   });
   batch.update(doc(db, 'usersPrivate', u.uid), {
     theme: d.theme,
-    privacy: d.privacy,
+    privacy: stripUndefined({
+      ...d.privacy,
+      publicSystem: d.privacy.publicSystem ?? DEFAULT_PUBLIC_SYSTEM,
+    }),
     notificationPrefs: d.notificationPrefs,
     updatedAt: serverTimestamp(),
   });

@@ -10,12 +10,26 @@ import type {
   WatchlistStatus,
 } from './taxonomy.ts';
 
+export type CreatorFocus = 'member' | 'developer' | 'manga_artist' | 'full_stack';
+
+export interface PublicSystemSettings {
+  creatorFocus: CreatorFocus;
+  publicHeadline: string;
+  showInDirectory: boolean;
+  showWatchlists: boolean;
+  showMangaWorks: boolean;
+  showShowcaseProjects: boolean;
+  showReputation: boolean;
+  allowSearchIndexing: boolean;
+}
+
 export interface UserPrivacySettings {
   profileVisibility: 'public' | 'members_only';
   watchlistVisibility: 'public' | 'private';
   dmPermission: 'everyone' | 'followers' | 'mutuals' | 'nobody';
   showOnlineStatus: boolean;
   autoRevealSpoilers: boolean;
+  publicSystem?: PublicSystemSettings;
 }
 
 export interface UserNotificationPrefs {
@@ -521,4 +535,75 @@ export interface LeaderboardResponse {
     totalProjects: number;
   };
 }
+
+export type NewsletterTopic = 'community' | 'developer' | 'manga';
+
+export interface NewsletterSubscription {
+  id: string;
+  email: string;
+  topics: NewsletterTopic[];
+  frequency: 'daily' | 'weekly' | 'releases';
+  status: 'active' | 'unsubscribed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MangaFormat = 'Manga' | 'Manhwa' | 'Manhua' | 'Webtoon' | 'One-Shot';
+export type MangaReadingMode = 'vertical' | 'rtl' | 'ltr';
+export type MangaSeriesStatus = 'Ongoing' | 'Completed' | 'Hiatus';
+
+export interface MangaSeries {
+  id: string;
+  slug: string;
+  authorUid: string;
+  authorUsername: string;
+  authorDisplayName: string;
+  authorAvatarUrl: string;
+  title: string;
+  format: MangaFormat;
+  readingMode: MangaReadingMode;
+  status: MangaSeriesStatus;
+  genres: string[];
+  synopsis: string;
+  coverUrl: string;
+  isMature: boolean;
+  viewsCount: number;
+  likesCount: number;
+  chaptersCount: number;
+  isBookmarked?: boolean;
+  lastChapterId?: string | null;
+  lastPageIndex?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MangaChapter {
+  id: string;
+  seriesId: string;
+  chapterNumber: number;
+  title: string;
+  authorNote: string;
+  pages: string[];
+  pageCount: number;
+  viewsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicCreatorProfile {
+  uid: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  creatorFocus: CreatorFocus;
+  publicHeadline: string;
+  showInDirectory: boolean;
+  showWatchlists: boolean;
+  showMangaWorks: boolean;
+  showShowcaseProjects: boolean;
+  showReputation: boolean;
+  allowSearchIndexing: boolean;
+  updatedAt: string;
+}
+
 

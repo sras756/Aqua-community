@@ -15,6 +15,9 @@ import { devToolsRoutes } from './server/routes/devToolsRoutes.ts';
 import { apiV1Routes } from './server/routes/apiV1Routes.ts';
 import { adminApiKeysRoutes } from './server/routes/adminApiKeysRoutes.ts';
 import { docsRoutes } from './server/routes/docsRoutes.ts';
+import { newsletterRoutes } from './server/routes/newsletterRoutes.ts';
+import { mangaRoutes } from './server/routes/mangaRoutes.ts';
+import { publicSystemRoutes } from './server/routes/publicSystemRoutes.ts';
 
 dotenv.config();
 
@@ -63,6 +66,9 @@ async function startServer() {
   app.use('/api', newspaperRoutes);
   app.use('/api', githubApiRoutes);
   app.use('/api', devToolsRoutes);
+  app.use('/api', newsletterRoutes);
+  app.use('/api', mangaRoutes);
+  app.use('/api', publicSystemRoutes);
   app.use('/api', communityRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', messagingRoutes);

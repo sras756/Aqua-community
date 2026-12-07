@@ -386,6 +386,104 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_posts_slug ON posts(slug) WHERE slug IS NO
 CREATE INDEX IF NOT EXISTS idx_posts_status_created ON posts(status, is_deleted, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(post_id, status, is_deleted, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_api_keys_revoked_expires ON api_keys(revoked_at, expires_at);
+
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  uid TEXT,
+  topics_json TEXT NOT NULL DEFAULT '["community"]',
+  frequency TEXT NOT NULL DEFAULT 'weekly',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_newsletter_uid ON newsletter_subscribers(uid);
+CREATE INDEX IF NOT EXISTS idx_newsletter_status ON newsletter_subscribers(status);
+
+CREATE TABLE IF NOT EXISTS pagespeed_cache (
+  cache_key TEXT PRIMARY KEY,
+  url TEXT NOT NULL,
+  strategy TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS manga_series (
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  author_uid TEXT NOT NULL,
+  author_username TEXT NOT NULL,
+  author_display_name TEXT NOT NULL,
+  author_avatar_url TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  format TEXT NOT NULL,
+  reading_mode TEXT NOT NULL DEFAULT 'vertical',
+  status TEXT NOT NULL DEFAULT 'Ongoing',
+  genres_json TEXT NOT NULL DEFAULT '[]',
+  synopsis TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
+  is_mature INTEGER NOT NULL DEFAULT 0,
+  views_count INTEGER NOT NULL DEFAULT 0,
+  likes_count INTEGER NOT NULL DEFAULT 0,
+  chapters_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_series_format ON manga_series(format, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manga_series_author ON manga_series(author_uid, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS manga_chapters (
+  id TEXT PRIMARY KEY,
+  series_id TEXT NOT NULL,
+  chapter_number REAL NOT NULL,
+  title TEXT NOT NULL,
+  author_note TEXT NOT NULL DEFAULT '',
+  pages_json TEXT NOT NULL DEFAULT '[]',
+  views_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_chapters_series ON manga_chapters(series_id, chapter_number ASC, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS manga_bookmarks (
+  user_uid TEXT NOT NULL,
+  series_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_uid, series_id),
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS manga_progress (
+  user_uid TEXT NOT NULL,
+  series_id TEXT NOT NULL,
+  last_chapter_id TEXT NOT NULL,
+  last_page_index INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_uid, series_id),
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS public_system_profiles (
+  uid TEXT PRIMARY KEY,
+  username TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  creator_focus TEXT NOT NULL DEFAULT 'member',
+  public_headline TEXT NOT NULL DEFAULT '',
+  show_in_directory INTEGER NOT NULL DEFAULT 1,
+  show_watchlists INTEGER NOT NULL DEFAULT 1,
+  show_manga_works INTEGER NOT NULL DEFAULT 1,
+  show_showcase_projects INTEGER NOT NULL DEFAULT 1,
+  show_reputation INTEGER NOT NULL DEFAULT 1,
+  allow_search_indexing INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_public_system_dir ON public_system_profiles(show_in_directory, updated_at DESC);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

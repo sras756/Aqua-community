@@ -32,7 +32,7 @@ import type {
   ShowcaseProject,
 } from '../shared/types';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
-import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
+import { GoogleDevToolsModal, type GoogleDevToolTab } from '../components/ui/GoogleDevToolsModal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
@@ -106,6 +106,7 @@ export function ShowcasePage() {
 
   // Google Developer Tools Modal
   const [devToolsOpen, setDevToolsOpen] = useState(false);
+  const [devToolsTab, setDevToolsTab] = useState<GoogleDevToolTab>('pagespeed');
   const [devToolsUrl, setDevToolsUrl] = useState('');
   const [devToolsProjectTitle, setDevToolsProjectTitle] = useState('');
 
@@ -431,6 +432,7 @@ export function ShowcasePage() {
             <button
               type="button"
               onClick={() => {
+                setDevToolsTab('pagespeed');
                 setDevToolsUrl('');
                 setDevToolsProjectTitle('');
                 setDevToolsOpen(true);
@@ -438,7 +440,7 @@ export function ShowcasePage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Wrench className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              Google Dev Tools
+              Dev Toolkit &amp; Audits
             </button>
             {profile ? (
               <>
@@ -1300,7 +1302,7 @@ export function ShowcasePage() {
       <GoogleDevToolsModal
         open={devToolsOpen}
         onClose={() => setDevToolsOpen(false)}
-        initialTab="pagespeed"
+        initialTab={devToolsTab}
         initialUrl={devToolsUrl}
         initialProjectTitle={devToolsProjectTitle}
       />

@@ -7,7 +7,11 @@ import { EmptyState } from './components/ui/EmptyState';
 import { AuthProvider } from './contexts/AuthContext';
 import { RealtimeProvider } from './contexts/RealtimeContext';
 import { ThemeProvider } from './contexts/ThemeContext';
-import { firebaseInitError, isFirebaseConfigured } from './lib/firebase';
+import {
+  firebaseInitError,
+  isFirebaseConfigured,
+  missingFirebaseConfigKeys,
+} from './lib/firebase';
 import { BookmarksPage } from './pages/BookmarksPage';
 import { CommunitiesPage } from './pages/CommunitiesPage';
 import { CommunityDetailPage } from './pages/CommunityDetailPage';
@@ -32,6 +36,8 @@ import {
   TermsPage,
 } from './pages/StaticPages';
 import { SubmitPostPage } from './pages/SubmitPostPage';
+import { MangaPage } from './pages/MangaPage';
+import { MangaReaderPage } from './pages/MangaReaderPage';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -120,12 +126,17 @@ export default function App() {
                 {firebaseInitError}
               </p>
             ) : null}
+            {missingFirebaseConfigKeys.length > 0 && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                Missing at build time: <span className="font-mono">{missingFirebaseConfigKeys.join(', ')}</span>
+              </p>
+            )}
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
               Add your <code className="font-mono text-xs">VITE_FIREBASE_API_KEY</code>,{' '}
               <code className="font-mono text-xs">VITE_FIREBASE_PROJECT_ID</code>,{' '}
               <code className="font-mono text-xs">VITE_FIREBASE_APP_ID</code>,{' '}
               <code className="font-mono text-xs">VITE_FIREBASE_AUTH_DOMAIN</code>, and{' '}
-              <code className="font-mono text-xs">VITE_FIREBASE_FIRESTORE_DATABASE_ID</code> repository secrets in GitHub Settings &rarr; Secrets and variables &rarr; Actions (without surrounding quotes), then re-run the GitHub Pages workflow.
+              <code className="font-mono text-xs">VITE_FIREBASE_FIRESTORE_DATABASE_ID</code> repository secrets or variables in GitHub Settings &rarr; Secrets and variables &rarr; Actions (without surrounding quotes), then re-run the GitHub Pages workflow.
             </p>
           </div>
         </div>
@@ -144,6 +155,9 @@ export default function App() {
                   <Routes>
                     <Route path="/" element={<HomePage />} />
                     <Route path="/explore" element={<ExplorePage />} />
+                    <Route path="/manga" element={<MangaPage />} />
+                    <Route path="/manga/:slug" element={<MangaPage />} />
+                    <Route path="/manga/:slug/chapter/:chapterId" element={<MangaReaderPage />} />
                     <Route path="/newspaper" element={<NewspaperPage />} />
                     <Route path="/showcase" element={<ShowcasePage />} />
                     <Route path="/leaderboard" element={<LeaderboardPage />} />

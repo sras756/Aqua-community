@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
+  BookOpen,
   Compass,
   FolderGit2,
   Home,
@@ -28,6 +29,7 @@ import { isSafeAssetOrHttpUrl } from '../../shared/validators';
 import { AquaLogo } from '../ui/AquaLogo';
 import { CommandPalette } from '../ui/CommandPalette';
 import { OnboardingModal } from '../ui/OnboardingModal';
+import { SidebarNewsletter } from './SidebarNewsletter';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
@@ -51,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarItems = [
     { to: '/', label: 'Home Feed', icon: Home },
     { to: '/explore', label: 'Explore', icon: Compass },
+    { to: '/manga', label: 'Manga & Read', icon: BookOpen },
     { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
@@ -176,7 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           className={`${
             mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 dark:bg-slate-950' : 'hidden'
-          } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:h-[calc(100vh-7rem)] lg:w-60 lg:bg-transparent lg:p-0`}
+          } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:max-h-[calc(100vh-7rem)] lg:w-60 lg:overflow-y-auto lg:bg-transparent lg:p-0 lg:pr-1`}
         >
           <div className="flex h-full flex-col justify-between">
             <div className="space-y-1">
@@ -235,7 +238,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <SidebarNewsletter />
               {profile && (
                 <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
                   <div className="flex items-center justify-between gap-2">
