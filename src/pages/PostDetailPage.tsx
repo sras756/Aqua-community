@@ -176,7 +176,14 @@ export function PostDetailPage() {
             })),
         }),
       });
-      setDigestResult(data);
+      setDigestResult({
+        summary: typeof data?.summary === 'string' ? data.summary : '',
+        keyTakeaways: Array.isArray(data?.keyTakeaways) ? data.keyTakeaways : [],
+        mainViewpoints: Array.isArray(data?.mainViewpoints) ? data.mainViewpoints : [],
+        openQuestions: Array.isArray(data?.openQuestions) ? data.openQuestions : [],
+        analyzedComments: Number(data?.analyzedComments) || 0,
+        generatedAt: typeof data?.generatedAt === 'string' ? data.generatedAt : new Date().toISOString(),
+      });
     } catch (err: any) {
       setDigestError(err?.message || 'Unable to generate thread digest.');
     } finally {
@@ -203,7 +210,13 @@ export function PostDetailPage() {
           content: isCode ? post.codeSnippet!.code : post.vibePrompt!.prompt,
         }),
       });
-      setReviewResult(data);
+      setReviewResult({
+        overview: typeof data?.overview === 'string' ? data.overview : '',
+        strengths: Array.isArray(data?.strengths) ? data.strengths : [],
+        improvements: Array.isArray(data?.improvements) ? data.improvements : [],
+        edgeCases: Array.isArray(data?.edgeCases) ? data.edgeCases : [],
+        generatedAt: typeof data?.generatedAt === 'string' ? data.generatedAt : new Date().toISOString(),
+      });
     } catch (err: any) {
       setReviewError(err?.message || 'Unable to analyze snippet.');
     } finally {

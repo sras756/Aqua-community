@@ -294,10 +294,26 @@ export async function apiFetch<T>(
     throw new ApiError(errMsg, res.status);
   }
 
+  if (res.status === 204) {
+    return undefined as unknown as T;
+  }
+
   if (contentType.includes('application/json')) {
     return (await res.json()) as T;
   }
-  return (await res.text()) as unknown as T;
+
+  const text = await res.text();
+  if (!text.trim()) {
+    return {} as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ApiError(
+      'This feature requires a running backend API server (received an unexpected non-JSON response).',
+      res.status >= 400 ? res.status : 502,
+    );
+  }
 }
 
 function inferMediaMimeType(file: File): string {

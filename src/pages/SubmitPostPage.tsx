@@ -66,11 +66,15 @@ export function SubmitPostPage() {
   const requestedType = prefill?.postType || (searchParams.get('type') as PostType | null);
   const initialDraft = prefill ? null : loadSavedDraft();
 
+  const rawDivision = prefill?.division || initialDraft?.division;
+  const initialDivision: PostDivision =
+    rawDivision === 'entertainment' || rawDivision === 'technology' || rawDivision === 'general'
+      ? rawDivision
+      : 'general';
+
   const [communities, setCommunities] = useState<Community[]>([]);
   const [communityId, setCommunityId] = useState(requestedCommunity);
-  const [division, setDivision] = useState<PostDivision>(
-    prefill?.division || initialDraft?.division || 'general',
-  );
+  const [division, setDivision] = useState<PostDivision>(initialDivision);
   const [category, setCategory] = useState<string>(
     prefill?.category || initialDraft?.category || 'Personal',
   );
@@ -275,7 +279,9 @@ export function SubmitPostPage() {
 
       if (!communityId.trim()) {
         payload.division = division;
-        payload.category = category.trim() || (division === 'general' ? 'Personal' : DIVISION_META[division].categories[0]);
+        payload.category =
+          category.trim() ||
+          (division === 'general' ? 'Personal' : DIVISION_META[division]?.categories?.[0] || 'Personal');
       }
 
       if (postType === 'link') payload.linkUrl = linkUrl.trim();
@@ -359,7 +365,17 @@ export function SubmitPostPage() {
           extraContext,
         }),
       });
-      setAiResult(data);
+      if (!data || typeof data !== 'object') {
+        throw new Error('Unexpected response from AI Draft Assistant.');
+      }
+      setAiResult({
+        titleSuggestions: Array.isArray(data.titleSuggestions) ? data.titleSuggestions : [],
+        suggestedFlair: typeof data.suggestedFlair === 'string' ? data.suggestedFlair : '',
+        spoilerWarning: Boolean(data.spoilerWarning),
+        spoilerReason: typeof data.spoilerReason === 'string' ? data.spoilerReason : '',
+        clarityTips: Array.isArray(data.clarityTips) ? data.clarityTips : [],
+        generatedAt: typeof data.generatedAt === 'string' ? data.generatedAt : new Date().toISOString(),
+      });
     } catch (err: any) {
       setAiError(err?.message || 'Unable to analyze draft right now.');
     } finally {
@@ -476,7 +492,7 @@ export function SubmitPostPage() {
             </div>
           )}
 
-          {aiResult.titleSuggestions.length > 0 && (
+          {Array.isArray(aiResult.titleSuggestions) && aiResult.titleSuggestions.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Suggested Titles
@@ -514,7 +530,7 @@ export function SubmitPostPage() {
             </div>
           )}
 
-          {aiResult.clarityTips.length > 0 && (
+          {Array.isArray(aiResult.clarityTips) && aiResult.clarityTips.length > 0 && (
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Clarity Tips
@@ -643,7 +659,7 @@ export function SubmitPostPage() {
                     onChange={(e) => setCategory(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
-                    {DIVISION_META[division].categories.map((cat) => (
+                    {(DIVISION_META[division]?.categories || []).map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
