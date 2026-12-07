@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   runTransaction,
@@ -2392,14 +2393,24 @@ export async function createPost(body: unknown) {
   };
 }
 
+async function getActivePostDocById(postId: string) {
+  const snap = await getDocs(
+    query(
+      collection(db, 'posts'),
+      where('id', '==', postId),
+      where('isDeleted', '==', false),
+      limit(1),
+    ),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'posts'));
+  return snap.docs[0] ?? null;
+}
+
 export async function getPostDetail(postId: string, params: URLSearchParams) {
   const viewerUid = auth.currentUser?.uid;
   const commentSort = params.get('commentSort') || 'top';
 
-  const postSnap = await getDoc(doc(db, 'posts', postId)).catch((e) =>
-    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
-  );
-  if (!postSnap.exists() || postSnap.data().isDeleted) {
+  const postSnap = await getActivePostDocById(postId);
+  if (!postSnap) {
     throw new FirestoreApiError('Post not found', 404);
   }
   const postData = postSnap.data();
@@ -2828,10 +2839,8 @@ export async function createComment(body: unknown) {
   const d = parsed.data;
 
   const postRef = doc(db, 'posts', d.postId);
-  const postSnap = await getDoc(postRef).catch((e) =>
-    handleFirestoreError(e, OperationType.GET, `posts/${d.postId}`),
-  );
-  if (!postSnap.exists() || postSnap.data().isDeleted) {
+  const postSnap = await getActivePostDocById(d.postId);
+  if (!postSnap) {
     throw new FirestoreApiError('Post not found', 404);
   }
   const postData = postSnap.data();
@@ -3108,10 +3117,8 @@ export async function deleteWatchlistItem(id: string) {
 export async function setPinnedProfilePost(postId: string | null) {
   const userRow = await getCurrentUserPublicRow();
   if (postId) {
-    const pSnap = await getDoc(doc(db, 'posts', postId)).catch((e) =>
-      handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
-    );
-    if (!pSnap.exists() || pSnap.data().isDeleted) {
+    const pSnap = await getActivePostDocById(postId);
+    if (!pSnap) {
       throw new FirestoreApiError('Post not found', 404);
     }
     if (pSnap.data().authorUid !== userRow.uid) {

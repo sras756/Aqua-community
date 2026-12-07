@@ -793,7 +793,14 @@ service cloud.firestore {
     }
 
     match /posts/{postId} {
-      allow get: if isValidId(postId) && (resource == null || resource.data.isDeleted == false || isAdmin());
+      allow get: if isValidId(postId) && (
+        resource == null ||
+        !('isDeleted' in resource.data) ||
+        resource.data.isDeleted == false ||
+        (isSignedIn() && resource.data.authorUid == request.auth.uid) ||
+        ('communitySlug' in resource.data && resource.data.communitySlug != '' && isCommunityMod(resource.data.communitySlug)) ||
+        isAdmin()
+      );
       allow list: if resource.data.isDeleted == false || isAdmin();
       allow create: if isVerified() && isNotSuspended() && isAllowedToPost() && isValidId(postId) &&
         isValidPost(incoming()) &&
@@ -932,7 +939,14 @@ service cloud.firestore {
     }
 
     match /comments/{commentId} {
-      allow get: if isValidId(commentId) && (resource.data.isDeleted == false || isAdmin());
+      allow get: if isValidId(commentId) && (
+        resource == null ||
+        !('isDeleted' in resource.data) ||
+        resource.data.isDeleted == false ||
+        (isSignedIn() && resource.data.authorUid == request.auth.uid) ||
+        ('communitySlug' in resource.data && resource.data.communitySlug != '' && isCommunityMod(resource.data.communitySlug)) ||
+        isAdmin()
+      );
       allow list: if resource.data.isDeleted == false || isAdmin();
       allow create: if isParticipant() && isNotSuspended() && isValidId(commentId) &&
         isValidComment(incoming()) &&
