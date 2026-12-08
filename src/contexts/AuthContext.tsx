@@ -20,9 +20,9 @@ interface AuthContextValue {
   profileError: string;
   driveConnected: boolean;
   isAnonymous: boolean;
-  loginWithGoogle: () => Promise<void>;
+  loginWithGoogle: () => Promise<boolean>;
   loginAnonymously: () => Promise<void>;
-  upgradeWithGoogle: () => Promise<void>;
+  upgradeWithGoogle: () => Promise<boolean>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
@@ -35,9 +35,9 @@ const AuthContext = createContext<AuthContextValue>({
   profileError: '',
   driveConnected: false,
   isAnonymous: false,
-  loginWithGoogle: async () => {},
+  loginWithGoogle: async () => false,
   loginAnonymously: async () => {},
-  upgradeWithGoogle: async () => {},
+  upgradeWithGoogle: async () => false,
   logout: async () => {},
   refreshProfile: async () => {},
   setProfile: () => {},
@@ -121,11 +121,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('online', handleOnline);
   }, [profileError, firebaseUser, refreshProfile]);
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = async (): Promise<boolean> => {
     const result = await signInWithGoogle();
+    if (!result) return false;
     setFirebaseUser(result.user);
     setDriveConnected(Boolean(result.driveAccessToken));
     await refreshProfile();
+    return true;
   };
 
   const loginAnonymously = async () => {
@@ -135,11 +137,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await refreshProfile();
   };
 
-  const upgradeWithGoogle = async () => {
+  const upgradeWithGoogle = async (): Promise<boolean> => {
     const result = await linkAnonymousToGoogle();
+    if (!result) return false;
     setFirebaseUser(result.user);
     setDriveConnected(Boolean(result.driveAccessToken));
     await refreshProfile();
+    return true;
   };
 
   const logout = async () => {

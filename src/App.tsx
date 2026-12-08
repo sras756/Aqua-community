@@ -38,6 +38,7 @@ import {
 import { SubmitPostPage } from './pages/SubmitPostPage';
 import { MangaPage } from './pages/MangaPage';
 import { MangaReaderPage } from './pages/MangaReaderPage';
+import { AdsPage } from './pages/AdsPage';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -167,6 +168,7 @@ export default function App() {
                     <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
                     <Route path="/post/:postId" element={<PostDetailPage />} />
                     <Route path="/submit" element={<SubmitPostPage />} />
+                    <Route path="/ads" element={<AdsPage />} />
                     <Route path="/messages" element={<MessagesPage />} />
                     <Route path="/messages/:conversationId" element={<MessagesPage />} />
                     <Route path="/notifications" element={<NotificationsPage />} />

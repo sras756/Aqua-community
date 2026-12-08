@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Check, Eye, FileText, Plus, RotateCcw, ShieldAlert, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
+import { AlertTriangle, Check, Eye, FileText, Megaphone, Plus, RotateCcw, ShieldAlert, Sparkles, Trash2, Upload, User, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { formatBanDurationRemaining } from '../shared/policyEngine';
@@ -398,6 +398,13 @@ export function SubmitPostPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/ads?create=1"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300 dark:hover:bg-amber-950/60"
+          >
+            <Megaphone className="h-3.5 w-3.5" />
+            Create Sponsored Ad
+          </Link>
           <button
             type="button"
             disabled={aiLoading || (!title.trim() && !body.trim())}

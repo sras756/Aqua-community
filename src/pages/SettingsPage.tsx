@@ -353,8 +353,10 @@ export function SettingsPage() {
     setSavedMsg('');
     setUpgradingGuest(true);
     try {
-      await upgradeWithGoogle();
-      setSavedMsg('Guest session linked to Google. Your activity is now permanently synced.');
+      const linked = await upgradeWithGoogle();
+      if (linked) {
+        setSavedMsg('Guest session linked to Google. Your activity is now permanently synced.');
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to link Google account right now.');
     } finally {

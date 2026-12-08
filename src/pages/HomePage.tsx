@@ -6,8 +6,9 @@ import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
-import type { AnnouncementItem, Post } from '../shared/types';
+import type { AnnouncementItem, Post, SponsoredAdPost } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
+import { SponsoredAdCard } from '../components/feed/SponsoredAdCard';
 import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
@@ -19,6 +20,8 @@ export function HomePage() {
   const { profile } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [ads, setAds] = useState<SponsoredAdPost[]>([]);
+  const [hiddenAdIds, setHiddenAdIds] = useState<string[]>([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
   const [division, setDivision] = useState<'all' | 'entertainment' | 'technology'>('all');
   const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
@@ -33,11 +36,14 @@ export function HomePage() {
     try {
       const qs = new URLSearchParams({ sort, mode: feedMode, source });
       if (division !== 'all') qs.set('division', division);
-      const data = await apiFetch<{ posts: Post[]; announcements: AnnouncementItem[] }>(
-        `/api/feed?${qs.toString()}`,
-      );
+      const adsQs = new URLSearchParams({ status: 'active', division });
+      const [data, adsData] = await Promise.all([
+        apiFetch<{ posts: Post[]; announcements: AnnouncementItem[] }>(`/api/feed?${qs.toString()}`),
+        apiFetch<{ ads: SponsoredAdPost[] }>(`/api/ads?${adsQs.toString()}`).catch(() => ({ ads: [] })),
+      ]);
       setPosts(data.posts || []);
       setAnnouncements(data.announcements || []);
+      setAds(adsData.ads || []);
     } catch (err: any) {
       setError(err?.message || 'Unable to load feed right now.');
     } finally {
@@ -328,18 +334,45 @@ export function HomePage() {
             );
           }
 
+          const visibleAds = ads.filter((a) => !hiddenAdIds.includes(a.id));
+
           return (
             <div className="space-y-4">
-              {visiblePosts.map((post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  compact
-                  onUpdated={(next) =>
-                    setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
-                  }
-                />
-              ))}
+              {visiblePosts.map((post, idx) => {
+                const slotIndex =
+                  visiblePosts.length === 1 && idx === 0
+                    ? 0
+                    : idx === 1
+                    ? 0
+                    : idx > 1 && (idx - 1) % 6 === 0
+                    ? Math.floor((idx - 1) / 6)
+                    : -1;
+                const slotAd = slotIndex >= 0 && slotIndex < visibleAds.length ? visibleAds[slotIndex] : null;
+
+                return (
+                  <React.Fragment key={post.id}>
+                    <PostCard
+                      post={post}
+                      compact
+                      onUpdated={(next) =>
+                        setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                      }
+                    />
+                    {slotAd && (
+                      <SponsoredAdCard
+                        ad={slotAd}
+                        compact
+                        onUpdated={(nextAd) =>
+                          setAds((prev) => prev.map((a) => (a.id === nextAd.id ? nextAd : a)))
+                        }
+                        onDismiss={(adId) =>
+                          setHiddenAdIds((prev) => (prev.includes(adId) ? prev : [...prev, adId]))
+                        }
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           );
         })()}

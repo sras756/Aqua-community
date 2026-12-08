@@ -8,6 +8,7 @@ import {
   FolderGit2,
   Home,
   LogOut,
+  Megaphone,
   Menu,
   MessageCircle,
   Moon,
@@ -57,6 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
+    { to: '/ads', label: 'Sponsored Ads', icon: Megaphone },
     { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     { to: '/search', label: 'Search', icon: Search },
     ...(profile?.username

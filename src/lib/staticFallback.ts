@@ -6,12 +6,16 @@ import {
   listPublicDirectoryFromFirestore,
 } from './firestoreDb';
 import type {
+  AdPlacementDivision,
   MangaChapter,
   MangaSeries,
   NewsletterSubscription,
   NewsletterTopic,
+  SponsoredAdPost,
+  SponsoredAdStatus,
   TrendingTopicItem,
 } from '../shared/types';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 
 export class StaticFallbackError extends Error {
   status: number;
@@ -23,6 +27,7 @@ export class StaticFallbackError extends Error {
 
 const NEWSLETTER_KEY = 'aqua_newsletter_subscriptions_v1';
 const MANGA_STORE_KEY = 'aqua_manga_studio_v1';
+const ADS_STORE_KEY = 'aqua_sponsored_ads_v1';
 const PSI_CACHE_KEY = 'aqua_pagespeed_cache_v1';
 const PSI_FRESH_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -31,6 +36,11 @@ interface LocalMangaStore {
   chapters: MangaChapter[];
   bookmarks: Record<string, string[]>;
   progress: Record<string, Record<string, { chapterId: string; pageIndex: number }>>;
+}
+
+interface LocalAdsStore {
+  ads: SponsoredAdPost[];
+  likes: Record<string, string[]>;
 }
 
 function readJsonStorage<T>(key: string, fallback: T): T {
@@ -73,6 +83,17 @@ function readMangaStore(): LocalMangaStore {
 
 function writeMangaStore(store: LocalMangaStore): void {
   writeJsonStorage(MANGA_STORE_KEY, store);
+}
+
+function readAdsStore(): LocalAdsStore {
+  return readJsonStorage<LocalAdsStore>(ADS_STORE_KEY, {
+    ads: [],
+    likes: {},
+  });
+}
+
+function writeAdsStore(store: LocalAdsStore): void {
+  writeJsonStorage(ADS_STORE_KEY, store);
 }
 
 function parseBodyObject(body: RequestInit['body']): Record<string, any> {
@@ -761,6 +782,168 @@ export async function handleStaticFallback(
 
   if (path === '/api/dev-tools/osv' && method === 'POST') {
     return runBrowserOsvQuery(body);
+  }
+
+  // Sponsored Ad Posts (zero fake/demo data — returns only real user-created ads)
+  if (path === '/api/ads' && method === 'GET') {
+    const division = params.get('division') || 'all';
+    const mine = params.get('mine') === '1' || params.get('mine') === 'true';
+    const statusFilter = params.get('status') || (mine ? 'all' : 'active');
+    const store = readAdsStore();
+    const userLikes = new Set(currentUid ? store.likes[currentUid] || [] : []);
+
+    if (mine) {
+      if (!currentUid) throw new StaticFallbackError('Authentication required.', 401);
+      const list = store.ads
+        .filter((a) => a.ownerUid === currentUid && (statusFilter === 'all' || a.status === statusFilter))
+        .map((a) => ({ ...a, isLiked: userLikes.has(a.id) }));
+      return { ads: list, staticMode: true };
+    }
+
+    const list = store.ads
+      .filter((a) => {
+        if (statusFilter !== 'all' && a.status !== 'active') return false;
+        if (division === 'entertainment' || division === 'technology') {
+          return a.division === 'all' || a.division === division;
+        }
+        return true;
+      })
+      .map((a) => ({ ...a, isLiked: userLikes.has(a.id) }));
+    return { ads: list, staticMode: true };
+  }
+
+  if (path === '/api/ads' && method === 'POST') {
+    const { user } = await getOrCreateCurrentUser();
+    const sponsorName = String(body.sponsorName || '').trim();
+    const title = String(body.title || '').trim();
+    const adBody = String(body.body || '').trim();
+    const destinationUrl = String(body.destinationUrl || '').trim();
+    const mediaUrl = String(body.mediaUrl || '').trim();
+    if (sponsorName.length < 2) throw new StaticFallbackError('Sponsor name must be at least 2 characters.', 400);
+    if (title.length < 3) throw new StaticFallbackError('Headline must be at least 3 characters.', 400);
+    if (adBody.length < 5) throw new StaticFallbackError('Ad copy must be at least 5 characters.', 400);
+    if (!isSafeHttpUrl(destinationUrl)) throw new StaticFallbackError('Destination URL must start with http:// or https://', 400);
+    if (mediaUrl && !isSafeAssetOrHttpUrl(mediaUrl)) throw new StaticFallbackError('Invalid media URL.', 400);
+
+    const now = new Date().toISOString();
+    const store = readAdsStore();
+    const ad: SponsoredAdPost = {
+      id: `ad_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      ownerUid: user.uid,
+      ownerUsername: user.username || 'creator',
+      ownerDisplayName: user.displayName,
+      ownerAvatarUrl: user.avatarUrl || '',
+      sponsorName,
+      title,
+      body: adBody,
+      mediaUrl,
+      destinationUrl,
+      ctaLabel: String(body.ctaLabel || 'Learn More').trim().slice(0, 32) || 'Learn More',
+      division: (['all', 'entertainment', 'technology'].includes(body.division)
+        ? body.division
+        : 'all') as AdPlacementDivision,
+      category: String(body.category || '').trim().slice(0, 50),
+      status: (body.status === 'paused' ? 'paused' : 'active') as SponsoredAdStatus,
+      impressionsCount: 0,
+      clicksCount: 0,
+      likesCount: 0,
+      isLiked: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.ads.unshift(ad);
+    writeAdsStore(store);
+    return { ad };
+  }
+
+  m = path.match(/^\/api\/ads\/([^/]+)$/);
+  if (m) {
+    const id = decodeURIComponent(m[1]);
+    const store = readAdsStore();
+    const idx = store.ads.findIndex((a) => a.id === id);
+    if (idx === -1) throw new StaticFallbackError('Sponsored ad not found.', 404);
+    const existing = store.ads[idx];
+    if (!currentUid || existing.ownerUid !== currentUid) {
+      throw new StaticFallbackError('Only the ad creator can modify this ad.', 403);
+    }
+    if (method === 'PATCH') {
+      if (body.destinationUrl !== undefined && !isSafeHttpUrl(String(body.destinationUrl))) {
+        throw new StaticFallbackError('Destination URL must start with http:// or https://', 400);
+      }
+      if (body.mediaUrl !== undefined && String(body.mediaUrl) !== '' && !isSafeAssetOrHttpUrl(String(body.mediaUrl))) {
+        throw new StaticFallbackError('Invalid media URL.', 400);
+      }
+      const updated: SponsoredAdPost = {
+        ...existing,
+        ...(body.sponsorName !== undefined ? { sponsorName: String(body.sponsorName).trim() } : {}),
+        ...(body.title !== undefined ? { title: String(body.title).trim() } : {}),
+        ...(body.body !== undefined ? { body: String(body.body).trim() } : {}),
+        ...(body.mediaUrl !== undefined ? { mediaUrl: String(body.mediaUrl).trim() } : {}),
+        ...(body.destinationUrl !== undefined ? { destinationUrl: String(body.destinationUrl).trim() } : {}),
+        ...(body.ctaLabel !== undefined ? { ctaLabel: String(body.ctaLabel).trim() || 'Learn More' } : {}),
+        ...(body.division !== undefined && ['all', 'entertainment', 'technology'].includes(body.division)
+          ? { division: body.division as AdPlacementDivision }
+          : {}),
+        ...(body.category !== undefined ? { category: String(body.category).trim() } : {}),
+        ...(body.status !== undefined ? { status: (body.status === 'paused' ? 'paused' : 'active') as SponsoredAdStatus } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      store.ads[idx] = updated;
+      writeAdsStore(store);
+      const userLikes = new Set(store.likes[currentUid] || []);
+      return { ad: { ...updated, isLiked: userLikes.has(updated.id) } };
+    }
+    if (method === 'DELETE') {
+      store.ads.splice(idx, 1);
+      writeAdsStore(store);
+      return { deleted: true };
+    }
+  }
+
+  m = path.match(/^\/api\/ads\/([^/]+)\/impression$/);
+  if (m && method === 'POST') {
+    const id = decodeURIComponent(m[1]);
+    const store = readAdsStore();
+    const idx = store.ads.findIndex((a) => a.id === id);
+    if (idx === -1) throw new StaticFallbackError('Sponsored ad not found.', 404);
+    if (store.ads[idx].status === 'active') {
+      store.ads[idx].impressionsCount += 1;
+      writeAdsStore(store);
+    }
+    return { impressionsCount: store.ads[idx].impressionsCount };
+  }
+
+  m = path.match(/^\/api\/ads\/([^/]+)\/click$/);
+  if (m && method === 'POST') {
+    const id = decodeURIComponent(m[1]);
+    const store = readAdsStore();
+    const idx = store.ads.findIndex((a) => a.id === id);
+    if (idx === -1) throw new StaticFallbackError('Sponsored ad not found.', 404);
+    store.ads[idx].clicksCount += 1;
+    writeAdsStore(store);
+    return { clicksCount: store.ads[idx].clicksCount };
+  }
+
+  m = path.match(/^\/api\/ads\/([^/]+)\/like$/);
+  if (m && method === 'POST') {
+    if (!currentUid) throw new StaticFallbackError('Sign in to like sponsored posts.', 401);
+    const id = decodeURIComponent(m[1]);
+    const store = readAdsStore();
+    const idx = store.ads.findIndex((a) => a.id === id);
+    if (idx === -1) throw new StaticFallbackError('Sponsored ad not found.', 404);
+    const list = new Set(store.likes[currentUid] || []);
+    let liked = false;
+    if (list.has(id)) {
+      list.delete(id);
+      store.ads[idx].likesCount = Math.max(0, store.ads[idx].likesCount - 1);
+    } else {
+      list.add(id);
+      store.ads[idx].likesCount += 1;
+      liked = true;
+    }
+    store.likes[currentUid] = Array.from(list);
+    writeAdsStore(store);
+    return { liked, likesCount: store.ads[idx].likesCount };
   }
 
   if (path === '/api/admin/api-keys' && method === 'GET') {

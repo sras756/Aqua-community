@@ -12,6 +12,7 @@ const { newsletterRoutes } = await import('../server/routes/newsletterRoutes.ts'
 const { mangaRoutes } = await import('../server/routes/mangaRoutes.ts');
 const { publicSystemRoutes } = await import('../server/routes/publicSystemRoutes.ts');
 const { devToolsRoutes } = await import('../server/routes/devToolsRoutes.ts');
+const { adsRoutes } = await import('../server/routes/adsRoutes.ts');
 
 let server: http.Server;
 let baseUrl = '';
@@ -20,16 +21,25 @@ const originalFetch = globalThis.fetch;
 
 before(async () => {
   (adminAuth as any).verifyIdToken = async (token: string) => {
-    if (token !== 'test-valid-token') {
-      throw new Error('Invalid token');
+    if (token === 'test-valid-token') {
+      return {
+        uid: 'uid_creator_test',
+        email: 'creator@example.com',
+        email_verified: true,
+        name: 'Test Creator',
+        picture: '',
+      };
     }
-    return {
-      uid: 'uid_creator_test',
-      email: 'creator@example.com',
-      email_verified: true,
-      name: 'Test Creator',
-      picture: '',
-    };
+    if (token === 'test-other-token') {
+      return {
+        uid: 'uid_other_test',
+        email: 'other@example.com',
+        email_verified: true,
+        name: 'Other User',
+        picture: '',
+      };
+    }
+    throw new Error('Invalid token');
   };
 
   const app = express();
@@ -38,6 +48,7 @@ before(async () => {
   app.use('/api', mangaRoutes);
   app.use('/api', publicSystemRoutes);
   app.use('/api', devToolsRoutes);
+  app.use('/api', adsRoutes);
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -278,5 +289,114 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
     const cachedData = (await cachedRes.json()) as any;
     assert.equal(cachedData.cached, true);
     assert.equal(cachedData.scores.performance, 98);
+  });
+
+  it('creates, filters, tracks, pauses, and deletes native sponsored ad posts with owner authorization', async () => {
+    // Reject unsafe destination URL
+    const badRes = await fetch(`${baseUrl}/api/ads`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-valid-token',
+      },
+      body: JSON.stringify({
+        sponsorName: 'Aqua Studio',
+        title: 'Bad link test',
+        body: 'Should fail javascript URL validation.',
+        destinationUrl: 'javascript:alert(1)',
+        ctaLabel: 'Visit',
+      }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Create active sponsored ad targeted to technology
+    const createRes = await fetch(`${baseUrl}/api/ads`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-valid-token',
+      },
+      body: JSON.stringify({
+        sponsorName: 'Aqua DevKit',
+        title: 'Ship Fast Diagnostics for Static & Full-Stack Web Apps',
+        body: 'Inspect PageSpeed vitals and OSV security advisories right inside Aqua Studio.',
+        destinationUrl: 'https://aqua.example.com/devkit',
+        ctaLabel: 'Try DevKit',
+        division: 'technology',
+        category: 'Developer Tools',
+        status: 'active',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = ((await createRes.json()) as any).ad;
+    assert.equal(created.sponsorName, 'Aqua DevKit');
+    assert.equal(created.division, 'technology');
+
+    // Division filtering returns ad in technology & all, excludes from entertainment
+    const techAdsRes = await fetch(`${baseUrl}/api/ads?status=active&division=technology`);
+    assert.equal(techAdsRes.status, 200);
+    assert.equal(((await techAdsRes.json()) as any).ads.length, 1);
+
+    const entAdsRes = await fetch(`${baseUrl}/api/ads?status=active&division=entertainment`);
+    assert.equal(entAdsRes.status, 200);
+    assert.equal(((await entAdsRes.json()) as any).ads.length, 0);
+
+    // Impression, click, and like tracking
+    const impRes = await fetch(`${baseUrl}/api/ads/${created.id}/impression`, { method: 'POST' });
+    assert.equal(impRes.status, 200);
+    assert.equal(((await impRes.json()) as any).impressionsCount, 1);
+
+    const clickRes = await fetch(`${baseUrl}/api/ads/${created.id}/click`, { method: 'POST' });
+    assert.equal(clickRes.status, 200);
+    assert.equal(((await clickRes.json()) as any).clicksCount, 1);
+
+    const likeRes = await fetch(`${baseUrl}/api/ads/${created.id}/like`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test-valid-token' },
+    });
+    assert.equal(likeRes.status, 200);
+    const likeData = (await likeRes.json()) as any;
+    assert.equal(likeData.liked, true);
+    assert.equal(likeData.likesCount, 1);
+
+    // Other user cannot modify or delete creator's ad
+    const forbiddenPatch = await fetch(`${baseUrl}/api/ads/${created.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-other-token',
+      },
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    assert.equal(forbiddenPatch.status, 403);
+
+    // Owner pauses ad -> removed from active feed list, still in mine=1
+    const pauseRes = await fetch(`${baseUrl}/api/ads/${created.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test-valid-token',
+      },
+      body: JSON.stringify({ status: 'paused' }),
+    });
+    assert.equal(pauseRes.status, 200);
+    assert.equal(((await pauseRes.json()) as any).ad.status, 'paused');
+
+    const activeAfterPause = await fetch(`${baseUrl}/api/ads?status=active&division=technology`);
+    assert.equal(((await activeAfterPause.json()) as any).ads.length, 0);
+
+    const mineRes = await fetch(`${baseUrl}/api/ads?mine=1&status=all`, {
+      headers: { Authorization: 'Bearer test-valid-token' },
+    });
+    assert.equal(mineRes.status, 200);
+    assert.equal(((await mineRes.json()) as any).ads.length, 1);
+
+    // Delete ad
+    const delRes = await fetch(`${baseUrl}/api/ads/${created.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer test-valid-token' },
+    });
+    assert.equal(delRes.status, 200);
+    assert.equal(((await delRes.json()) as any).deleted, true);
   });
 });

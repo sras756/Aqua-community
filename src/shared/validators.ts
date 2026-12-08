@@ -311,3 +311,37 @@ export const supportTicketSchema = z.object({
   category: z.string().trim().min(2).max(60),
   message: z.string().trim().min(10).max(4000),
 });
+
+export const createSponsoredAdSchema = z.object({
+  sponsorName: z.string().trim().min(2, 'Sponsor name must be at least 2 characters').max(80),
+  title: z.string().trim().min(3, 'Headline must be at least 3 characters').max(160),
+  body: z.string().trim().min(5, 'Ad copy must be at least 5 characters').max(4000),
+  mediaUrl: safeOptionalUrlSchema,
+  destinationUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => isSafeHttpUrl(val), 'Destination URL must start with http:// or https://'),
+  ctaLabel: z.string().trim().min(2, 'CTA label required').max(32).default('Learn More'),
+  division: z.enum(['all', 'entertainment', 'technology']).default('all'),
+  category: z.string().trim().max(50).default(''),
+  status: z.enum(['active', 'paused']).default('active'),
+});
+
+export const updateSponsoredAdSchema = z.object({
+  sponsorName: z.string().trim().min(2).max(80).optional(),
+  title: z.string().trim().min(3).max(160).optional(),
+  body: z.string().trim().min(5).max(4000).optional(),
+  mediaUrl: safeOptionalUrlSchema.optional(),
+  destinationUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => isSafeHttpUrl(val), 'Destination URL must start with http:// or https://')
+    .optional(),
+  ctaLabel: z.string().trim().min(2).max(32).optional(),
+  division: z.enum(['all', 'entertainment', 'technology']).optional(),
+  category: z.string().trim().max(50).optional(),
+  status: z.enum(['active', 'paused']).optional(),
+});
+

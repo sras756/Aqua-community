@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface GoogleSignInButtonProps {
-  onClick: () => void;
+  onClick: () => unknown | Promise<unknown>;
   disabled?: boolean;
   label?: string;
   className?: string;
@@ -13,11 +13,25 @@ export function GoogleSignInButton({
   label = 'Sign in with Google',
   className = '',
 }: GoogleSignInButtonProps) {
+  const [pending, setPending] = useState(false);
+
+  const handleClick = async () => {
+    if (disabled || pending) return;
+    setPending(true);
+    try {
+      await Promise.resolve(onClick());
+    } catch (err) {
+      console.warn('Google sign-in action did not complete:', err);
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={disabled}
+      onClick={handleClick}
+      disabled={disabled || pending}
       className={`gsi-material-button ${className}`}
     >
       <div className="gsi-material-button-content-wrapper">

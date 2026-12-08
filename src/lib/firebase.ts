@@ -212,6 +212,31 @@ for (const scope of SCOPES) {
 }
 
 let cachedDriveAccessToken: string | null = null;
+let activeGooglePopupPromise: Promise<{
+  user: User;
+  driveAccessToken: string | null;
+} | null> | null = null;
+
+function isPopupDismissedError(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code || '';
+  return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
+}
+
+function formatPopupAuthError(err: unknown): Error {
+  const code = (err as { code?: string } | null)?.code || '';
+  if (code === 'auth/popup-blocked') {
+    return new Error('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return new Error('This domain is not authorized for Firebase Google Sign-In. Add it in Firebase Console → Authentication → Settings.');
+  }
+  if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
+    return new Error(
+      'That Google account is already linked to an existing Aqua profile. Sign out of your guest session first, then sign in with Google directly.',
+    );
+  }
+  return err instanceof Error ? err : new Error('Unable to complete Google Sign-In.');
+}
 
 if (auth) {
   onAuthStateChanged(auth, (user) => {
@@ -224,20 +249,37 @@ if (auth) {
 export async function signInWithGoogle(): Promise<{
   user: User;
   driveAccessToken: string | null;
-}> {
+} | null> {
   if (!auth) {
     throw new Error(
       firebaseInitError ||
         'Firebase configuration is missing. Configure VITE_FIREBASE_API_KEY and related Firebase env vars.',
     );
   }
-  const result = await signInWithPopup(auth, googleProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  cachedDriveAccessToken = credential?.accessToken || null;
-  return {
-    user: result.user,
-    driveAccessToken: cachedDriveAccessToken,
-  };
+  if (activeGooglePopupPromise) {
+    return activeGooglePopupPromise;
+  }
+
+  activeGooglePopupPromise = (async () => {
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      cachedDriveAccessToken = credential?.accessToken || null;
+      return {
+        user: result.user,
+        driveAccessToken: cachedDriveAccessToken,
+      };
+    } catch (err: unknown) {
+      if (isPopupDismissedError(err)) {
+        return null;
+      }
+      throw formatPopupAuthError(err);
+    } finally {
+      activeGooglePopupPromise = null;
+    }
+  })();
+
+  return activeGooglePopupPromise;
 }
 
 export async function signInAnonymouslyUser(): Promise<{ user: User }> {
@@ -255,7 +297,7 @@ export async function signInAnonymouslyUser(): Promise<{ user: User }> {
 export async function linkAnonymousToGoogle(): Promise<{
   user: User;
   driveAccessToken: string | null;
-}> {
+} | null> {
   if (!auth) {
     throw new Error(
       firebaseInitError ||
@@ -263,32 +305,34 @@ export async function linkAnonymousToGoogle(): Promise<{
     );
   }
   const current = auth.currentUser;
-  if (!current) {
+  if (!current || !current.isAnonymous) {
     return signInWithGoogle();
   }
-  if (!current.isAnonymous) {
-    return signInWithGoogle();
+  if (activeGooglePopupPromise) {
+    return activeGooglePopupPromise;
   }
-  try {
-    const result = await linkWithPopup(current, googleProvider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    cachedDriveAccessToken = credential?.accessToken || null;
-    await result.user.reload().catch(() => {});
-    return {
-      user: result.user,
-      driveAccessToken: cachedDriveAccessToken,
-    };
-  } catch (err: any) {
-    if (
-      err?.code === 'auth/credential-already-in-use' ||
-      err?.code === 'auth/email-already-in-use'
-    ) {
-      throw new Error(
-        'That Google account is already linked to an existing Aqua profile. Sign out of your guest session first, then sign in with Google directly.',
-      );
+
+  activeGooglePopupPromise = (async () => {
+    try {
+      const result = await linkWithPopup(current, googleProvider);
+      const credential = GoogleAuthProvider.credentialFromResult(result);
+      cachedDriveAccessToken = credential?.accessToken || null;
+      await result.user.reload().catch(() => {});
+      return {
+        user: result.user,
+        driveAccessToken: cachedDriveAccessToken,
+      };
+    } catch (err: unknown) {
+      if (isPopupDismissedError(err)) {
+        return null;
+      }
+      throw formatPopupAuthError(err);
+    } finally {
+      activeGooglePopupPromise = null;
     }
-    throw err;
-  }
+  })();
+
+  return activeGooglePopupPromise;
 }
 
 export async function signOutUser(): Promise<void> {

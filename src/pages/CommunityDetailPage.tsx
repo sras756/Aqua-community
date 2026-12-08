@@ -6,8 +6,9 @@ import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
 import { POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
-import type { Community, Post } from '../shared/types';
+import type { Community, Post, SponsoredAdPost } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
+import { SponsoredAdCard } from '../components/feed/SponsoredAdCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ReportModal } from '../components/ui/ReportModal';
 import { SeoHead } from '../components/seo/SeoHead';
@@ -26,6 +27,8 @@ export function CommunityDetailPage() {
   const [community, setCommunity] = useState<Community | null>(null);
   const [moderators, setModerators] = useState<ModeratorInfo[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
+  const [ads, setAds] = useState<SponsoredAdPost[]>([]);
+  const [hiddenAdIds, setHiddenAdIds] = useState<string[]>([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
   const [flairFilter, setFlairFilter] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | PostType>('all');
@@ -46,6 +49,14 @@ export function CommunityDetailPage() {
       setCommunity(comData.community);
       setModerators(comData.moderators || []);
       setPosts(feedData.posts || []);
+
+      if (comData.community?.division) {
+        apiFetch<{ ads: SponsoredAdPost[] }>(
+          `/api/ads?status=active&division=${encodeURIComponent(comData.community.division)}`,
+        )
+          .then((adsData) => setAds(adsData.ads || []))
+          .catch(() => setAds([]));
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to load community');
     } finally {
@@ -352,18 +363,45 @@ export function CommunityDetailPage() {
               );
             }
 
+            const visibleAds = ads.filter((a) => !hiddenAdIds.includes(a.id));
+
             return (
               <div className="space-y-4">
-                {visiblePosts.map((post) => (
-                  <PostCard
-                    key={post.id}
-                    post={post}
-                    compact
-                    onUpdated={(next) =>
-                      setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
-                    }
-                  />
-                ))}
+                {visiblePosts.map((post, idx) => {
+                  const slotIndex =
+                    visiblePosts.length === 1 && idx === 0
+                      ? 0
+                      : idx === 1
+                      ? 0
+                      : idx > 1 && (idx - 1) % 6 === 0
+                      ? Math.floor((idx - 1) / 6)
+                      : -1;
+                  const slotAd = slotIndex >= 0 && slotIndex < visibleAds.length ? visibleAds[slotIndex] : null;
+
+                  return (
+                    <React.Fragment key={post.id}>
+                      <PostCard
+                        post={post}
+                        compact
+                        onUpdated={(next) =>
+                          setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                        }
+                      />
+                      {slotAd && (
+                        <SponsoredAdCard
+                          ad={slotAd}
+                          compact
+                          onUpdated={(nextAd) =>
+                            setAds((prev) => prev.map((a) => (a.id === nextAd.id ? nextAd : a)))
+                          }
+                          onDismiss={(adId) =>
+                            setHiddenAdIds((prev) => (prev.includes(adId) ? prev : [...prev, adId]))
+                          }
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             );
           })()}

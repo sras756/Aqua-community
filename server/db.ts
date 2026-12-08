@@ -484,6 +484,39 @@ CREATE TABLE IF NOT EXISTS public_system_profiles (
 );
 
 CREATE INDEX IF NOT EXISTS idx_public_system_dir ON public_system_profiles(show_in_directory, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS sponsored_posts (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  owner_username TEXT NOT NULL DEFAULT '',
+  owner_display_name TEXT NOT NULL DEFAULT '',
+  owner_avatar_url TEXT NOT NULL DEFAULT '',
+  sponsor_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  media_url TEXT NOT NULL DEFAULT '',
+  destination_url TEXT NOT NULL,
+  cta_label TEXT NOT NULL DEFAULT 'Learn More',
+  division TEXT NOT NULL DEFAULT 'all',
+  category TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active',
+  impressions_count INTEGER NOT NULL DEFAULT 0,
+  clicks_count INTEGER NOT NULL DEFAULT 0,
+  likes_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sponsored_posts_status_div ON sponsored_posts(status, division, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sponsored_posts_owner ON sponsored_posts(owner_uid, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS sponsored_post_likes (
+  user_uid TEXT NOT NULL,
+  ad_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_uid, ad_id),
+  FOREIGN KEY (ad_id) REFERENCES sponsored_posts(id) ON DELETE CASCADE
+);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

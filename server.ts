@@ -18,6 +18,7 @@ import { docsRoutes } from './server/routes/docsRoutes.ts';
 import { newsletterRoutes } from './server/routes/newsletterRoutes.ts';
 import { mangaRoutes } from './server/routes/mangaRoutes.ts';
 import { publicSystemRoutes } from './server/routes/publicSystemRoutes.ts';
+import { adsRoutes } from './server/routes/adsRoutes.ts';
 
 dotenv.config();
 
@@ -69,6 +70,7 @@ async function startServer() {
   app.use('/api', newsletterRoutes);
   app.use('/api', mangaRoutes);
   app.use('/api', publicSystemRoutes);
+  app.use('/api', adsRoutes);
   app.use('/api', communityRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', messagingRoutes);

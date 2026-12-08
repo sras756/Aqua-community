@@ -606,4 +606,28 @@ export interface PublicCreatorProfile {
   updatedAt: string;
 }
 
+export type AdPlacementDivision = 'all' | 'entertainment' | 'technology';
+export type SponsoredAdStatus = 'active' | 'paused';
 
+export interface SponsoredAdPost {
+  id: string;
+  ownerUid: string;
+  ownerUsername: string;
+  ownerDisplayName: string;
+  ownerAvatarUrl: string;
+  sponsorName: string;
+  title: string;
+  body: string;
+  mediaUrl: string;
+  destinationUrl: string;
+  ctaLabel: string;
+  division: AdPlacementDivision;
+  category: string;
+  status: SponsoredAdStatus;
+  impressionsCount: number;
+  clicksCount: number;
+  likesCount: number;
+  isLiked?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

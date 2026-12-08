@@ -106,8 +106,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
     setStatusMsg('');
     setBusyAction('google');
     try {
-      await loginWithGoogle();
-      navigate('/');
+      const signedIn = await loginWithGoogle();
+      if (signedIn) {
+        navigate('/');
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to complete Google Sign-In. Please allow popups and try again.');
     } finally {
@@ -137,8 +139,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
     setStatusMsg('');
     setBusyAction('upgrade');
     try {
-      await upgradeWithGoogle();
-      setStatusMsg('Guest session linked to Google. Your watchlists, bookmarks, and activity are preserved.');
+      const linked = await upgradeWithGoogle();
+      if (linked) {
+        setStatusMsg('Guest session linked to Google. Your watchlists, bookmarks, and activity are preserved.');
+      }
     } catch (err: any) {
       setError(err?.message || 'Could not link Google account to this guest session.');
     } finally {
