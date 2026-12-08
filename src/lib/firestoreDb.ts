@@ -4489,3 +4489,122 @@ export async function adminToggleAnnouncement(id: string, body: unknown) {
   }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `announcements/${id}`));
   return { ok: true };
 }
+
+export async function listAnnouncements(): Promise<{ announcements: AnnouncementItem[] }> {
+  const q = query(
+    collection(db, 'announcements'),
+    where('isActive', '==', true),
+    limit(15),
+  );
+  const snap = await getDocs(q).catch((e) =>
+    handleFirestoreError(e, OperationType.LIST, 'announcements'),
+  );
+  const announcements: AnnouncementItem[] = snap.docs
+    .map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        authorUid: String(data.authorUid || ''),
+        title: String(data.title || ''),
+        body: String(data.body || ''),
+        isActive: Boolean(data.isActive),
+        createdAt: toIso(data.createdAt),
+      };
+    })
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return { announcements };
+}
+
+export async function getPublicSystemMeFromFirestore() {
+  const { user } = await getOrCreateCurrentUser();
+  const ps = user.privacy.publicSystem || DEFAULT_PUBLIC_SYSTEM;
+  return {
+    settings: {
+      uid: user.uid,
+      username: user.username || '',
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl || '',
+      creatorFocus: ps.creatorFocus,
+      publicHeadline: ps.publicHeadline || '',
+      showInDirectory: ps.showInDirectory,
+      showWatchlists: ps.showWatchlists,
+      showMangaWorks: ps.showMangaWorks,
+      showShowcaseProjects: ps.showShowcaseProjects,
+      showReputation: ps.showReputation,
+      allowSearchIndexing: ps.allowSearchIndexing,
+      updatedAt: user.createdAt,
+    },
+  };
+}
+
+export async function listPublicDirectoryFromFirestore(params: URLSearchParams) {
+  const focus = (params.get('focus') || '').trim();
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  const usersSnap = await getDocs(
+    query(collection(db, 'users'), where('isSuspended', '==', false), limit(80)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'users'));
+
+  const creators = usersSnap.docs
+    .map((d) => {
+      const u = d.data();
+      return {
+        uid: String(u.uid || d.id),
+        username: String(u.username || ''),
+        displayName: String(u.displayName || 'Aqua Member'),
+        avatarUrl: String(u.avatarUrl || ''),
+        creatorFocus: 'member' as const,
+        publicHeadline: String(u.bio || '').slice(0, 120),
+        showInDirectory: true,
+        showWatchlists: true,
+        showMangaWorks: true,
+        showShowcaseProjects: true,
+        showReputation: true,
+        allowSearchIndexing: true,
+        updatedAt: toIso(u.updatedAt || u.createdAt),
+        isAnonymous: Boolean(u.isAnonymous),
+      };
+    })
+    .filter((c) => {
+      if (c.isAnonymous || !c.username) return false;
+      if (focus && focus !== 'all' && c.creatorFocus !== focus) return false;
+      if (
+        qText &&
+        !c.username.toLowerCase().includes(qText) &&
+        !c.displayName.toLowerCase().includes(qText) &&
+        !c.publicHeadline.toLowerCase().includes(qText)
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map(({ isAnonymous: _anon, ...rest }) => rest)
+    .slice(0, 50);
+
+  return { creators };
+}
+
+export async function getPublicUserFeedFromFirestore(uidOrUsername: string) {
+  const data = await getUserProfileByUsername(uidOrUsername);
+  const ps = data.profile.privacy.publicSystem || DEFAULT_PUBLIC_SYSTEM;
+  return {
+    profile: {
+      uid: data.profile.uid,
+      username: data.profile.username || uidOrUsername,
+      displayName: data.profile.displayName,
+      avatarUrl: data.profile.avatarUrl || '',
+      creatorFocus: ps.creatorFocus,
+      publicHeadline: ps.publicHeadline || data.profile.bio || '',
+      showInDirectory: ps.showInDirectory,
+      showWatchlists: ps.showWatchlists,
+      showMangaWorks: ps.showMangaWorks,
+      showShowcaseProjects: ps.showShowcaseProjects,
+      showReputation: ps.showReputation,
+      allowSearchIndexing: ps.allowSearchIndexing,
+      updatedAt: data.profile.createdAt,
+    },
+    mangaWorks: [],
+    watchlists: ps.showWatchlists ? data.watchlists : [],
+    projects: ps.showShowcaseProjects ? data.projects : [],
+  };
+}
+

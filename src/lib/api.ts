@@ -40,6 +40,7 @@ import {
   listMyReports,
   listMyWatchlists,
   listNotifications,
+  listAnnouncements,
   listProjects,
   markAllNotificationsRead,
   markNotificationRead,
@@ -63,6 +64,7 @@ import {
   updateWatchlistItem,
   votePoll,
 } from './firestoreDb';
+import { handleStaticFallback, StaticFallbackError } from './staticFallback';
 
 export class ApiError extends Error {
   status: number;
@@ -141,6 +143,7 @@ async function dispatchFirestoreRoute(
   if (path === '/api/search/corpus' && method === 'GET') return getSemanticSearchCorpus();
   if (path === '/api/platform-stats' && method === 'GET') return getPlatformStats();
   if (path === '/api/leaderboard' && method === 'GET') return getLeaderboard();
+  if (path === '/api/announcements' && method === 'GET') return listAnnouncements();
 
   // Posts, Votes, Polls, Reactions, Bookmarks, Comments
   if (path === '/api/posts' && method === 'POST') return createPost(body);
@@ -229,10 +232,40 @@ async function dispatchFirestoreRoute(
   return undefined;
 }
 
+let sessionBackendMissing = false;
+
+export function isStaticHostingMode(): boolean {
+  const configuredBase = String(import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (configuredBase) return false;
+  if (sessionBackendMissing) return true;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app')) {
+    return false;
+  }
+  return (
+    host.endsWith('.github.io') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.vercel.app') ||
+    host.endsWith('.pages.dev')
+  );
+}
+
 function resolveServerUrl(path: string): string {
   const base = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
   if (!base) return path;
   return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`;
+}
+
+async function runStaticFallback<T>(path: string, options: RequestInit): Promise<T> {
+  try {
+    return (await handleStaticFallback(path, options)) as T;
+  } catch (err: any) {
+    if (err instanceof StaticFallbackError) {
+      throw new ApiError(err.message, err.status);
+    }
+    throw new ApiError(err?.message || 'Static fallback operation failed', 400);
+  }
 }
 
 export async function apiFetch<T>(
@@ -249,6 +282,10 @@ export async function apiFetch<T>(
       throw new ApiError(err.message, err.status);
     }
     throw new ApiError(err?.message || 'Firestore operation failed', 400);
+  }
+
+  if (isStaticHostingMode()) {
+    return runStaticFallback<T>(path, options);
   }
 
   const { requireDriveToken, headers: customHeaders, ...rest } = options;
@@ -286,6 +323,10 @@ export async function apiFetch<T>(
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
+    if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
+      sessionBackendMissing = true;
+      return runStaticFallback<T>(path, options);
+    }
     let errMsg = `Request failed (${res.status})`;
     if (contentType.includes('application/json')) {
       const data = await res.json().catch(() => null);
@@ -309,10 +350,8 @@ export async function apiFetch<T>(
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new ApiError(
-      'This feature requires a running backend API server (received an unexpected non-JSON response).',
-      res.status >= 400 ? res.status : 502,
-    );
+    sessionBackendMissing = true;
+    return runStaticFallback<T>(path, options);
   }
 }
 
@@ -337,6 +376,12 @@ export async function uploadMediaFile(file: File): Promise<{
   sizeBytes: number;
   name: string;
 }> {
+  if (isStaticHostingMode()) {
+    throw new ApiError(
+      'Direct file uploads require a connected Aqua backend server (VITE_API_BASE_URL). Paste an HTTPS image URL directly instead.',
+      503,
+    );
+  }
   const idToken = await getFreshIdToken();
   if (!idToken) {
     throw new ApiError('Sign in to upload media.', 401);
@@ -359,6 +404,13 @@ export async function uploadMediaFile(file: File): Promise<{
     body: buffer,
   });
   const contentType = res.headers.get('content-type') || '';
+  if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
+    sessionBackendMissing = true;
+    throw new ApiError(
+      'Direct file uploads require a connected Aqua backend server (VITE_API_BASE_URL). Paste an HTTPS image URL directly instead.',
+      503,
+    );
+  }
   const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
   if (!res.ok) {
     throw new ApiError(data?.error || `Upload failed (${res.status})`, res.status);

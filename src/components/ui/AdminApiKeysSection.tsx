@@ -23,7 +23,7 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, isStaticHostingMode } from '../../lib/api';
 import { getFreshIdToken } from '../../lib/firebase';
 import { timeAgo } from '../../lib/format';
 
@@ -145,7 +145,14 @@ export function AdminApiKeysSection() {
     payload: string;
   } | null>(null);
 
+  const [staticModeNotice, setStaticModeNotice] = useState(false);
+
   const loadData = useCallback(async () => {
+    if (isStaticHostingMode()) {
+      setStaticModeNotice(true);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -153,7 +160,9 @@ export function AdminApiKeysSection() {
         keys: ApiKeyMetadata[];
         auditLogs: ApiAuditLogEntry[];
         stats?: ApiKeyOverviewStats;
+        staticMode?: boolean;
       }>('/api/admin/api-keys?logLimit=80');
+      setStaticModeNotice(Boolean(data.staticMode));
       setKeys(data.keys || []);
       setAuditLogs(data.auditLogs || []);
       setStats(data.stats || null);
@@ -495,6 +504,21 @@ export function AdminApiKeysSection() {
       setTesterRunning(false);
     }
   };
+
+  if (staticModeNotice) {
+    return (
+      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+          <KeyRound className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+          <span>REST API Keys (AI Assistant Access)</span>
+        </h2>
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          This static site deployment is running without a connected Node.js backend server. Deploy the Aqua server (e.g. Cloud Run) and set{' '}
+          <code className="font-mono text-[11px]">VITE_API_BASE_URL</code> in your build environment to manage <code className="font-mono text-[11px]">/api/v1</code> Bearer keys, Swagger docs, and the Claude MCP plugin.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
