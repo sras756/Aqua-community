@@ -327,25 +327,28 @@ export function SearchPage() {
         noIndex={Boolean(activeQuery)}
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+            Semantic &amp; Keyword Discovery
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Search Aqua Community
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {mode === 'semantic'
               ? 'Semantic search powered by Gemini embeddings across post discussions and community descriptions.'
               : 'Exact keyword search across posts, communities, members, and Developer Showcase projects.'}
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-[#070b12]">
           <button
             type="button"
             onClick={() => handleModeSwitch('semantic')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               mode === 'semantic'
-                ? 'bg-white text-sky-700 shadow-xs dark:bg-slate-900 dark:text-sky-400'
+                ? 'bg-white text-sky-700 shadow-xs dark:bg-[#0d1420] dark:text-sky-400'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -357,7 +360,7 @@ export function SearchPage() {
             onClick={() => handleModeSwitch('keyword')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
               mode === 'keyword'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -383,7 +386,7 @@ export function SearchPage() {
                 ? 'Ask by meaning or topic (e.g. "cozy slice of life anime" or "building pixel RPGs in Godot")...'
                 : 'Search posts, communities, @users, or tech stacks...'
             }
-            className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
           />
         </div>
         <button
@@ -410,7 +413,7 @@ export function SearchPage() {
               className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                 division === key
                   ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0d1420] dark:text-slate-400 dark:hover:bg-slate-800'
               }`}
             >
               {label}
@@ -439,7 +442,7 @@ export function SearchPage() {
               }}
               disabled={indexing || loading}
               title="Rebuild Gemini semantic index from latest Firestore posts and communities"
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <RefreshCw className={`h-3 w-3 ${indexing ? 'animate-spin' : ''}`} />
               Re-index
@@ -461,7 +464,7 @@ export function SearchPage() {
             onClick={() => setTab(key)}
             className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
               tab === key
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
@@ -481,7 +484,7 @@ export function SearchPage() {
               <button
                 type="button"
                 onClick={() => handleModeSwitch('keyword')}
-                className="rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+                className="rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#0d1420] dark:text-red-300"
               >
                 Use Keyword Search
               </button>
@@ -493,7 +496,7 @@ export function SearchPage() {
                   ? void runSearch(activeQuery, mode, division)
                   : void syncSemanticIndex(false)
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#0d1420] dark:text-red-300"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Retry
             </button>
@@ -506,7 +509,7 @@ export function SearchPage() {
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
             />
           ))}
         </div>
@@ -571,7 +574,7 @@ export function SearchPage() {
               <Link
                 key={c.id}
                 to={`/c/${c.slug}`}
-                className="rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -604,7 +607,7 @@ export function SearchPage() {
               <Link
                 key={u.uid}
                 to={`/u/${u.username}`}
-                className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
               >
                 <p className="font-semibold text-slate-900 dark:text-slate-100">{u.displayName}</p>
                 <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -630,7 +633,7 @@ export function SearchPage() {
             <Link
               key={pr.id}
               to={`/u/${pr.ownerUsername}?tab=projects`}
-              className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+              className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
             >
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {pr.status} · @{pr.ownerUsername}

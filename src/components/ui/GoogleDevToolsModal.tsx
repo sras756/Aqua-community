@@ -17,8 +17,10 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiFetch } from '../../lib/api';
+import { PSI_API_KEY_STORAGE } from '../dev/PageSpeedAnalyzer';
 import { isSafeHttpUrl } from '../../shared/validators';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -459,12 +461,15 @@ export function GoogleDevToolsModal({
     setPsiError('');
     setPsiResult(null);
     try {
+      const savedPsiKey =
+        typeof window !== 'undefined' ? window.localStorage.getItem(PSI_API_KEY_STORAGE) || '' : '';
       const data = await apiFetch<PageSpeedResponse>('/api/dev-tools/pagespeed', {
         method: 'POST',
         body: JSON.stringify({
           url: psiUrl.trim(),
           strategy: psiStrategy,
           forceRefresh,
+          ...(savedPsiKey.trim() ? { apiKey: savedPsiKey.trim() } : {}),
         }),
       });
       setPsiResult(data);
@@ -645,13 +650,23 @@ export function GoogleDevToolsModal({
           {/* Tab 1: PageSpeed & Direct Probe */}
           {activeTab === 'pagespeed' && (
             <div className="space-y-4">
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Audits public websites with{' '}
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  Google PageSpeed Insights v5
-                </span>{' '}
-                (6h server-cached) and automatically falls back to a live Direct HTTP, Security &amp; SEO Probe if shared daily quota is reached.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <p>
+                  Audits public websites with{' '}
+                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                    Google PageSpeed Insights v5
+                  </span>{' '}
+                  (6h cached) with optional API key support on the full PageSpeed page.
+                </p>
+                <Link
+                  to="/pagespeed"
+                  onClick={onClose}
+                  className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline shrink-0 dark:text-sky-400"
+                >
+                  Open PageSpeed Lab
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
 
               <form onSubmit={handleRunPageSpeed} className="space-y-3">
                 <div className="flex flex-col gap-2 sm:flex-row">

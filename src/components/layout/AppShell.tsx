@@ -6,7 +6,9 @@ import {
   BookOpen,
   Compass,
   FolderGit2,
+  Gauge,
   Home,
+  Layers,
   LogOut,
   Megaphone,
   Menu,
@@ -20,6 +22,7 @@ import {
   Trophy,
   Tv,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -31,6 +34,14 @@ import { AquaLogo } from '../ui/AquaLogo';
 import { CommandPalette } from '../ui/CommandPalette';
 import { OnboardingModal } from '../ui/OnboardingModal';
 import { SidebarNewsletter } from './SidebarNewsletter';
+
+interface SidebarItem {
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  badge?: number;
+  end?: boolean;
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
@@ -51,31 +62,87 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const sidebarItems = [
-    { to: '/', label: 'Home Feed', icon: Home },
+  const discoverItems: SidebarItem[] = [
+    { to: '/', label: 'Home Feed', icon: Home, end: true },
     { to: '/explore', label: 'Explore', icon: Compass },
     { to: '/manga', label: 'Manga & Read', icon: BookOpen },
+    { to: '/collections', label: 'Collections', icon: Layers },
     { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
-    { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
-    { to: '/ads', label: 'Sponsored Ads', icon: Megaphone },
     { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     { to: '/search', label: 'Search', icon: Search },
-    ...(profile?.username
-      ? [
-          { to: `/u/${profile.username}?tab=watchlists`, label: 'Watchlists', icon: Tv },
-          { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark },
-          { to: '/messages', label: 'Messages', icon: MessageCircle },
-          { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-          { to: '/settings', label: 'Settings', icon: Settings },
-        ]
-      : []),
   ];
 
+  const studioItems: SidebarItem[] = [
+    { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
+    { to: '/pagespeed', label: 'PageSpeed Lab', icon: Gauge },
+    { to: '/payments', label: 'Payments & Wallet', icon: Wallet },
+    { to: '/ads', label: 'Sponsored Ads', icon: Megaphone },
+  ];
+
+  const personalItems: SidebarItem[] = profile?.username
+    ? [
+        { to: `/u/${profile.username}?tab=watchlists`, label: 'Watchlists', icon: Tv },
+        { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark },
+        { to: '/messages', label: 'Messages', icon: MessageCircle },
+        { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
+        { to: '/settings', label: 'Settings', icon: Settings },
+      ]
+    : [];
+
+  const renderSidebarGroup = (heading: string, items: SidebarItem[]) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="space-y-0.5">
+        <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+          {heading}
+        </p>
+        {items.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `group flex items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors ${
+                  isActive
+                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 transition-colors ${
+                        isActive
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge ? (
+                    <span className="font-mono text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </NavLink>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50/80 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen bg-[#f6f8fb] text-slate-900 dark:bg-[#070b12] dark:text-slate-100">
       {/* Strictly 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white/90 backdrop-blur-md dark:border-slate-800/90 dark:bg-slate-900/90">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0d1420]/85">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
           {/* Zone 1: Single-line Brand Title */}
           <div className="flex items-center gap-3">
@@ -97,12 +164,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Zone 2: 5 concise single-line text links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
             <NavLink
               to="/"
               end
               className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
@@ -112,7 +179,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/explore"
               className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
@@ -122,7 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/newspaper"
               className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
@@ -132,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/c"
               className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
@@ -142,7 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               to="/showcase"
               className={({ isActive }) =>
-                `whitespace-nowrap shrink-0 transition-colors hover:text-slate-900 dark:hover:text-white ${
+                `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
@@ -159,7 +226,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => navigate('/submit')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
               >
                 <Plus className="h-4 w-4" />
                 <span>Create Post</span>
@@ -167,7 +234,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <Link
                 to="/login"
-                className="inline-flex items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+                className="inline-flex items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
               >
                 Sign In
               </Link>
@@ -180,70 +247,51 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Left Workspace Sidebar */}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 dark:bg-slate-950' : 'hidden'
+            mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 dark:bg-[#070b12]' : 'hidden'
           } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:max-h-[calc(100vh-7rem)] lg:w-60 lg:overflow-y-auto lg:bg-transparent lg:p-0 lg:pr-1`}
         >
           <div className="flex h-full flex-col justify-between">
-            <div className="space-y-1">
-              {sidebarItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                          isActive
-                            ? 'bg-sky-50/90 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                            : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white'
-                        }`
-                      }
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </span>
-                    {'badge' in item && item.badge ? (
-                      <span className="font-mono text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400">
-                        {item.badge}
-                      </span>
-                    ) : null}
-                  </NavLink>
-                );
-              })}
-
-              <div className="my-3 border-t border-slate-200 dark:border-slate-800" />
-
+            <div className="space-y-3">
+              {/* Quick Command Trigger */}
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setPaletteOpen(true);
                 }}
-                className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
+                className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-[#0d1420] dark:text-slate-400 dark:hover:border-slate-700 dark:hover:text-slate-200"
               >
-                <span className="flex items-center gap-2.5">
-                  <Search className="h-4 w-4" />
-                  <span>Quick Jump</span>
+                <span className="flex items-center gap-2">
+                  <Search className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Quick Jump...</span>
                 </span>
                 <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">⌘K</span>
               </button>
 
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
-              >
-                {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
-              </button>
+              {renderSidebarGroup('Discover', discoverItems)}
+              {renderSidebarGroup('Studio & Tools', studioItems)}
+              {renderSidebarGroup('Workspace', personalItems)}
+
+              <div className="border-t border-slate-200/80 pt-2 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                >
+                  {theme === 'dark' ? (
+                    <Sun className="h-4 w-4 text-amber-400" />
+                  ) : (
+                    <Moon className="h-4 w-4 text-slate-400" />
+                  )}
+                  <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="mt-4 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="mt-4 space-y-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
               <SidebarNewsletter />
               {profile && (
-                <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-[#0d1420]">
                   <div className="flex items-center justify-between gap-2">
                     <Link
                       to={profile.username ? `/u/${profile.username}` : '/settings'}

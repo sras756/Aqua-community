@@ -119,7 +119,7 @@ export function SidebarNewsletter() {
   return (
     <section
       aria-label="Community Newsletter Signup"
-      className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+      className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">

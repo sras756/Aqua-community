@@ -25,9 +25,9 @@ export function GoogleNewsWidget() {
       }
     } catch (err: any) {
       if (err?.status === 404 || err?.status === 405 || err?.status === 503) {
-        setError('Live news headlines require a connected Aqua backend server (VITE_API_BASE_URL).');
+        setError('Live news headlines are temporarily unavailable.');
       } else {
-        setError(err?.message || 'Unable to load Google News headlines.');
+        setError(err?.message || 'Unable to load news headlines.');
       }
     } finally {
       setLoading(false);
@@ -39,7 +39,7 @@ export function GoogleNewsWidget() {
   }, [loadHeadlines]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1420]">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
           <Newspaper className="h-4 w-4 text-sky-600 dark:text-sky-400" />

@@ -102,9 +102,12 @@ export function CommunitiesPage() {
         title={directoryTitle}
         description="Browse active Aqua Community spaces across anime, manga, global dramas, vibe coding, software engineering, and indie game development."
       />
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#0d1420]">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+            Spaces Directory
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Communities Directory
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
@@ -122,7 +125,7 @@ export function CommunitiesPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -130,12 +133,12 @@ export function CommunitiesPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter communities by name, slug, or topic..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-[#070b12]">
             {(['all', 'entertainment', 'technology'] as const).map((div) => (
               <button
                 key={div}
@@ -143,7 +146,7 @@ export function CommunitiesPage() {
                 onClick={() => setDivision(div)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize whitespace-nowrap shrink-0 ${
                   division === div
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -152,7 +155,7 @@ export function CommunitiesPage() {
             ))}
           </div>
 
-          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-[#070b12]">
             {(['members', 'activity', 'new'] as const).map((s) => (
               <button
                 key={s}
@@ -160,7 +163,7 @@ export function CommunitiesPage() {
                 onClick={() => setSort(s)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize whitespace-nowrap shrink-0 ${
                   sort === s
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -181,7 +184,7 @@ export function CommunitiesPage() {
           <button
             type="button"
             onClick={loadCommunities}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#0d1420] dark:text-red-300"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Retry
           </button>
@@ -191,7 +194,7 @@ export function CommunitiesPage() {
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((n) => (
-            <div key={n} className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+            <div key={n} className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]" />
           ))}
         </div>
       ) : communities.length === 0 && !error ? (
@@ -207,7 +210,7 @@ export function CommunitiesPage() {
             <Link
               key={com.id}
               to={`/c/${com.slug}`}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
             >
               <div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -270,7 +273,7 @@ export function CommunitiesPage() {
                   setFormDivision(nextDiv);
                   setFormCategory(DIVISION_META[nextDiv].categories[0]);
                 }}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 <option value="entertainment">Entertainment</option>
                 <option value="technology">Technology</option>
@@ -284,7 +287,7 @@ export function CommunitiesPage() {
               <select
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 {DIVISION_META[formDivision].categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -314,7 +317,7 @@ export function CommunitiesPage() {
                   }
                 }}
                 placeholder="Vibe Coders Guild"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               />
             </div>
 
@@ -331,7 +334,7 @@ export function CommunitiesPage() {
                 value={formSlug}
                 onChange={(e) => setFormSlug(e.target.value.toLowerCase())}
                 placeholder="vibe-coders"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               />
             </div>
           </div>
@@ -348,7 +351,7 @@ export function CommunitiesPage() {
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
               placeholder="What is this community about?"
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
             />
           </div>
 
@@ -360,7 +363,7 @@ export function CommunitiesPage() {
               <select
                 value={formVisibility}
                 onChange={(e) => setFormVisibility(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 <option value="public">Public (anyone can view)</option>
                 <option value="restricted">Restricted (members post)</option>
@@ -374,7 +377,7 @@ export function CommunitiesPage() {
               <select
                 value={formJoinPolicy}
                 onChange={(e) => setFormJoinPolicy(e.target.value as any)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 <option value="open">Open (instant join)</option>
                 <option value="approval_required">Approval Required</option>

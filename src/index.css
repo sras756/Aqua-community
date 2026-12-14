@@ -7,14 +7,41 @@
     --font-editorial: 'Playfair Display', Georgia, Cambria, serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --aqua-canvas: #f6f8fb;
+    --aqua-surface: #ffffff;
+    --aqua-surface-muted: #f0f4f9;
+    --aqua-border: #e2e8f0;
+    --aqua-border-strong: #cbd5e1;
+    --aqua-ink: #0f172a;
+    --aqua-ink-muted: #475569;
+    --aqua-accent: #0284c7;
+    --aqua-accent-hover: #0369a1;
+    --aqua-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark {
+    --aqua-canvas: #070b12;
+    --aqua-surface: #0d1420;
+    --aqua-surface-muted: #131c2b;
+    --aqua-border: #1e293b;
+    --aqua-border-strong: #334155;
+    --aqua-ink: #f1f5f9;
+    --aqua-ink-muted: #94a3b8;
+    --aqua-accent: #38bdf8;
+    --aqua-accent-hover: #0ea5e9;
   }
 
   html {
     scroll-behavior: smooth;
+    background-color: var(--aqua-canvas);
+    color: var(--aqua-ink);
   }
 
   body {
     font-family: var(--font-sans);
+    background-color: var(--aqua-canvas);
+    color: var(--aqua-ink);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -23,6 +50,7 @@
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.015em;
   }
 
   code, pre, .font-mono {
@@ -37,6 +65,23 @@
     outline: 2px solid rgb(2 132 199);
     outline-offset: 2px;
   }
+}
+
+.aqua-panel {
+  background-color: var(--aqua-surface);
+  border: 1px solid var(--aqua-border);
+  border-radius: 0.75rem;
+}
+
+.aqua-panel-interactive {
+  background-color: var(--aqua-surface);
+  border: 1px solid var(--aqua-border);
+  border-radius: 0.75rem;
+  transition: border-color 150ms var(--aqua-ease), background-color 150ms var(--aqua-ease), transform 150ms var(--aqua-ease);
+}
+
+.aqua-panel-interactive:hover {
+  border-color: var(--aqua-border-strong);
 }
 
 .tabular-nums {
@@ -88,7 +133,7 @@
 }
 
 .dark .gsi-material-button {
-  background-color: #1e293b;
+  background-color: #131c2b;
   border-color: #334155;
   color: #f8fafc;
 }
@@ -99,7 +144,7 @@
 }
 
 .dark .gsi-material-button:hover:not(:disabled) {
-  background-color: #334155;
+  background-color: #1e293b;
   border-color: #475569;
 }
 

@@ -299,6 +299,12 @@ const pageSpeedSchema = z.object({
   url: z.string().trim().min(4).max(500),
   strategy: z.enum(['mobile', 'desktop']).optional().default('mobile'),
   forceRefresh: z.boolean().optional().default(false),
+  apiKey: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{20,80}$/, 'Invalid Google PageSpeed API key format.')
+    .optional()
+    .or(z.literal('')),
 });
 
 devToolsRoutes.post('/dev-tools/pagespeed', requireAuth, async (req, res) => {
@@ -340,8 +346,9 @@ devToolsRoutes.post('/dev-tools/pagespeed', requireAuth, async (req, res) => {
     endpoint.searchParams.append('category', 'best-practices');
     endpoint.searchParams.append('category', 'seo');
 
-    const rawPsiKey = (process.env.GOOGLE_PAGESPEED_API_KEY || '').trim();
-    const psiKey = rawPsiKey && !rawPsiKey.startsWith('MY_') ? rawPsiKey : '';
+    const rawServerKey = (process.env.GOOGLE_PAGESPEED_API_KEY || '').trim();
+    const userKey = (parsed.data.apiKey || '').trim();
+    const psiKey = userKey || (rawServerKey && !rawServerKey.startsWith('MY_') ? rawServerKey : '');
     if (psiKey) {
       endpoint.searchParams.set('key', psiKey);
     }

@@ -148,7 +148,7 @@ export function SponsoredAdCard({
     <article
       ref={cardRef}
       aria-label={`Sponsored post by ${ad.sponsorName}`}
-      className="rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-300 sm:p-5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-800/80"
+      className="rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-300 sm:p-5 dark:border-slate-800 dark:bg-[#0d1420] dark:hover:border-sky-800/80"
     >
       <div className="flex gap-3 sm:gap-4">
         {/* Left Engagement Rail — matches PostCard rhythm */}
@@ -300,7 +300,7 @@ export function SponsoredAdCard({
 
             {/* Native Destination CTA Strip */}
             {isSafeHttpUrl(ad.destinationUrl) && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/60">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-[#f6f8fb] px-3.5 py-2.5 dark:border-slate-800 dark:bg-[#070b12]">
                 <div className="min-w-0">
                   <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">
                     {destinationHostname || ad.destinationUrl}
@@ -339,10 +339,10 @@ export function SponsoredAdCard({
                 <span>{copiedLink ? 'Link Copied' : 'Share'}</span>
               </button>
               <Link
-                to="/ads"
+                to="/ads?create=1"
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
-                Create Ad
+                Run Sponsored Ad
               </Link>
             </div>
 

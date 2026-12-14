@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import { optionalAuth, requireAuth, type AuthRequest } from '../auth.ts';
 import { sqlite, withTransaction } from '../db.ts';
 import { createSponsoredAdSchema, updateSponsoredAdSchema } from '../../src/shared/validators.ts';
+import { AD_CAMPAIGN_PLANS, type AdCampaignTier } from '../../src/shared/pricing.ts';
+import { chargeUserFeeTx, PaymentError } from './paymentRoutes.ts';
 import type {
   AdPlacementDivision,
   SponsoredAdPost,
@@ -29,6 +31,11 @@ function mapAdRow(row: Record<string, any>, likedIds?: Set<string>): SponsoredAd
       : 'all') as AdPlacementDivision,
     category: String(row.category || ''),
     status: (row.status === 'paused' ? 'paused' : 'active') as SponsoredAdStatus,
+    campaignTier: (['starter', 'spotlight', 'takeover'].includes(row.campaign_tier)
+      ? row.campaign_tier
+      : 'starter') as AdCampaignTier,
+    feePaidCents: Number(row.fee_paid_cents || 0),
+    paymentTransactionId: String(row.payment_transaction_id || ''),
     impressionsCount: Number(row.impressions_count || 0),
     clicksCount: Number(row.clicks_count || 0),
     likesCount: Number(row.likes_count || 0),
@@ -115,6 +122,7 @@ adsRoutes.post('/ads', requireAuth, (req: AuthRequest, res) => {
   const d = parsed.data;
   const now = new Date().toISOString();
   const id = `ad_${crypto.randomBytes(6).toString('hex')}`;
+  const plan = AD_CAMPAIGN_PLANS[d.campaignTier];
 
   const ownerRow = sqlite
     .prepare('SELECT avatar_url FROM users WHERE uid = ?')
@@ -123,36 +131,61 @@ adsRoutes.post('/ads', requireAuth, (req: AuthRequest, res) => {
   const ownerUsername = user.username || user.display_name.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'creator';
   const ownerAvatarUrl = ownerRow?.avatar_url || '';
 
-  sqlite
-    .prepare(
-      `INSERT INTO sponsored_posts (
-        id, owner_uid, owner_username, owner_display_name, owner_avatar_url,
-        sponsor_name, title, body, media_url, destination_url, cta_label,
-        division, category, status, impressions_count, clicks_count, likes_count,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
-    )
-    .run(
-      id,
-      user.uid,
-      ownerUsername,
-      user.display_name,
-      ownerAvatarUrl,
-      d.sponsorName,
-      d.title,
-      d.body,
-      d.mediaUrl || '',
-      d.destinationUrl,
-      d.ctaLabel,
-      d.division,
-      d.category,
-      d.status,
-      now,
-      now,
-    );
+  try {
+    const result = withTransaction(() => {
+      const transaction = chargeUserFeeTx({
+        userUid: user.uid,
+        purpose: 'sponsored_ad',
+        tier: d.campaignTier,
+        targetId: id,
+        description: `Sponsored Ad (${plan.name}): ${d.title.slice(0, 80)}`,
+        paymentMethodId: d.paymentMethodId,
+        googlePayReceipt: d.googlePayReceipt,
+      });
 
-  const created = sqlite.prepare('SELECT * FROM sponsored_posts WHERE id = ?').get(id) as Record<string, any>;
-  return res.status(201).json({ ad: mapAdRow(created) });
+      sqlite
+        .prepare(
+          `INSERT INTO sponsored_posts (
+            id, owner_uid, owner_username, owner_display_name, owner_avatar_url,
+            sponsor_name, title, body, media_url, destination_url, cta_label,
+            division, category, status, campaign_tier, fee_paid_cents, payment_transaction_id,
+            impressions_count, clicks_count, likes_count,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+        )
+        .run(
+          id,
+          user.uid,
+          ownerUsername,
+          user.display_name,
+          ownerAvatarUrl,
+          d.sponsorName,
+          d.title,
+          d.body,
+          d.mediaUrl || '',
+          d.destinationUrl,
+          d.ctaLabel,
+          d.division,
+          d.category,
+          d.status,
+          d.campaignTier,
+          transaction.amountCents,
+          transaction.id,
+          now,
+          now,
+        );
+
+      const created = sqlite.prepare('SELECT * FROM sponsored_posts WHERE id = ?').get(id) as Record<string, any>;
+      return { ad: mapAdRow(created), transaction };
+    });
+
+    return res.status(201).json(result);
+  } catch (err: any) {
+    if (err instanceof PaymentError) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    return res.status(500).json({ error: err?.message || 'Unable to publish sponsored ad.' });
+  }
 });
 
 adsRoutes.patch('/ads/:id', requireAuth, (req: AuthRequest, res) => {

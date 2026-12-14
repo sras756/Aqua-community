@@ -135,7 +135,7 @@ export function NewspaperPage() {
         image={leadStory?.imageUrl || null}
         structuredData={newspaperStructuredData}
       />
-      <div className="rounded-xl border border-stone-200 bg-[#FBF9F5] p-6 text-[#1C1917] shadow-xs sm:p-10 dark:border-slate-800 dark:bg-[#0B1120] dark:text-[#F1F5F9]">
+      <div className="rounded-xl border border-stone-200 bg-[#FBF9F5] p-6 text-[#1C1917] shadow-xs sm:p-10 dark:border-slate-800 dark:bg-[#0d1420] dark:text-[#F1F5F9]">
         {/* Editorial Masthead */}
         <header className="border-b border-stone-300 pb-6 dark:border-slate-700">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3 text-[11px] font-medium uppercase tracking-[0.16em] text-stone-500 dark:border-slate-800 dark:text-slate-400">

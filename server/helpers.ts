@@ -315,6 +315,11 @@ export function mapPostRow(row: Record<string, any>, viewerUid?: string): Post {
     userVote,
     isBookmarked,
     isDeleted: Boolean(row.is_deleted),
+    postTier: (['standard', 'highlighted', 'pinned'].includes(row.post_tier)
+      ? row.post_tier
+      : 'standard') as Post['postTier'],
+    feePaidCents: Number(row.fee_paid_cents || 0),
+    paymentTransactionId: row.payment_transaction_id ? String(row.payment_transaction_id) : undefined,
     editedAt: row.edited_at || null,
     createdAt: row.created_at,
   };

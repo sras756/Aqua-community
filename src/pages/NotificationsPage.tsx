@@ -17,7 +17,7 @@ export function NotificationsPage() {
 
   if (!profile) {
     return (
-      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
+      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-[#0d1420]">
         <SeoHead
           title="Notifications"
           description="Real-time replies, mentions, follows, and moderation updates on Aqua Community."
@@ -98,7 +98,7 @@ export function NotificationsPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+      <div className="flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-[#070b12]">
         {([
           ['all', 'All'],
           ['unread', 'Unread'],
@@ -112,7 +112,7 @@ export function NotificationsPage() {
             onClick={() => setFilter(key)}
             className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
               filter === key
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
@@ -127,7 +127,7 @@ export function NotificationsPage() {
           description="Replies, @mentions, upvotes, new followers, and moderation updates will appear here in real time."
         />
       ) : (
-        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-[#0d1420]">
           {filtered.map((n) => (
             <Link
               key={n.id}

@@ -64,7 +64,7 @@ jobs:
             --port 3000 \
             --set-env-vars "NODE_ENV=production,VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }},VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }},VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }},VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }},VITE_FIREBASE_FIRESTORE_DATABASE_ID=${{ secrets.VITE_FIREBASE_FIRESTORE_DATABASE_ID }},VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }},VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}"
           SERVICE_URL=$(gcloud run services describe "${{ github.event.inputs.service_name }}" --region "${{ github.event.inputs.region }}" --project "$PROJECT_ID" --format='value(status.url)')
-          echo "Cloud Run URL (use as VITE_API_BASE_URL): $SERVICE_URL"
+          echo "Cloud Run service URL: $SERVICE_URL"
           echo "### Cloud Run Deployed" >> "$GITHUB_STEP_SUMMARY"
-          echo "Copy this URL into GitHub Variable \`VITE_API_BASE_URL\`: \`$SERVICE_URL\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Live service URL: \`$SERVICE_URL\`" >> "$GITHUB_STEP_SUMMARY"
 

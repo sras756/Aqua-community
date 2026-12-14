@@ -3,10 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
+  BookOpen,
   Compass,
   FileText,
   FolderGit2,
+  Gauge,
   Home,
+  Layers,
+  Megaphone,
   MessageCircle,
   Moon,
   Newspaper,
@@ -18,16 +22,17 @@ import {
   Tv,
   User,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { apiFetch } from '../../lib/api';
-import type { Community, Post, ShowcaseProject, UserProfile } from '../../shared/types';
+import type { Community, MangaSeries, Post, ShowcaseProject, UserCollection, UserProfile } from '../../shared/types';
 
 interface PaletteItem {
   id: string;
-  section: 'Quick Actions' | 'Communities' | 'Posts' | 'Members' | 'Showcase';
+  section: 'Quick Actions' | 'Manga & Read' | 'Collections' | 'Communities' | 'Posts' | 'Members' | 'Showcase';
   label: string;
   sublabel?: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -52,7 +57,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     communities: Community[];
     users: UserProfile[];
     projects: ShowcaseProject[];
-  }>({ posts: [], communities: [], users: [], projects: [] });
+    manga: MangaSeries[];
+    collections: UserCollection[];
+  }>({ posts: [], communities: [], users: [], projects: [], manga: [], collections: [] });
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -60,7 +67,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     if (open) {
       setQuery('');
       setActiveIndex(0);
-      setResults({ posts: [], communities: [], users: [], projects: [] });
+      setResults({ posts: [], communities: [], users: [], projects: [], manga: [], collections: [] });
       setTimeout(() => inputRef.current?.focus(), 10);
     }
   }, [open]);
@@ -69,7 +76,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     if (!open) return;
     const q = query.trim();
     if (q.length < 2) {
-      setResults({ posts: [], communities: [], users: [], projects: [] });
+      setResults({ posts: [], communities: [], users: [], projects: [], manga: [], collections: [] });
       setSearching(false);
       return;
     }
@@ -78,28 +85,38 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     setSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const data = await apiFetch<{
-          posts: Post[];
-          communities: Community[];
-          users: UserProfile[];
-          projects: ShowcaseProject[];
-        }>(`/api/search?q=${encodeURIComponent(q)}`);
+        const [searchRes, mangaRes, collectionsRes] = await Promise.all([
+          apiFetch<{
+            posts: Post[];
+            communities: Community[];
+            users: UserProfile[];
+            projects: ShowcaseProject[];
+          }>(`/api/search?q=${encodeURIComponent(q)}`),
+          apiFetch<{ series: MangaSeries[] }>(`/api/manga?q=${encodeURIComponent(q)}`).catch(() => ({
+            series: [] as MangaSeries[],
+          })),
+          apiFetch<{ collections: UserCollection[] }>(`/api/collections?q=${encodeURIComponent(q)}`).catch(
+            () => ({ collections: [] as UserCollection[] }),
+          ),
+        ]);
         if (!cancelled) {
           setResults({
-            posts: (data.posts || []).slice(0, 5),
-            communities: (data.communities || []).slice(0, 4),
-            users: (data.users || []).slice(0, 4),
-            projects: (data.projects || []).slice(0, 4),
+            posts: (searchRes.posts || []).slice(0, 5),
+            communities: (searchRes.communities || []).slice(0, 4),
+            users: (searchRes.users || []).slice(0, 4),
+            projects: (searchRes.projects || []).slice(0, 4),
+            manga: (mangaRes.series || []).slice(0, 4),
+            collections: (collectionsRes.collections || []).slice(0, 4),
           });
         }
       } catch {
         if (!cancelled) {
-          setResults({ posts: [], communities: [], users: [], projects: [] });
+          setResults({ posts: [], communities: [], users: [], projects: [], manga: [], collections: [] });
         }
       } finally {
         if (!cancelled) setSearching(false);
       }
-    }, 220);
+    }, 200);
 
     return () => {
       cancelled = true;
@@ -116,16 +133,21 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     const navActions: PaletteItem[] = [
       { id: 'nav-home', section: 'Quick Actions', label: 'Home Feed', sublabel: 'Latest posts across divisions', icon: Home, onSelect: go('/') },
       { id: 'nav-explore', section: 'Quick Actions', label: 'Explore Divisions', sublabel: 'Entertainment & Technology', icon: Compass, onSelect: go('/explore') },
+      { id: 'nav-manga', section: 'Quick Actions', label: 'Manga & Read', sublabel: 'Library, schedule, connectors & artist studio', icon: BookOpen, onSelect: go('/manga') },
+      { id: 'nav-collections', section: 'Quick Actions', label: 'Curated Collections', sublabel: 'Reading lists, project stacks & archives', icon: Layers, onSelect: go('/collections') },
       { id: 'nav-newspaper', section: 'Quick Actions', label: 'Aqua Chronicle Newspaper', sublabel: 'Live Google News & community front page', icon: Newspaper, onSelect: go('/newspaper') },
       { id: 'nav-communities', section: 'Quick Actions', label: 'Communities Directory', sublabel: 'Browse or launch a community', icon: Users, onSelect: go('/c') },
       { id: 'nav-showcase', section: 'Quick Actions', label: 'Developer Showcase', sublabel: 'Published sites, repos & games', icon: FolderGit2, onSelect: go('/showcase') },
+      { id: 'nav-pagespeed', section: 'Quick Actions', label: 'PageSpeed Insights Lab', sublabel: 'Audit Core Web Vitals & Lighthouse scores', icon: Gauge, onSelect: go('/pagespeed') },
+      { id: 'nav-payments', section: 'Quick Actions', label: 'Payments, UPI & Google Wallet', sublabel: 'Cards, Google Pay UPI, billing ledger & Wallet Passes', icon: Wallet, onSelect: go('/payments') },
+      { id: 'nav-ads', section: 'Quick Actions', label: 'Sponsored Ads Studio', sublabel: 'Manage or launch division placements', icon: Megaphone, onSelect: go('/ads') },
       { id: 'nav-leaderboard', section: 'Quick Actions', label: 'Leaderboard & Ranks', sublabel: 'Top contributors, communities & badges', icon: Trophy, onSelect: go('/leaderboard') },
-      { id: 'nav-search', section: 'Quick Actions', label: 'Full Search Page', sublabel: 'Unified search across Aqua Community', icon: Search, onSelect: go(query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search') },
+      { id: 'nav-search', section: 'Quick Actions', label: 'Full Search Page', sublabel: 'Semantic & keyword search across Aqua Community', icon: Search, onSelect: go(query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search') },
       { id: 'act-submit', section: 'Quick Actions', label: 'Create Post', sublabel: 'Discussion, Vibe Prompt, Code or Devlog', icon: Plus, onSelect: go('/submit') },
       ...(profile?.username
         ? [
             { id: 'nav-watchlist', section: 'Quick Actions' as const, label: 'My Watchlists', sublabel: 'Track anime, manga & dramas', icon: Tv, onSelect: go(`/u/${profile.username}?tab=watchlists`) },
-            { id: 'nav-bookmarks', section: 'Quick Actions' as const, label: 'Bookmarks', sublabel: 'Saved threads', icon: Bookmark, onSelect: go('/bookmarks') },
+            { id: 'nav-bookmarks', section: 'Quick Actions' as const, label: 'Bookmarks', sublabel: 'Saved threads & Markdown export', icon: Bookmark, onSelect: go('/bookmarks') },
             { id: 'nav-messages', section: 'Quick Actions' as const, label: 'Messages', sublabel: 'Direct & group chats', icon: MessageCircle, onSelect: go('/messages') },
             { id: 'nav-notifications', section: 'Quick Actions' as const, label: 'Notifications', sublabel: 'Replies, mentions & votes', icon: Bell, onSelect: go('/notifications') },
             { id: 'nav-settings', section: 'Quick Actions' as const, label: 'Account Settings', sublabel: 'Profile, privacy & preferences', icon: Settings, onSelect: go('/settings') },
@@ -151,7 +173,25 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
             a.label.toLowerCase().includes(qLower) ||
             (a.sublabel || '').toLowerCase().includes(qLower),
         )
-      : navActions.slice(0, 8);
+      : navActions.slice(0, 10);
+
+    const mangaItems: PaletteItem[] = results.manga.map((m) => ({
+      id: `manga-${m.id}`,
+      section: 'Manga & Read',
+      label: m.title,
+      sublabel: `${m.format} · ${m.status} · ${m.chaptersCount} chapters`,
+      icon: BookOpen,
+      onSelect: go(`/manga/${m.slug}`),
+    }));
+
+    const collectionItems: PaletteItem[] = results.collections.map((c) => ({
+      id: `col-${c.id}`,
+      section: 'Collections',
+      label: c.title,
+      sublabel: `${c.itemsCount} items · by @${c.ownerUsername}`,
+      icon: Layers,
+      onSelect: go(`/collections?id=${encodeURIComponent(c.id)}`),
+    }));
 
     const communityItems: PaletteItem[] = results.communities.map((c) => ({
       id: `com-${c.id}`,
@@ -190,6 +230,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     }));
 
     return [
+      ...mangaItems,
+      ...collectionItems,
       ...communityItems,
       ...postItems,
       ...userItems,
@@ -234,18 +276,18 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/60 px-4 pt-20 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/65 px-4 pt-16 sm:pt-20 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0d1420]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-          <Search className="h-4 w-4 shrink-0 text-slate-400" />
+        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+          <Search className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
           <input
             ref={inputRef}
             type="text"
@@ -254,7 +296,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Search posts, c/communities, @members, projects, or jump..."
+            placeholder="Search posts, manga, collections, c/communities, @members, or jump..."
             className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
           />
           {searching && (

@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { computeBanOutcome, evaluatePostPolicy, formatBanDurationRemaining } from '../shared/policyEngine';
+import { POST_PUBLISH_PLANS, type PostPublishTier } from '../shared/pricing';
 import { getUserPolicyStatus } from '../shared/ranks';
 import {
   communitySlugSchema,
@@ -327,6 +328,11 @@ function mapPostDoc(
     userVote: ctx?.userVote ?? 0,
     isBookmarked: Boolean(ctx?.isBookmarked),
     isDeleted: Boolean(data.isDeleted),
+    postTier: (['standard', 'highlighted', 'pinned'].includes(data.postTier)
+      ? data.postTier
+      : 'standard') as Post['postTier'],
+    feePaidCents: Number(data.feePaidCents || 0),
+    paymentTransactionId: data.paymentTransactionId ? String(data.paymentTransactionId) : undefined,
     editedAt: toIsoOrNull(data.editedAt),
     createdAt: toIso(data.createdAt),
   };
@@ -2229,6 +2235,14 @@ export async function createPost(body: unknown) {
   }
   const d = parsed.data;
   const slug = (d.communityId || '').trim().toLowerCase();
+  const postTier: PostPublishTier = d.postTier || 'standard';
+  const feePlan = POST_PUBLISH_PLANS[postTier];
+  if (!d.paymentTransactionId || !d.paymentTransactionId.trim()) {
+    throw new FirestoreApiError(
+      'Payment required: pay the post publishing fee before creating a post.',
+      402,
+    );
+  }
 
   // Check automated policy & posting-velocity rules against recent activity
   const recentPostsSnap = await getDocs(
@@ -2366,9 +2380,12 @@ export async function createPost(body: unknown) {
     body: d.body,
     flair: d.flair || '',
     isSpoiler: Boolean(d.isSpoiler),
-    isPinned: false,
+    isPinned: postTier === 'pinned',
     isLocked: false,
     approvalStatus,
+    postTier,
+    feePaidCents: feePlan.priceCents,
+    paymentTransactionId: d.paymentTransactionId.trim(),
     mediaUrls: d.mediaUrls || [],
     linkUrl: d.linkUrl || '',
     score: 1,

@@ -70,7 +70,7 @@ export function ExplorePage() {
         image={bannerImg}
       />
       {/* Division Switcher + Hero Banner */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]">
         <div className="relative h-48 bg-gradient-to-br from-sky-800 via-cyan-800 to-slate-900 sm:h-56">
           <img
             src={bannerImg}
@@ -142,7 +142,7 @@ export function ExplorePage() {
         </div>
 
         {!loading && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-[#070b12]/70 dark:text-slate-400">
             <div className="flex flex-wrap items-center gap-4">
               <span>
                 <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
@@ -204,7 +204,7 @@ export function ExplorePage() {
         {loading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" />
+              <div key={n} className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]" />
             ))}
           </div>
         ) : trendingCommunities.length === 0 ? (
@@ -220,7 +220,7 @@ export function ExplorePage() {
               <Link
                 key={com.id}
                 to={`/c/${com.slug}`}
-                className="flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500"
+                className="flex items-start gap-3.5 rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420] dark:hover:border-sky-500"
               >
                 {com.iconUrl && isSafeAssetOrHttpUrl(com.iconUrl) ? (
                   <img
@@ -255,7 +255,7 @@ export function ExplorePage() {
 
       {/* Manga & Manhwa Reading Section Shortcut */}
       {division === 'entertainment' && (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Manga, Manhwa &amp; Webtoon Reader
@@ -288,7 +288,7 @@ export function ExplorePage() {
             </Link>
           </div>
           {showcaseHighlights.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0d1420] dark:text-slate-400">
               No projects published yet. Publish a site from GitHub or add a showcase project on the{' '}
               <Link to="/showcase" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
                 Dev Showcase
@@ -300,7 +300,7 @@ export function ExplorePage() {
               {showcaseHighlights.map((proj) => (
                 <div
                   key={proj.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1420]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">

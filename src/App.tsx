@@ -39,6 +39,9 @@ import { SubmitPostPage } from './pages/SubmitPostPage';
 import { MangaPage } from './pages/MangaPage';
 import { MangaReaderPage } from './pages/MangaReaderPage';
 import { AdsPage } from './pages/AdsPage';
+import { PageSpeedPage } from './pages/PageSpeedPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { CollectionsPage } from './pages/CollectionsPage';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -64,8 +67,8 @@ class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-          <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-4 dark:bg-[#070b12]">
+          <div className="max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-[#0d1420]">
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               Something went wrong
             </h1>
@@ -117,8 +120,8 @@ export default function App() {
           description="Configure Firebase environment variables to launch Aqua Community."
           noIndex
         />
-        <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-          <div className="max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-4 dark:bg-[#070b12]">
+          <div className="max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-[#0d1420]">
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               Firebase Configuration Required
             </h1>
@@ -169,6 +172,10 @@ export default function App() {
                     <Route path="/post/:postId" element={<PostDetailPage />} />
                     <Route path="/submit" element={<SubmitPostPage />} />
                     <Route path="/ads" element={<AdsPage />} />
+                    <Route path="/collections" element={<CollectionsPage />} />
+                    <Route path="/pagespeed" element={<PageSpeedPage />} />
+                    <Route path="/wallet" element={<PaymentsPage defaultTab="wallet" />} />
+                    <Route path="/payments" element={<PaymentsPage />} />
                     <Route path="/messages" element={<MessagesPage />} />
                     <Route path="/messages/:conversationId" element={<MessagesPage />} />
                     <Route path="/notifications" element={<NotificationsPage />} />

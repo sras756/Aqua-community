@@ -29,18 +29,18 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidth} rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900`}
+        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#0d1420]`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between gap-4 border-b border-slate-200 pb-3 dark:border-slate-800">
-          <h2 id="modal-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <div className="mb-4 flex items-center justify-between gap-4 border-b border-slate-200 pb-3.5 dark:border-slate-800">
+          <h2 id="modal-title" className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             {title}
           </h2>
           <button
@@ -82,7 +82,7 @@ export function ConfirmModal({
   return (
     <Modal open={open} onClose={onClose} title={title} maxWidth="max-w-md">
       <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{description}</p>
-      <div className="mt-6 flex items-center justify-end gap-3">
+      <div className="mt-6 flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
         <button
           type="button"
           onClick={onClose}

@@ -1,4 +1,8 @@
-import { getDriveAccessToken, getFreshIdToken } from './firebase';
+import {
+  getDriveAccessToken,
+  getFreshIdToken,
+  getWalletAccessToken,
+} from './firebase';
 import {
   castVote,
   completeOnboarding,
@@ -235,8 +239,6 @@ async function dispatchFirestoreRoute(
 let sessionBackendMissing = false;
 
 export function isStaticHostingMode(): boolean {
-  const configuredBase = String(import.meta.env.VITE_API_BASE_URL || '').trim();
-  if (configuredBase) return false;
   if (sessionBackendMissing) return true;
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
@@ -247,14 +249,10 @@ export function isStaticHostingMode(): boolean {
     host.endsWith('.github.io') ||
     host.endsWith('.netlify.app') ||
     host.endsWith('.vercel.app') ||
-    host.endsWith('.pages.dev')
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com')
   );
-}
-
-function resolveServerUrl(path: string): string {
-  const base = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  if (!base) return path;
-  return path.startsWith('/') ? `${base}${path}` : `${base}/${path}`;
 }
 
 async function runStaticFallback<T>(path: string, options: RequestInit): Promise<T> {
@@ -270,7 +268,7 @@ async function runStaticFallback<T>(path: string, options: RequestInit): Promise
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { requireDriveToken?: boolean } = {},
+  options: RequestInit & { requireDriveToken?: boolean; includeWalletToken?: boolean } = {},
 ): Promise<T> {
   try {
     const handled = await dispatchFirestoreRoute(path, options);
@@ -288,7 +286,7 @@ export async function apiFetch<T>(
     return runStaticFallback<T>(path, options);
   }
 
-  const { requireDriveToken, headers: customHeaders, ...rest } = options;
+  const { requireDriveToken, includeWalletToken, headers: customHeaders, ...rest } = options;
   const headers = new Headers(customHeaders || {});
 
   const idToken = await getFreshIdToken();
@@ -307,6 +305,13 @@ export async function apiFetch<T>(
     headers.set('X-Google-Access-Token', driveToken);
   }
 
+  if (includeWalletToken) {
+    const walletToken = getWalletAccessToken();
+    if (walletToken) {
+      headers.set('X-Google-Wallet-Token', walletToken);
+    }
+  }
+
   if (
     rest.body &&
     !(rest.body instanceof ArrayBuffer) &&
@@ -316,7 +321,7 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(resolveServerUrl(path), {
+  const res = await fetch(path, {
     ...rest,
     headers,
   });
@@ -378,7 +383,7 @@ export async function uploadMediaFile(file: File): Promise<{
 }> {
   if (isStaticHostingMode()) {
     throw new ApiError(
-      'Direct file uploads require a connected Aqua backend server (VITE_API_BASE_URL). Paste an HTTPS image URL directly instead.',
+      'Direct file uploads are disabled in static hosting mode. Paste any HTTPS image URL or attach a file from Google Drive.',
       503,
     );
   }
@@ -394,7 +399,7 @@ export async function uploadMediaFile(file: File): Promise<{
     throw new ApiError('Unsupported image format. Use JPEG, PNG, WebP, or GIF.', 400);
   }
   const buffer = await file.arrayBuffer();
-  const res = await fetch(resolveServerUrl('/api/uploads'), {
+  const res = await fetch('/api/uploads', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -407,7 +412,7 @@ export async function uploadMediaFile(file: File): Promise<{
   if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
     sessionBackendMissing = true;
     throw new ApiError(
-      'Direct file uploads require a connected Aqua backend server (VITE_API_BASE_URL). Paste an HTTPS image URL directly instead.',
+      'Direct file uploads are disabled in static hosting mode. Paste any HTTPS image URL or attach a file from Google Drive.',
       503,
     );
   }

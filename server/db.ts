@@ -362,7 +362,17 @@ CREATE INDEX IF NOT EXISTS idx_api_audit_created ON api_audit_logs(created_at DE
 `);
 
 function ensureColumn(
-  table: 'posts' | 'comments' | 'api_keys',
+  table:
+    | 'posts'
+    | 'comments'
+    | 'api_keys'
+    | 'manga_orders'
+    | 'manga_products'
+    | 'manga_series'
+    | 'manga_chapters'
+    | 'sponsored_posts'
+    | 'payment_methods'
+    | 'google_pay_configs',
   column: string,
   definition: string,
 ) {
@@ -517,6 +527,448 @@ CREATE TABLE IF NOT EXISTS sponsored_post_likes (
   PRIMARY KEY (user_uid, ad_id),
   FOREIGN KEY (ad_id) REFERENCES sponsored_posts(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS wallet_passes (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  issuer_id TEXT NOT NULL,
+  class_id TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  pass_type TEXT NOT NULL DEFAULT 'creator',
+  card_title TEXT NOT NULL,
+  header TEXT NOT NULL,
+  subheader TEXT NOT NULL DEFAULT '',
+  barcode_value TEXT NOT NULL,
+  hero_image_url TEXT NOT NULL DEFAULT '',
+  hex_background_color TEXT NOT NULL DEFAULT '#0284c7',
+  save_url TEXT NOT NULL DEFAULT '',
+  synced_to_google INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallet_passes_owner ON wallet_passes(owner_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS manga_products (
+  id TEXT PRIMARY KEY,
+  series_id TEXT,
+  series_slug TEXT NOT NULL DEFAULT '',
+  series_title TEXT NOT NULL DEFAULT '',
+  seller_uid TEXT NOT NULL,
+  seller_username TEXT NOT NULL DEFAULT '',
+  seller_display_name TEXT NOT NULL DEFAULT '',
+  seller_avatar_url TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  edition_type TEXT NOT NULL DEFAULT 'digital_volume',
+  format TEXT NOT NULL DEFAULT 'Manga',
+  price_cents INTEGER NOT NULL,
+  compare_at_price_cents INTEGER,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  cover_url TEXT NOT NULL DEFAULT '',
+  checkout_url TEXT NOT NULL DEFAULT '',
+  inventory_count INTEGER,
+  sold_count INTEGER NOT NULL DEFAULT 0,
+  revenue_cents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_products_status ON manga_products(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manga_products_seller ON manga_products(seller_uid, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manga_products_series ON manga_products(series_id, status);
+
+CREATE TABLE IF NOT EXISTS manga_promo_codes (
+  id TEXT PRIMARY KEY,
+  seller_uid TEXT NOT NULL,
+  series_id TEXT,
+  series_title TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  discount_percent INTEGER NOT NULL,
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  UNIQUE (seller_uid, code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_promos_seller ON manga_promo_codes(seller_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS manga_orders (
+  id TEXT PRIMARY KEY,
+  buyer_uid TEXT NOT NULL,
+  buyer_username TEXT NOT NULL DEFAULT '',
+  buyer_display_name TEXT NOT NULL DEFAULT '',
+  seller_uid TEXT NOT NULL,
+  seller_username TEXT NOT NULL DEFAULT '',
+  product_id TEXT NOT NULL,
+  product_title TEXT NOT NULL,
+  series_id TEXT,
+  series_title TEXT NOT NULL DEFAULT '',
+  edition_type TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price_cents INTEGER NOT NULL,
+  discount_cents INTEGER NOT NULL DEFAULT 0,
+  total_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  promo_code TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'completed',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_orders_buyer ON manga_orders(buyer_uid, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_manga_orders_seller ON manga_orders(seller_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS google_pay_configs (
+  seller_uid TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  environment TEXT NOT NULL DEFAULT 'TEST',
+  merchant_id TEXT NOT NULL DEFAULT '',
+  merchant_name TEXT NOT NULL DEFAULT 'Aqua Manga Storefront',
+  gateway TEXT NOT NULL DEFAULT 'example',
+  gateway_merchant_id TEXT NOT NULL DEFAULT '',
+  country_code TEXT NOT NULL DEFAULT 'US',
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS artist_tips (
+  id TEXT PRIMARY KEY,
+  artist_uid TEXT NOT NULL,
+  artist_username TEXT NOT NULL DEFAULT '',
+  artist_display_name TEXT NOT NULL DEFAULT '',
+  tipper_uid TEXT NOT NULL,
+  tipper_username TEXT NOT NULL DEFAULT '',
+  tipper_display_name TEXT NOT NULL DEFAULT '',
+  series_id TEXT,
+  series_title TEXT NOT NULL DEFAULT '',
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  message TEXT NOT NULL DEFAULT '',
+  payment_method TEXT NOT NULL DEFAULT 'standard',
+  payment_reference TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_tips_artist ON artist_tips(artist_uid, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artist_tips_tipper ON artist_tips(tipper_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS artist_membership_tiers (
+  id TEXT PRIMARY KEY,
+  artist_uid TEXT NOT NULL,
+  artist_username TEXT NOT NULL DEFAULT '',
+  artist_display_name TEXT NOT NULL DEFAULT '',
+  artist_avatar_url TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  price_monthly_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  perks_json TEXT NOT NULL DEFAULT '[]',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  subscriber_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_tiers_artist ON artist_membership_tiers(artist_uid, is_active);
+
+CREATE TABLE IF NOT EXISTS artist_subscriptions (
+  id TEXT PRIMARY KEY,
+  tier_id TEXT NOT NULL,
+  tier_name TEXT NOT NULL,
+  artist_uid TEXT NOT NULL,
+  artist_username TEXT NOT NULL DEFAULT '',
+  artist_display_name TEXT NOT NULL DEFAULT '',
+  subscriber_uid TEXT NOT NULL,
+  subscriber_username TEXT NOT NULL DEFAULT '',
+  subscriber_display_name TEXT NOT NULL DEFAULT '',
+  price_monthly_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  status TEXT NOT NULL DEFAULT 'active',
+  payment_method TEXT NOT NULL DEFAULT 'standard',
+  payment_reference TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (tier_id) REFERENCES artist_membership_tiers(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_subs_subscriber ON artist_subscriptions(subscriber_uid, status);
+CREATE INDEX IF NOT EXISTS idx_artist_subs_artist ON artist_subscriptions(artist_uid, status);
+
+CREATE TABLE IF NOT EXISTS artist_commission_offers (
+  id TEXT PRIMARY KEY,
+  artist_uid TEXT NOT NULL,
+  artist_username TEXT NOT NULL DEFAULT '',
+  artist_display_name TEXT NOT NULL DEFAULT '',
+  artist_avatar_url TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'character_art',
+  description TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  turnaround_days INTEGER NOT NULL DEFAULT 14,
+  slots_open INTEGER NOT NULL DEFAULT 3,
+  sample_image_url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_comm_offers_status ON artist_commission_offers(status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artist_comm_offers_artist ON artist_commission_offers(artist_uid, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS artist_commission_requests (
+  id TEXT PRIMARY KEY,
+  offer_id TEXT NOT NULL,
+  offer_title TEXT NOT NULL,
+  artist_uid TEXT NOT NULL,
+  artist_username TEXT NOT NULL DEFAULT '',
+  client_uid TEXT NOT NULL,
+  client_username TEXT NOT NULL DEFAULT '',
+  client_display_name TEXT NOT NULL DEFAULT '',
+  brief TEXT NOT NULL,
+  reference_url TEXT NOT NULL DEFAULT '',
+  price_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  status TEXT NOT NULL DEFAULT 'requested',
+  delivery_url TEXT NOT NULL DEFAULT '',
+  artist_note TEXT NOT NULL DEFAULT '',
+  payment_method TEXT NOT NULL DEFAULT 'standard',
+  payment_reference TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (offer_id) REFERENCES artist_commission_offers(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_comm_req_client ON artist_commission_requests(client_uid, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_artist_comm_req_artist ON artist_commission_requests(artist_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS artist_collabs (
+  id TEXT PRIMARY KEY,
+  author_uid TEXT NOT NULL,
+  author_username TEXT NOT NULL DEFAULT '',
+  author_display_name TEXT NOT NULL DEFAULT '',
+  author_avatar_url TEXT NOT NULL DEFAULT '',
+  series_id TEXT,
+  series_title TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  role_needed TEXT NOT NULL DEFAULT 'line_artist',
+  compensation_type TEXT NOT NULL DEFAULT 'revenue_share',
+  budget_note TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  applicants_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_collabs_status ON artist_collabs(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS artist_collab_applications (
+  id TEXT PRIMARY KEY,
+  collab_id TEXT NOT NULL,
+  collab_title TEXT NOT NULL,
+  author_uid TEXT NOT NULL,
+  applicant_uid TEXT NOT NULL,
+  applicant_username TEXT NOT NULL DEFAULT '',
+  applicant_display_name TEXT NOT NULL DEFAULT '',
+  portfolio_url TEXT NOT NULL DEFAULT '',
+  pitch TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  UNIQUE (collab_id, applicant_uid),
+  FOREIGN KEY (collab_id) REFERENCES artist_collabs(id) ON DELETE CASCADE
+);
+`);
+
+ensureColumn('manga_products', 'access_notes', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_orders', 'payment_method', "TEXT NOT NULL DEFAULT 'standard'");
+ensureColumn('manga_orders', 'payment_network', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_orders', 'payment_last4', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_orders', 'payment_environment', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_orders', 'payment_reference', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_orders', 'fulfillment_status', "TEXT NOT NULL DEFAULT 'completed'");
+ensureColumn('manga_orders', 'tracking_note', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('posts', 'post_tier', "TEXT NOT NULL DEFAULT 'standard'");
+ensureColumn('posts', 'fee_paid_cents', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('posts', 'payment_transaction_id', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('sponsored_posts', 'campaign_tier', "TEXT NOT NULL DEFAULT 'starter'");
+ensureColumn('sponsored_posts', 'fee_paid_cents', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('sponsored_posts', 'payment_transaction_id', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('manga_series', 'release_schedule', "TEXT NOT NULL DEFAULT 'Weekly'");
+ensureColumn('manga_series', 'publication_imprint', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_series', 'language', "TEXT NOT NULL DEFAULT 'English'");
+ensureColumn('manga_series', 'license_type', "TEXT NOT NULL DEFAULT 'All Rights Reserved'");
+ensureColumn('manga_series', 'pricing_type', "TEXT NOT NULL DEFAULT 'free'");
+ensureColumn('manga_series', 'price_cents', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('manga_series', 'currency', "TEXT NOT NULL DEFAULT 'USD'");
+ensureColumn('manga_series', 'free_preview_chapters', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('manga_series', 'alternative_titles_json', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('manga_series', 'demographic', "TEXT NOT NULL DEFAULT 'None'");
+ensureColumn('manga_series', 'author_credit', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('manga_series', 'artist_credit', "TEXT NOT NULL DEFAULT ''");
+
+ensureColumn('manga_chapters', 'publish_status', "TEXT NOT NULL DEFAULT 'published'");
+ensureColumn('manga_chapters', 'scheduled_for', 'TEXT');
+ensureColumn('manga_chapters', 'volume_number', 'INTEGER');
+
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS payment_methods (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'card',
+  label TEXT NOT NULL,
+  brand TEXT NOT NULL DEFAULT '',
+  last4 TEXT NOT NULL DEFAULT '',
+  exp_month INTEGER,
+  exp_year INTEGER,
+  billing_name TEXT NOT NULL DEFAULT '',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_methods_owner ON payment_methods(owner_uid, is_default DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+  id TEXT PRIMARY KEY,
+  user_uid TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  tier TEXT NOT NULL DEFAULT 'standard',
+  target_id TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  payment_method_id TEXT NOT NULL DEFAULT '',
+  payment_type TEXT NOT NULL DEFAULT 'card',
+  brand TEXT NOT NULL DEFAULT '',
+  last4 TEXT NOT NULL DEFAULT '',
+  payment_reference TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'paid',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_tx_user ON payment_transactions(user_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS wallet_issuer_configs (
+  owner_uid TEXT PRIMARY KEY,
+  issuer_id TEXT NOT NULL,
+  organization_name TEXT NOT NULL DEFAULT 'Aqua Creator Studio',
+  default_accent_color TEXT NOT NULL DEFAULT '#0284c7',
+  default_pass_type TEXT NOT NULL DEFAULT 'creator',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS manga_reviews (
+  id TEXT PRIMARY KEY,
+  series_id TEXT NOT NULL,
+  user_uid TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  body TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (series_id, user_uid),
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_reviews_series ON manga_reviews(series_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS manga_chapter_comments (
+  id TEXT PRIMARY KEY,
+  series_id TEXT NOT NULL,
+  chapter_id TEXT NOT NULL,
+  user_uid TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  display_name TEXT NOT NULL DEFAULT '',
+  avatar_url TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE,
+  FOREIGN KEY (chapter_id) REFERENCES manga_chapters(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_chap_comments ON manga_chapter_comments(chapter_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS manga_series_unlocks (
+  id TEXT PRIMARY KEY,
+  series_id TEXT NOT NULL,
+  user_uid TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  payment_transaction_id TEXT NOT NULL DEFAULT '',
+  payment_method TEXT NOT NULL DEFAULT 'card',
+  payment_reference TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (series_id, user_uid),
+  FOREIGN KEY (series_id) REFERENCES manga_series(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_unlocks_series ON manga_series_unlocks(series_id, user_uid);
+`);
+
+ensureColumn('payment_methods', 'upi_id', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('google_pay_configs', 'upi_enabled', 'INTEGER NOT NULL DEFAULT 1');
+ensureColumn('google_pay_configs', 'upi_vpa', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('google_pay_configs', 'upi_merchant_name', "TEXT NOT NULL DEFAULT ''");
+
+sqlite.exec(`
+CREATE TABLE IF NOT EXISTS manga_website_connectors (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  name TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  connector_type TEXT NOT NULL DEFAULT 'html_directory',
+  search_path_template TEXT NOT NULL DEFAULT '/search?q={query}',
+  catalog_url TEXT NOT NULL,
+  default_media_type TEXT NOT NULL DEFAULT 'Manga',
+  status TEXT NOT NULL DEFAULT 'active',
+  last_synced_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_manga_connectors_owner ON manga_website_connectors(owner_uid, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_collections (
+  id TEXT PRIMARY KEY,
+  owner_uid TEXT NOT NULL,
+  owner_username TEXT NOT NULL DEFAULT '',
+  owner_display_name TEXT NOT NULL DEFAULT '',
+  owner_avatar_url TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  division TEXT NOT NULL DEFAULT 'all',
+  visibility TEXT NOT NULL DEFAULT 'public',
+  items_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_collections_owner ON user_collections(owner_uid, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_collections_vis ON user_collections(visibility, division, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS user_collection_items (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL,
+  item_type TEXT NOT NULL,
+  target_id TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  cover_url TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (collection_id) REFERENCES user_collections(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_collection_items_col ON user_collection_items(collection_id, created_at DESC);
 `);
 
 export function withTransaction<T>(fn: () => T): T {

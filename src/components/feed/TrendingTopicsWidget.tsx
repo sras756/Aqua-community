@@ -87,7 +87,7 @@ export function TrendingTopicsWidget({ posts, loadingFeed = false }: TrendingTop
   }, [loadingFeed, payloadPosts.length, fingerprint, analyzeTopics]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1420]">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400" />

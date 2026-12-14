@@ -513,8 +513,7 @@ export function AdminApiKeysSection() {
           <span>REST API Keys (AI Assistant Access)</span>
         </h2>
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-          This static site deployment is running without a connected Node.js backend server. Deploy the Aqua server (e.g. Cloud Run) and set{' '}
-          <code className="font-mono text-[11px]">VITE_API_BASE_URL</code> in your build environment to manage <code className="font-mono text-[11px]">/api/v1</code> Bearer keys, Swagger docs, and the Claude MCP plugin.
+          This static site deployment does not include the Express server runtime required to mint or validate <code className="font-mono text-[11px]">/api/v1</code> Bearer keys, Swagger docs, and the Claude MCP plugin.
         </p>
       </section>
     );

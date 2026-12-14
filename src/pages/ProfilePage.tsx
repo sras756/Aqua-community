@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FileText,
   Flag,
+  FolderHeart,
   Globe,
   Lock,
   MessageCircle,
@@ -40,6 +41,7 @@ import type {
   MangaSeries,
   Post,
   ShowcaseProject,
+  UserCollection,
   UserProfile,
   WatchlistEntry,
 } from '../shared/types';
@@ -49,6 +51,7 @@ import { Modal } from '../components/ui/Modal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ReportModal } from '../components/ui/ReportModal';
+import { ImportReadingLibraryModal } from '../components/library/ImportReadingLibraryModal';
 import { SeoHead } from '../components/seo/SeoHead';
 
 function watchlistMediaTypeToCategory(mediaType: string): string {
@@ -65,8 +68,8 @@ export function ProfilePage() {
   const navigate = useNavigate();
 
   const initialTab = (searchParams.get('tab') as any) || 'posts';
-  const [tab, setTab] = useState<'posts' | 'comments' | 'watchlists' | 'projects' | 'manga' | 'communities'>(
-    ['posts', 'comments', 'watchlists', 'projects', 'manga', 'communities'].includes(initialTab)
+  const [tab, setTab] = useState<'posts' | 'comments' | 'watchlists' | 'projects' | 'manga' | 'collections' | 'communities'>(
+    ['posts', 'comments', 'watchlists', 'projects', 'manga', 'collections', 'communities'].includes(initialTab)
       ? initialTab
       : 'posts',
   );
@@ -77,6 +80,7 @@ export function ProfilePage() {
   const [watchlists, setWatchlists] = useState<WatchlistEntry[]>([]);
   const [projects, setProjects] = useState<ShowcaseProject[]>([]);
   const [mangaWorks, setMangaWorks] = useState<MangaSeries[]>([]);
+  const [userCollections, setUserCollections] = useState<UserCollection[]>([]);
   const [communities, setCommunities] = useState<Community[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -93,6 +97,7 @@ export function ProfilePage() {
 
   // Watchlist Modal & Filters
   const [watchlistModalOpen, setWatchlistModalOpen] = useState(false);
+  const [importLibraryOpen, setImportLibraryOpen] = useState(false);
   const [editingWatchlist, setEditingWatchlist] = useState<WatchlistEntry | null>(null);
   const [wMediaType, setWMediaType] = useState<string>(WATCHLIST_MEDIA_TYPES[0]);
   const [wTitle, setWTitle] = useState('');
@@ -145,6 +150,9 @@ export function ProfilePage() {
         apiFetch<{ series: MangaSeries[] }>(`/api/manga?authorUid=${encodeURIComponent(data.profile.uid)}`)
           .then((res) => setMangaWorks(res.series || []))
           .catch(() => setMangaWorks([]));
+        apiFetch<{ collections: UserCollection[] }>(`/api/collections?ownerUid=${encodeURIComponent(data.profile.uid)}`)
+          .then((res) => setUserCollections(res.collections || []))
+          .catch(() => setUserCollections([]));
       }
     } catch (err: any) {
       setError(err?.message || 'Profile not found');
@@ -159,7 +167,7 @@ export function ProfilePage() {
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    if (t && ['posts', 'comments', 'watchlists', 'projects', 'manga', 'communities'].includes(t)) {
+    if (t && ['posts', 'comments', 'watchlists', 'projects', 'manga', 'collections', 'communities'].includes(t)) {
       setTab(t as any);
     }
   }, [searchParams]);
@@ -473,7 +481,7 @@ export function ProfilePage() {
         noIndex={pubSystem?.allowSearchIndexing === false}
       />
       {/* Header Card */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]">
         <div className="h-36 w-full bg-gradient-to-r from-sky-800 via-cyan-800 to-slate-900">
           {userProfile.coverUrl && isSafeAssetOrHttpUrl(userProfile.coverUrl) && !coverImgFailed && (
             <img
@@ -728,13 +736,14 @@ export function ProfilePage() {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-900">
           {([
             ['posts', `Posts (${posts.length})`, true],
             ['comments', `Comments (${comments.length})`, true],
             ['watchlists', `Watchlists (${watchlists.length})`, isSelf || pubSystem?.showWatchlists !== false],
             ['projects', `Projects (${projects.length})`, isSelf || pubSystem?.showShowcaseProjects !== false],
             ['manga', `Manga (${mangaWorks.length})`, isSelf || pubSystem?.showMangaWorks !== false],
+            ['collections', `Collections (${userCollections.length})`, true],
             ['communities', `Communities (${communities.length})`, true],
           ] as const)
             .filter(([, , visible]) => visible)
@@ -748,7 +757,7 @@ export function ProfilePage() {
               }}
               className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 ${
                 tab === key
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-[#0d1420] dark:text-slate-100'
                   : 'text-slate-600 dark:text-slate-400'
               }`}
             >
@@ -758,13 +767,22 @@ export function ProfilePage() {
         </div>
 
         {isSelf && tab === 'watchlists' && (
-          <button
-            type="button"
-            onClick={() => openWatchlistModal()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
-          >
-            <Plus className="h-3.5 w-3.5" /> Add Title
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setImportLibraryOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" /> Import from Website
+            </button>
+            <button
+              type="button"
+              onClick={() => openWatchlistModal()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Title
+            </button>
+          </div>
         )}
 
         {isSelf && tab === 'projects' && (
@@ -886,12 +904,26 @@ export function ProfilePage() {
         }
         if (watchlists.length === 0) {
           return (
-            <EmptyState
-              title="Watchlist is empty"
-              description="Track Anime, Manga, Manhwa, Donghua, and Drama series with progress and ratings."
-              actionLabel={isSelf ? 'Add First Title' : undefined}
-              onAction={isSelf ? () => openWatchlistModal() : undefined}
-            />
+            <div className="space-y-3">
+              <EmptyState
+                title="Watchlist is empty"
+                description="Track Anime, Manga, Manhwa, Donghua, and Drama series — or import your reading library from AniList, MyAnimeList, MangaDex, OPDS, or backup files."
+                actionLabel={isSelf ? 'Add First Title' : undefined}
+                onAction={isSelf ? () => openWatchlistModal() : undefined}
+              />
+              {isSelf && (
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setImportLibraryOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    Import Reading Library from Website
+                  </button>
+                </div>
+              )}
+            </div>
           );
         }
 
@@ -1327,6 +1359,50 @@ export function ProfilePage() {
         )
       )}
 
+      {tab === 'collections' && (
+        userCollections.length === 0 ? (
+          <EmptyState
+            title="No curated collections yet"
+            description={
+              isSelf
+                ? 'Organize posts, manga series, and showcase projects into curated collections.'
+                : 'Public curated collections by this creator will appear here.'
+            }
+            actionLabel={isSelf ? 'Open Collections' : undefined}
+            actionTo={isSelf ? '/collections' : undefined}
+          />
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {userCollections.map((col) => (
+              <Link
+                key={col.id}
+                to="/collections"
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1 capitalize">
+                      <FolderHeart className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      {col.visibility} · {col.division === 'all' ? 'All Divisions' : col.division}
+                    </span>
+                    <span className="font-mono tabular-nums">{col.itemsCount} items</span>
+                  </div>
+                  <h3 className="mt-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                    {col.title}
+                  </h3>
+                  {col.description && (
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-400">
+                      {col.description}
+                    </p>
+                  )}
+                </div>
+                <p className="mt-3 text-[11px] text-slate-400">Updated {timeAgo(col.updatedAt)}</p>
+              </Link>
+            ))}
+          </div>
+        )
+      )}
+
       {tab === 'communities' && (
         communities.length === 0 ? (
           <EmptyState
@@ -1341,7 +1417,7 @@ export function ProfilePage() {
               <Link
                 key={com.id}
                 to={`/c/${com.slug}`}
-                className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900"
+                className="rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
               >
                 <p className="text-xs text-slate-500">{com.category} · {com.memberCount} members</p>
                 <h3 className="mt-1 font-semibold">{com.name}</h3>
@@ -1631,6 +1707,15 @@ export function ProfilePage() {
         <GoogleDevToolsModal
           open={devToolsOpen}
           onClose={() => setDevToolsOpen(false)}
+        />
+      )}
+
+      {isSelf && (
+        <ImportReadingLibraryModal
+          open={importLibraryOpen}
+          onClose={() => setImportLibraryOpen(false)}
+          existingWatchlist={watchlists}
+          onImported={() => loadProfile()}
         />
       )}
     </div>

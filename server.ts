@@ -19,6 +19,11 @@ import { newsletterRoutes } from './server/routes/newsletterRoutes.ts';
 import { mangaRoutes } from './server/routes/mangaRoutes.ts';
 import { publicSystemRoutes } from './server/routes/publicSystemRoutes.ts';
 import { adsRoutes } from './server/routes/adsRoutes.ts';
+import { walletRoutes } from './server/routes/walletRoutes.ts';
+import { paymentRoutes } from './server/routes/paymentRoutes.ts';
+import { libraryImportRoutes } from './server/routes/libraryImportRoutes.ts';
+import { connectorRoutes } from './server/routes/connectorRoutes.ts';
+import { collectionRoutes } from './server/routes/collectionRoutes.ts';
 
 dotenv.config();
 
@@ -47,7 +52,7 @@ async function startServer() {
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
-          'Authorization, Content-Type, X-Google-Access-Token, X-GitHub-Session, X-File-Name',
+          'Authorization, Content-Type, X-Google-Access-Token, X-Google-Wallet-Token, X-GitHub-Session, X-File-Name',
         );
       }
     }
@@ -69,8 +74,13 @@ async function startServer() {
   app.use('/api', devToolsRoutes);
   app.use('/api', newsletterRoutes);
   app.use('/api', mangaRoutes);
+  app.use('/api', libraryImportRoutes);
+  app.use('/api', connectorRoutes);
+  app.use('/api', collectionRoutes);
   app.use('/api', publicSystemRoutes);
   app.use('/api', adsRoutes);
+  app.use('/api', walletRoutes);
+  app.use('/api', paymentRoutes);
   app.use('/api', communityRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', messagingRoutes);

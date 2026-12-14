@@ -137,7 +137,7 @@ export function LeaderboardPage() {
       />
 
       {/* Editorial Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#0d1420]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
@@ -276,7 +276,7 @@ export function LeaderboardPage() {
           <button
             type="button"
             onClick={loadLeaderboard}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap shrink-0 dark:border-red-800 dark:bg-slate-900 dark:text-red-300"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 whitespace-nowrap shrink-0 dark:border-red-800 dark:bg-[#0d1420] dark:text-red-300"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Retry
           </button>
@@ -286,7 +286,7 @@ export function LeaderboardPage() {
       {/* Tab 1: Contributors */}
       {tab === 'contributors' && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -294,7 +294,7 @@ export function LeaderboardPage() {
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
                 placeholder="Filter ranked members by name or @handle..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -325,7 +325,7 @@ export function LeaderboardPage() {
               {[1, 2, 3, 4, 5].map((n) => (
                 <div
                   key={n}
-                  className="h-16 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                  className="h-16 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
                 />
               ))}
             </div>
@@ -337,7 +337,7 @@ export function LeaderboardPage() {
               actionTo="/"
             />
           ) : (
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:divide-slate-800">
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 dark:border-slate-800 dark:bg-[#0d1420] dark:divide-slate-800">
               {sortedContributors.map((member, index) => {
                 const rankPos = index + 1;
                 const rankInfo = getUserRank(member);
@@ -456,7 +456,7 @@ export function LeaderboardPage() {
                   <Link
                     key={proj.id}
                     to="/showcase"
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500"
+                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420] dark:hover:border-sky-500"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -488,7 +488,7 @@ export function LeaderboardPage() {
       {/* Tab 2: Communities */}
       {tab === 'communities' && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]">
             <div className="flex flex-wrap items-center gap-1.5">
               {([
                 { id: 'all', label: 'All Divisions' },
@@ -536,7 +536,7 @@ export function LeaderboardPage() {
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="h-20 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                  className="h-20 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
                 />
               ))}
             </div>
@@ -548,7 +548,7 @@ export function LeaderboardPage() {
               actionTo="/c"
             />
           ) : (
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:divide-slate-800">
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 dark:border-slate-800 dark:bg-[#0d1420] dark:divide-slate-800">
               {sortedCommunities.map((com, index) => (
                 <Link
                   key={com.id}
@@ -611,7 +611,7 @@ export function LeaderboardPage() {
       {tab === 'ranks' && (
         <section className="space-y-6">
           {/* 7-Tier Rank Progression */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               Reputation Rank Ladder
             </h2>
@@ -708,7 +708,7 @@ export function LeaderboardPage() {
                     className={`rounded-xl border p-4 transition-colors ${
                       earned
                         ? 'border-sky-300 bg-sky-50/40 dark:border-sky-800/70 dark:bg-sky-950/20'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
