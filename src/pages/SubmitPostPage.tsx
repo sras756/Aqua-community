@@ -37,15 +37,12 @@ import {
   type PostDivision,
   type PostType,
 } from '../shared/taxonomy';
-import { POST_PUBLISH_PLANS, formatUsdCents, type PostPublishTier } from '../shared/pricing';
 import type {
   AiDraftAssistResult,
   Community,
   DriveAttachment,
-  PaymentTransactionRecord,
   Post,
 } from '../shared/types';
-import { PaymentCheckoutPanel, type CheckoutSelectionState } from '../components/payments/PaymentCheckoutPanel';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
@@ -211,13 +208,6 @@ export function SubmitPostPage() {
   const [aiError, setAiError] = useState('');
   const [aiResult, setAiResult] = useState<AiDraftAssistResult | null>(null);
 
-  // Post Publishing Fee & Payment
-  const [postTier, setPostTier] = useState<PostPublishTier>('standard');
-  const [checkoutState, setCheckoutState] = useState<CheckoutSelectionState>({
-    readyToPay: false,
-    label: 'No payment method selected',
-  });
-
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -365,6 +355,11 @@ export function SubmitPostPage() {
       setError('Title must be at least 3 characters.');
       return;
     }
+    const targetCom = communities.find((c) => c.id === communityId) || null;
+    if (targetCom?.requireFlair && !flair.trim()) {
+      setError(`c/${targetCom.slug} requires selecting or entering a flair tag before posting.`);
+      return;
+    }
     if (postType === 'poll') {
       const cleaned = pollOptions.map((o) => o.trim()).filter(Boolean);
       if (cleaned.length < 2) {
@@ -372,18 +367,12 @@ export function SubmitPostPage() {
         return;
       }
     }
-    if (!checkoutState.readyToPay) {
-      setError('Select or add a saved payment method (or use Google Pay) to pay the post publishing fee.');
-      return;
-    }
 
     setSubmitting(true);
-    let chargedTxId = '';
     try {
       const payload: Record<string, any> = {
         communityId: communityId.trim(),
         postType,
-        postTier,
         title: title.trim(),
         body: body.trim(),
         flair: flair.trim(),
@@ -430,19 +419,6 @@ export function SubmitPostPage() {
         };
       }
 
-      const chargeRes = await apiFetch<{ transaction: PaymentTransactionRecord }>('/api/payments/charge', {
-        method: 'POST',
-        body: JSON.stringify({
-          purpose: 'post_publish_fee',
-          tier: postTier,
-          description: `Post Publishing Fee: ${title.trim().slice(0, 80)}`,
-          paymentMethodId: checkoutState.paymentMethodId,
-          googlePayReceipt: checkoutState.googlePayReceipt,
-        }),
-      });
-      chargedTxId = chargeRes.transaction.id;
-      payload.paymentTransactionId = chargedTxId;
-
       const data = await apiFetch<{ post: Post }>('/api/posts', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -457,9 +433,6 @@ export function SubmitPostPage() {
       await refreshProfile();
       navigate(data.post.communitySlug ? `/c/${data.post.communitySlug}/post/${data.post.id}` : `/post/${data.post.id}`);
     } catch (err: any) {
-      if (chargedTxId) {
-        await apiFetch(`/api/payments/transactions/${chargedTxId}/refund`, { method: 'POST' }).catch(() => {});
-      }
       await refreshProfile();
       setError(err?.message || 'Unable to publish post');
     } finally {
@@ -469,7 +442,6 @@ export function SubmitPostPage() {
 
   const hasDraft = Boolean(title.trim() || body.trim() || flair.trim() || mediaUrls.length > 0 || codeText.trim());
   const selectedCommunity = communities.find((c) => c.id === communityId) || null;
-  const activePlan = POST_PUBLISH_PLANS[postTier];
 
   const handleDraftAssist = async () => {
     setAiError('');
@@ -771,11 +743,17 @@ export function SubmitPostPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Flair / Topic Tag (optional)
+                  Flair / Topic Tag{' '}
+                  {selectedCommunity?.requireFlair ? (
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">(required by community)</span>
+                  ) : (
+                    '(optional)'
+                  )}
                 </label>
                 <input
                   type="text"
                   maxLength={40}
+                  required={Boolean(selectedCommunity?.requireFlair)}
                   value={flair}
                   onChange={(e) => setFlair(e.target.value)}
                   placeholder="Episode Discussion, Tutorial, Release..."
@@ -801,6 +779,15 @@ export function SubmitPostPage() {
                 )}
               </div>
             </div>
+
+            {selectedCommunity?.postingGuideline && (
+              <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-700 dark:border-sky-900/50 dark:bg-sky-950/25 dark:text-slate-200">
+                <p className="font-semibold text-sky-800 dark:text-sky-300">
+                  Posting Guide for c/{selectedCommunity.slug}
+                </p>
+                <p className="mt-0.5">{selectedCommunity.postingGuideline}</p>
+              </div>
+            )}
 
             {!communityId && (
               <div className="grid gap-3 rounded-lg border border-slate-200 bg-[#f6f8fb] p-3.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-[#070b12]">
@@ -1303,72 +1290,32 @@ export function SubmitPostPage() {
             </p>
           </div>
 
-          {/* Publishing Tier & Checkout */}
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1420]">
+          {/* Publish Action Card */}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1420]">
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Publishing Tier &amp; Checkout
+                Ready to Publish
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Choose placement visibility for your normal community post.
+                Posts are free to publish and follow{' '}
+                <Link to="/guidelines" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
+                  Community Guidelines
+                </Link>
+                .
               </p>
             </div>
 
-            <div className="space-y-2">
-              {Object.values(POST_PUBLISH_PLANS).map((plan) => {
-                const active = postTier === plan.id;
-                return (
-                  <button
-                    key={plan.id}
-                    type="button"
-                    onClick={() => setPostTier(plan.id)}
-                    className={`w-full rounded-lg border p-3 text-left transition-colors ${
-                      active
-                        ? 'border-sky-600 bg-sky-50/70 dark:border-sky-500 dark:bg-sky-950/35'
-                        : 'border-slate-200 bg-[#f6f8fb] hover:border-slate-300 dark:border-slate-800 dark:bg-[#070b12] dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        {plan.name}
-                      </span>
-                      <span className="font-mono text-xs font-bold tabular-nums text-sky-600 dark:text-sky-400">
-                        {formatUsdCents(plan.priceCents)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      {plan.summary}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            <PaymentCheckoutPanel
-              amountCents={activePlan.priceCents}
-              purposeLabel={`Post Fee · ${activePlan.name}`}
-              onChange={setCheckoutState}
-            />
-
             <button
               type="submit"
-              disabled={submitting || policyStatus.isPostBanned || !checkoutState.readyToPay}
+              disabled={submitting || policyStatus.isPostBanned}
               className="w-full rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-600"
             >
               {policyStatus.isPostBanned
                 ? 'Posting Restricted'
                 : submitting
-                ? 'Processing Payment...'
-                : `Pay ${formatUsdCents(activePlan.priceCents)} & Publish Post`}
+                ? 'Publishing...'
+                : 'Publish Post'}
             </button>
-
-            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-              Need native feed promotion instead? Use{' '}
-              <Link to="/ads" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
-                Sponsored Ads Studio
-              </Link>
-              .
-            </p>
           </div>
         </aside>
       </form>

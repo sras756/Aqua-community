@@ -10,7 +10,6 @@ import {
   Home,
   Layers,
   LogOut,
-  Megaphone,
   Menu,
   MessageCircle,
   Moon,
@@ -22,7 +21,6 @@ import {
   Trophy,
   Tv,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -76,8 +74,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const studioItems: SidebarItem[] = [
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
     { to: '/pagespeed', label: 'PageSpeed Lab', icon: Gauge },
-    { to: '/payments', label: 'Payments & Wallet', icon: Wallet },
-    { to: '/ads', label: 'Sponsored Ads', icon: Megaphone },
   ];
 
   const personalItems: SidebarItem[] = profile?.username

@@ -128,6 +128,32 @@ export const updateCommunitySchema = z.object({
   welcomeMessage: z.string().trim().max(500).optional().default(''),
   flairs: z.array(z.string().trim().min(1).max(40)).max(15).optional().default([]),
   isArchived: z.boolean().optional().default(false),
+  accentColor: z
+    .string()
+    .trim()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Accent color must be a valid 6-digit hex color')
+    .optional()
+    .default('#0284c7'),
+  memberLabel: z.string().trim().max(24).optional().default(''),
+  defaultSort: z.enum(['hot', 'new', 'top']).optional().default('hot'),
+  layoutDensity: z.enum(['comfortable', 'compact']).optional().default('comfortable'),
+  requireFlair: z.boolean().optional().default(false),
+  postingGuideline: z.string().trim().max(400).optional().default(''),
+  customLinks: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        label: z.string().trim().min(2).max(40),
+        url: z
+          .string()
+          .trim()
+          .max(500)
+          .refine(isSafeHttpUrl, 'Links must start with https:// or http://'),
+      }),
+    )
+    .max(5)
+    .optional()
+    .default([]),
   visibility: z.enum(['public', 'restricted', 'private']),
   joinPolicy: z.enum(['open', 'approval_required']),
   postApprovalRequired: z.boolean(),
@@ -202,16 +228,6 @@ export const createPostSchema = z.object({
     .nullable()
     .optional(),
   driveAttachment: driveAttachmentSchema,
-  postTier: z.enum(['standard', 'highlighted', 'pinned']).optional().default('standard'),
-  paymentTransactionId: z.string().trim().max(100).optional(),
-  paymentMethodId: z.string().trim().max(100).optional(),
-  googlePayReceipt: z
-    .object({
-      paymentNetwork: z.string().trim().max(40).optional().default('CARD'),
-      paymentLast4: z.string().trim().max(8).optional().default(''),
-      paymentReference: z.string().trim().min(3).max(160),
-    })
-    .optional(),
 });
 
 export const updatePostSchema = z.object({
@@ -321,239 +337,3 @@ export const supportTicketSchema = z.object({
   category: z.string().trim().min(2).max(60),
   message: z.string().trim().min(10).max(4000),
 });
-
-export const createSponsoredAdSchema = z.object({
-  sponsorName: z.string().trim().min(2, 'Sponsor name must be at least 2 characters').max(80),
-  title: z.string().trim().min(3, 'Headline must be at least 3 characters').max(160),
-  body: z.string().trim().min(5, 'Ad copy must be at least 5 characters').max(4000),
-  mediaUrl: safeOptionalUrlSchema,
-  destinationUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine((val) => isSafeHttpUrl(val), 'Destination URL must start with http:// or https://'),
-  ctaLabel: z.string().trim().min(2, 'CTA label required').max(32).default('Learn More'),
-  division: z.enum(['all', 'entertainment', 'technology']).default('all'),
-  category: z.string().trim().max(50).default(''),
-  status: z.enum(['active', 'paused']).default('active'),
-  campaignTier: z.enum(['starter', 'spotlight', 'takeover']).default('starter'),
-  paymentMethodId: z.string().trim().max(100).optional(),
-  googlePayReceipt: z
-    .object({
-      paymentNetwork: z.string().trim().max(40).optional().default('CARD'),
-      paymentLast4: z.string().trim().max(8).optional().default(''),
-      paymentReference: z.string().trim().min(3).max(160),
-    })
-    .optional(),
-});
-
-export const updateSponsoredAdSchema = z.object({
-  sponsorName: z.string().trim().min(2).max(80).optional(),
-  title: z.string().trim().min(3).max(160).optional(),
-  body: z.string().trim().min(5).max(4000).optional(),
-  mediaUrl: safeOptionalUrlSchema.optional(),
-  destinationUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine((val) => isSafeHttpUrl(val), 'Destination URL must start with http:// or https://')
-    .optional(),
-  ctaLabel: z.string().trim().min(2).max(32).optional(),
-  division: z.enum(['all', 'entertainment', 'technology']).optional(),
-  category: z.string().trim().max(50).optional(),
-  status: z.enum(['active', 'paused']).optional(),
-});
-
-export const createWalletPassSchema = z.object({
-  issuerId: z
-    .string()
-    .trim()
-    .regex(/^[0-9]{6,30}$/, 'Google Wallet Issuer ID must be a numeric ID from Google Pay & Wallet Console')
-    .optional()
-    .or(z.literal('')),
-  passType: z.enum(['creator', 'member', 'event']).default('creator'),
-  cardTitle: z.string().trim().min(2, 'Card title must be at least 2 characters').max(60),
-  header: z.string().trim().min(2, 'Header must be at least 2 characters').max(80),
-  subheader: z.string().trim().max(80).default(''),
-  barcodeValue: z.string().trim().min(2, 'QR / Barcode value required').max(300),
-  heroImageUrl: safeOptionalUrlSchema,
-  hexBackgroundColor: z
-    .string()
-    .trim()
-    .regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #0284c7')
-    .default('#0284c7'),
-});
-
-export const updateWalletIssuerConfigSchema = z.object({
-  issuerId: z
-    .string()
-    .trim()
-    .regex(/^[0-9]{6,30}$/, 'Google Wallet Issuer ID must be 6–30 digits from Google Pay & Wallet Console'),
-  organizationName: z.string().trim().min(2, 'Studio or brand name required').max(80),
-  defaultAccentColor: z
-    .string()
-    .trim()
-    .regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #0284c7')
-    .default('#0284c7'),
-  defaultPassType: z.enum(['creator', 'member', 'event']).default('creator'),
-});
-
-export const updateWalletPassStateSchema = z.object({
-  state: z.enum(['ACTIVE', 'COMPLETED', 'EXPIRED']),
-});
-
-export const UPI_VPA_REGEX = /^[a-zA-Z0-9.\-_]{2,64}@[a-zA-Z0-9]{2,32}$/;
-
-export const createPaymentMethodSchema = z
-  .object({
-    type: z.enum(['card', 'google_pay', 'upi', 'bank_account']).default('card'),
-    label: z.string().trim().max(60).optional().default(''),
-    brand: z.string().trim().max(32).optional().default('Visa'),
-    last4: z
-      .string()
-      .trim()
-      .regex(/^[0-9]{4}$/, 'Enter exactly the last 4 digits (masked storage only)')
-      .optional()
-      .or(z.literal('')),
-    upiId: z
-      .string()
-      .trim()
-      .max(100)
-      .optional()
-      .default(''),
-    expMonth: z.number().int().min(1).max(12).nullable().optional().default(null),
-    expYear: z.number().int().min(2025).max(2055).nullable().optional().default(null),
-    billingName: z.string().trim().max(80).optional().default(''),
-    setAsDefault: z.boolean().optional().default(true),
-  })
-  .superRefine((val, ctx) => {
-    if (val.type === 'upi') {
-      if (!val.upiId || !UPI_VPA_REGEX.test(val.upiId)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['upiId'],
-          message: 'Enter a valid UPI ID (e.g. username@okaxis or name@okicici).',
-        });
-      }
-      return;
-    }
-    if (val.type !== 'google_pay' && (!val.last4 || !/^[0-9]{4}$/.test(val.last4))) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['last4'],
-        message: 'Provide the last 4 digits of your card or bank account.',
-      });
-    }
-    if (val.type === 'card' && (!val.expMonth || !val.expYear)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['expMonth'],
-        message: 'Provide card expiration month and year.',
-      });
-    }
-  });
-
-export const updatePaymentMethodSchema = z
-  .object({
-    label: z.string().trim().min(1, 'Label cannot be empty').max(60).optional(),
-    billingName: z.string().trim().min(1, 'Billing name cannot be empty').max(80).optional(),
-    upiId: z.string().trim().max(100).optional(),
-    expMonth: z.number().int().min(1).max(12).nullable().optional(),
-    expYear: z.number().int().min(2025).max(2055).nullable().optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.upiId !== undefined && val.upiId !== '' && !UPI_VPA_REGEX.test(val.upiId)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['upiId'],
-        message: 'Enter a valid UPI ID (e.g. username@okaxis).',
-      });
-    }
-    if ((val.expMonth !== undefined && val.expMonth !== null) !== (val.expYear !== undefined && val.expYear !== null)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['expMonth'],
-        message: 'Provide both expiration month and year.',
-      });
-    }
-  });
-
-export const chargeFeeSchema = z.object({
-  purpose: z.enum(['sponsored_ad', 'post_publish_fee']),
-  tier: z.string().trim().min(2).max(40),
-  targetId: z.string().trim().max(100).optional().default(''),
-  description: z.string().trim().max(200).optional().default(''),
-  paymentMethodId: z.string().trim().max(100).optional(),
-  googlePayReceipt: z
-    .object({
-      paymentNetwork: z.string().trim().max(40).optional().default('CARD'),
-      paymentLast4: z.string().trim().max(16).optional().default(''),
-      paymentReference: z.string().trim().min(3).max(160),
-    })
-    .optional(),
-});
-
-export const googlePayConfigSchema = z
-  .object({
-    enabled: z.boolean().default(true),
-    environment: z.enum(['TEST', 'PRODUCTION']).default('TEST'),
-    merchantId: z.string().trim().max(64).default(''),
-    merchantName: z.string().trim().min(2, 'Merchant name must be at least 2 characters').max(80),
-    gateway: z
-      .enum(['example', 'stripe', 'adyen', 'braintree', 'square', 'razorpay', 'checkoutltd', 'upi_direct'])
-      .default('example'),
-    gatewayMerchantId: z.string().trim().max(120).default(''),
-    countryCode: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .regex(/^[A-Z]{2}$/, 'Use a 2-letter ISO country code like US or IN')
-      .default('US'),
-    upiEnabled: z.boolean().optional().default(true),
-    upiVpa: z.string().trim().max(100).optional().default(''),
-    upiMerchantName: z.string().trim().max(80).optional().default(''),
-  })
-  .superRefine((val, ctx) => {
-    if (val.upiVpa && !UPI_VPA_REGEX.test(val.upiVpa)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['upiVpa'],
-        message: 'Enter a valid Merchant UPI VPA (e.g. studio@okaxis or merchant@icici).',
-      });
-    }
-    if (val.environment === 'PRODUCTION') {
-      if (val.gateway === 'upi_direct') {
-        if (!val.upiEnabled || !val.upiVpa || !UPI_VPA_REGEX.test(val.upiVpa)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['upiVpa'],
-            message: 'A valid Merchant UPI VPA is required when UPI Direct is selected for PRODUCTION.',
-          });
-        }
-        return;
-      }
-      if (!val.merchantId || val.merchantId.length < 6) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['merchantId'],
-          message: 'Google Pay Merchant ID from Google Pay & Wallet Console is required for PRODUCTION.',
-        });
-      }
-      if (val.gateway === 'example') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['gateway'],
-          message: 'Select a real Payment Gateway (Stripe, Razorpay, Adyen, UPI Direct, etc.) for PRODUCTION.',
-        });
-      }
-      if (!val.gatewayMerchantId) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['gatewayMerchantId'],
-          message: 'Gateway Merchant ID (or Razorpay / Stripe merchant key) is required for PRODUCTION.',
-        });
-      }
-    }
-  });
-
-

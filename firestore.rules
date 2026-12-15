@@ -175,6 +175,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'slug', 'name', 'division', 'category', 'description',
           'iconUrl', 'bannerUrl', 'welcomeMessage', 'flairs', 'isArchived',
+          'accentColor', 'memberLabel', 'defaultSort', 'layoutDensity',
+          'requireFlair', 'postingGuideline', 'customLinks',
           'visibility', 'joinPolicy', 'postApprovalRequired',
           'allowedPostTypes', 'rules', 'ownerUid', 'memberCount', 'postCount',
           'createdAt', 'updatedAt'
@@ -190,6 +192,13 @@ service cloud.firestore {
         (!('welcomeMessage' in data) || data.welcomeMessage == null || (data.welcomeMessage is string && data.welcomeMessage.size() <= 500)) &&
         (!('flairs' in data) || (data.flairs is list && data.flairs.size() <= 15 && (data.flairs.size() == 0 || data.flairs[0] is string))) &&
         (!('isArchived' in data) || data.isArchived is bool) &&
+        (!('accentColor' in data) || data.accentColor == null || (data.accentColor is string && data.accentColor.matches('^#[0-9a-fA-F]{6}$'))) &&
+        (!('memberLabel' in data) || data.memberLabel == null || (data.memberLabel is string && data.memberLabel.size() <= 24)) &&
+        (!('defaultSort' in data) || data.defaultSort in ['hot', 'new', 'top']) &&
+        (!('layoutDensity' in data) || data.layoutDensity in ['comfortable', 'compact']) &&
+        (!('requireFlair' in data) || data.requireFlair is bool) &&
+        (!('postingGuideline' in data) || data.postingGuideline == null || (data.postingGuideline is string && data.postingGuideline.size() <= 400)) &&
+        (!('customLinks' in data) || (data.customLinks is list && data.customLinks.size() <= 5 && (data.customLinks.size() == 0 || (data.customLinks[0] is map && data.customLinks[0].keys().hasAll(['id', 'label', 'url']) && data.customLinks[0].keys().hasOnly(['id', 'label', 'url']) && data.customLinks[0].id is string && data.customLinks[0].id.size() <= 40 && data.customLinks[0].label is string && data.customLinks[0].label.size() >= 2 && data.customLinks[0].label.size() <= 40 && data.customLinks[0].url is string && data.customLinks[0].url.size() <= 500)))) &&
         data.visibility in ['public', 'restricted', 'private'] &&
         data.joinPolicy in ['open', 'approval_required'] &&
         data.postApprovalRequired is bool &&
@@ -237,8 +246,7 @@ service cloud.firestore {
           'authorUid', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl',
           'postType', 'title', 'body', 'mediaUrls', 'linkUrl', 'linkPreview', 'codeSnippet', 'poll',
           'vibePrompt', 'devlog', 'driveAttachment', 'flair', 'isSpoiler', 'isPinned', 'isLocked',
-          'approvalStatus', 'postTier', 'feePaidCents', 'paymentTransactionId',
-          'score', 'upvotes', 'downvotes', 'commentCount', 'reactions', 'isDeleted',
+          'approvalStatus', 'score', 'upvotes', 'downvotes', 'commentCount', 'reactions', 'isDeleted',
           'editedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -268,9 +276,6 @@ service cloud.firestore {
         data.isPinned is bool &&
         data.isLocked is bool &&
         data.approvalStatus in ['approved', 'pending', 'removed'] &&
-        (!('postTier' in data) || data.postTier in ['standard', 'highlighted', 'pinned']) &&
-        (!('feePaidCents' in data) || (data.feePaidCents is int && data.feePaidCents >= 0)) &&
-        (!('paymentTransactionId' in data) || (data.paymentTransactionId is string && data.paymentTransactionId.size() >= 1 && data.paymentTransactionId.size() <= 128)) &&
         data.score is int &&
         data.upvotes is int && data.upvotes >= 0 &&
         data.downvotes is int && data.downvotes >= 0 &&
@@ -746,6 +751,8 @@ service cloud.firestore {
             (existing().ownerUid == request.auth.uid || incoming().ownerUid == existing().ownerUid) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'description', 'iconUrl', 'bannerUrl', 'welcomeMessage', 'flairs', 'isArchived',
+              'accentColor', 'memberLabel', 'defaultSort', 'layoutDensity', 'requireFlair',
+              'postingGuideline', 'customLinks',
               'visibility', 'joinPolicy', 'postApprovalRequired', 'allowedPostTypes', 'rules', 'ownerUid',
               'memberCount', 'postCount', 'updatedAt'
             ])) ||
@@ -815,12 +822,7 @@ service cloud.firestore {
         incoming().upvotes == 1 &&
         incoming().downvotes == 0 &&
         incoming().commentCount == 0 &&
-        (
-          ((!('postTier' in incoming()) || incoming().postTier in ['standard', 'highlighted']) && incoming().isPinned == false) ||
-          (incoming().postTier == 'pinned' && incoming().isPinned == true &&
-           ('feePaidCents' in incoming()) && incoming().feePaidCents >= 1500 &&
-           ('paymentTransactionId' in incoming()) && incoming().paymentTransactionId.size() >= 3)
-        ) &&
+        incoming().isPinned == false &&
         incoming().isLocked == false &&
         incoming().isDeleted == false &&
         ((incoming().communitySlug == '' && incoming().communityId == '') ||

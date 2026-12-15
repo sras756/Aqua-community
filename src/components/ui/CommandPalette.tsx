@@ -10,7 +10,6 @@ import {
   Gauge,
   Home,
   Layers,
-  Megaphone,
   MessageCircle,
   Moon,
   Newspaper,
@@ -22,7 +21,6 @@ import {
   Tv,
   User,
   Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -139,8 +137,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-communities', section: 'Quick Actions', label: 'Communities Directory', sublabel: 'Browse or launch a community', icon: Users, onSelect: go('/c') },
       { id: 'nav-showcase', section: 'Quick Actions', label: 'Developer Showcase', sublabel: 'Published sites, repos & games', icon: FolderGit2, onSelect: go('/showcase') },
       { id: 'nav-pagespeed', section: 'Quick Actions', label: 'PageSpeed Insights Lab', sublabel: 'Audit Core Web Vitals & Lighthouse scores', icon: Gauge, onSelect: go('/pagespeed') },
-      { id: 'nav-payments', section: 'Quick Actions', label: 'Payments, UPI & Google Wallet', sublabel: 'Cards, Google Pay UPI, billing ledger & Wallet Passes', icon: Wallet, onSelect: go('/payments') },
-      { id: 'nav-ads', section: 'Quick Actions', label: 'Sponsored Ads Studio', sublabel: 'Manage or launch division placements', icon: Megaphone, onSelect: go('/ads') },
       { id: 'nav-leaderboard', section: 'Quick Actions', label: 'Leaderboard & Ranks', sublabel: 'Top contributors, communities & badges', icon: Trophy, onSelect: go('/leaderboard') },
       { id: 'nav-search', section: 'Quick Actions', label: 'Full Search Page', sublabel: 'Semantic & keyword search across Aqua Community', icon: Search, onSelect: go(query.trim() ? `/search?q=${encodeURIComponent(query.trim())}` : '/search') },
       { id: 'act-submit', section: 'Quick Actions', label: 'Create Post', sublabel: 'Discussion, Vibe Prompt, Code or Devlog', icon: Plus, onSelect: go('/submit') },

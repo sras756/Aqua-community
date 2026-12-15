@@ -5,30 +5,24 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
-  Lock,
   Maximize2,
   MessageSquare,
   Pause,
   Play,
   ScrollText,
   Trash2,
-  Unlock,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { ApiError, apiFetch } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { timeAgo } from '../lib/format';
-import { formatCurrencyCents } from '../shared/pricing';
 import type { MangaChapter, MangaChapterComment, MangaReadingMode, MangaSeries } from '../shared/types';
-import { PaymentCheckoutPanel, type CheckoutSelectionState } from '../components/payments/PaymentCheckoutPanel';
 import { EmptyState } from '../components/ui/EmptyState';
-import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { SeoHead } from '../components/seo/SeoHead';
 
 interface ChapterSummary {
   id: string;
   chapterNumber: number;
   title: string;
-  isLocked?: boolean;
 }
 
 type ReaderTheme = 'dark' | 'sepia' | 'light';
@@ -36,7 +30,7 @@ type AutoScrollSpeed = 'slow' | 'normal' | 'fast';
 
 export function MangaReaderPage() {
   const { slug, chapterId } = useParams<{ slug: string; chapterId: string }>();
-  const { profile, loginWithGoogle } = useAuth();
+  const { profile } = useAuth();
   const navigate = useNavigate();
 
   const [series, setSeries] = useState<MangaSeries | null>(null);
@@ -65,13 +59,6 @@ export function MangaReaderPage() {
   const [postingComment, setPostingComment] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [chapterLocked, setChapterLocked] = useState(false);
-  const [unlockSelection, setUnlockSelection] = useState<CheckoutSelectionState>({
-    readyToPay: false,
-    label: '',
-  });
-  const [unlocking, setUnlocking] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
   const [error, setError] = useState('');
 
   const loadComments = useCallback(async () => {
@@ -90,8 +77,6 @@ export function MangaReaderPage() {
     if (!slug || !chapterId) return;
     setLoading(true);
     setError('');
-    setChapterLocked(false);
-    setUnlockError('');
     setAutoScroll(false);
     try {
       const [chapResult, seriesResult] = await Promise.allSettled([
@@ -110,25 +95,12 @@ export function MangaReaderPage() {
             id: c.id,
             chapterNumber: c.chapterNumber,
             title: c.title,
-            isLocked: Boolean(c.isLocked),
           })),
         );
       }
 
       if (chapResult.status === 'rejected') {
-        const reason = chapResult.reason;
-        if (
-          (reason instanceof ApiError && reason.status === 402) ||
-          (typeof reason?.status === 'number' && reason.status === 402)
-        ) {
-          if (seriesResult.status === 'fulfilled') {
-            setSeries(seriesResult.value.series);
-          }
-          setChapter(null);
-          setChapterLocked(true);
-          return;
-        }
-        throw reason;
+        throw chapResult.reason;
       }
 
       const chapData = chapResult.value;
@@ -155,31 +127,6 @@ export function MangaReaderPage() {
       setLoading(false);
     }
   }, [slug, chapterId, loadComments]);
-
-  const handleUnlockInReader = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!series) return;
-    if (!profile) {
-      await loginWithGoogle();
-      return;
-    }
-    setUnlocking(true);
-    setUnlockError('');
-    try {
-      await apiFetch(`/api/manga/${series.id}/unlock`, {
-        method: 'POST',
-        body: JSON.stringify({
-          paymentMethodId: unlockSelection.paymentMethodId,
-          googlePayReceipt: unlockSelection.googlePayReceipt,
-        }),
-      });
-      await loadChapter();
-    } catch (err: any) {
-      setUnlockError(err?.message || 'Unable to unlock series.');
-    } finally {
-      setUnlocking(false);
-    }
-  };
 
   useEffect(() => {
     void loadChapter();
@@ -334,81 +281,6 @@ export function MangaReaderPage() {
     );
   }
 
-  if (chapterLocked && series) {
-    const lockedMeta = allChapters.find((c) => c.id === chapterId);
-    return (
-      <div className="mx-auto max-w-2xl space-y-4">
-        <SeoHead
-          title={`Unlock ${series.title} — Paid Series`}
-          description={`Unlock full access to ${series.title} on Aqua Community.`}
-        />
-        <Link
-          to={`/manga/${series.slug}`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to {series.title}
-        </Link>
-
-        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
-              <Lock className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {lockedMeta ? `Ch. ${lockedMeta.chapterNumber}: ${lockedMeta.title} is Paid` : 'Paid Chapter Locked'}
-              </h1>
-              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                Unlock <strong className="font-semibold text-slate-800 dark:text-slate-200">{series.title}</strong> once for{' '}
-                <span className="font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
-                  {formatCurrencyCents(series.priceCents, series.currency)}
-                </span>{' '}
-                to read all current and upcoming chapters.
-              </p>
-            </div>
-          </div>
-
-          {unlockError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-              {unlockError}
-            </div>
-          )}
-
-          {profile ? (
-            <form onSubmit={handleUnlockInReader} className="space-y-4">
-              <PaymentCheckoutPanel
-                amountCents={series.priceCents}
-                currency={series.currency}
-                purposeLabel={`One-time series unlock (${series.chaptersCount} chapters)`}
-                onChange={setUnlockSelection}
-              />
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={unlocking || !unlockSelection.readyToPay}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <Unlock className="h-4 w-4" />
-                  {unlocking
-                    ? 'Processing Payment...'
-                    : `Pay ${formatCurrencyCents(series.priceCents, series.currency)} & Read Chapter`}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Sign in with your account to unlock this paid series via Card or Google Pay UPI.
-              </p>
-              <GoogleSignInButton onClick={loginWithGoogle} />
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   if (error || !series || !chapter) {
     return (
       <EmptyState
@@ -463,7 +335,7 @@ export function MangaReaderPage() {
             >
               {allChapters.map((c) => (
                 <option key={c.id} value={c.id}>
-                  Ch. {c.chapterNumber} — {c.title}{c.isLocked ? ' (Locked)' : ''}
+                  Ch. {c.chapterNumber} — {c.title}
                 </option>
               ))}
             </select>

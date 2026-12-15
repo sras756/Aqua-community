@@ -18,7 +18,6 @@ import {
   notifyMentions,
 } from '../helpers.ts';
 import { fetchSafeLinkPreview } from '../ssrf.ts';
-import { chargeUserFeeTx, PaymentError, verifyAndBindTransactionTx } from './paymentRoutes.ts';
 import {
   createCommentSchema,
   createPostSchema,
@@ -31,7 +30,7 @@ import {
   voteSchema,
   watchlistEntrySchema,
 } from '../../src/shared/validators.ts';
-import type { PaymentTransactionRecord, PollPayload } from '../../src/shared/types.ts';
+import type { PollPayload } from '../../src/shared/types.ts';
 
 export const socialRoutes = Router();
 
@@ -374,85 +373,51 @@ socialRoutes.post('/posts', requireAuth, requireOnboarded, async (req: AuthReque
 
   const id = newId('pst');
   const now = new Date().toISOString();
-  const postTier = d.postTier || 'standard';
 
-  let txRecord: PaymentTransactionRecord;
-  try {
-    txRecord = withTransaction(() => {
-      const tx = d.paymentTransactionId
-        ? verifyAndBindTransactionTx({
-            transactionId: d.paymentTransactionId,
-            userUid: uid,
-            purpose: 'post_publish_fee',
-            tier: postTier,
-            targetId: id,
-          })
-        : chargeUserFeeTx({
-            userUid: uid,
-            purpose: 'post_publish_fee',
-            tier: postTier,
-            targetId: id,
-            description: `Post Publishing Fee: ${d.title.slice(0, 80)}`,
-            paymentMethodId: d.paymentMethodId,
-            googlePayReceipt: d.googlePayReceipt,
-          });
+  withTransaction(() => {
+    sqlite
+      .prepare(
+        `INSERT INTO posts (
+          id, community_id, author_uid, post_type, title, body, flair,
+          is_spoiler, is_pinned, is_locked, approval_status, media_urls_json,
+          link_url, link_preview_json, code_snippet_json, poll_json,
+          vibe_prompt_json, devlog_json, drive_attachment_json,
+          score, upvotes, downvotes, comment_count, reactions_json,
+          is_deleted, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, '{"helpful":0,"insightful":0,"fire":0,"heart":0}', 0, ?, ?)`,
+      )
+      .run(
+        id,
+        com.id,
+        uid,
+        d.postType,
+        d.title,
+        d.body,
+        d.flair,
+        d.isSpoiler ? 1 : 0,
+        approvalStatus,
+        JSON.stringify(d.mediaUrls),
+        d.linkUrl || '',
+        linkPreview ? JSON.stringify(linkPreview) : null,
+        d.codeSnippet ? JSON.stringify(d.codeSnippet) : null,
+        pollPayload ? JSON.stringify(pollPayload) : null,
+        d.vibePrompt ? JSON.stringify(d.vibePrompt) : null,
+        devlogData ? JSON.stringify(devlogData) : null,
+        d.driveAttachment ? JSON.stringify(d.driveAttachment) : null,
+        now,
+        now,
+      );
 
+    sqlite
+      .prepare("INSERT INTO votes (target_type, target_id, user_uid, value, created_at) VALUES ('post', ?, ?, 1, ?)")
+      .run(id, uid, now);
+
+    if (approvalStatus === 'approved') {
       sqlite
-        .prepare(
-          `INSERT INTO posts (
-            id, community_id, author_uid, post_type, title, body, flair,
-            is_spoiler, is_pinned, is_locked, approval_status, media_urls_json,
-            link_url, link_preview_json, code_snippet_json, poll_json,
-            vibe_prompt_json, devlog_json, drive_attachment_json,
-            post_tier, fee_paid_cents, payment_transaction_id,
-            score, upvotes, downvotes, comment_count, reactions_json,
-            is_deleted, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, '{"helpful":0,"insightful":0,"fire":0,"heart":0}', 0, ?, ?)`,
-        )
-        .run(
-          id,
-          com.id,
-          uid,
-          d.postType,
-          d.title,
-          d.body,
-          d.flair,
-          d.isSpoiler ? 1 : 0,
-          postTier === 'pinned' ? 1 : 0,
-          approvalStatus,
-          JSON.stringify(d.mediaUrls),
-          d.linkUrl || '',
-          linkPreview ? JSON.stringify(linkPreview) : null,
-          d.codeSnippet ? JSON.stringify(d.codeSnippet) : null,
-          pollPayload ? JSON.stringify(pollPayload) : null,
-          d.vibePrompt ? JSON.stringify(d.vibePrompt) : null,
-          devlogData ? JSON.stringify(devlogData) : null,
-          d.driveAttachment ? JSON.stringify(d.driveAttachment) : null,
-          postTier,
-          tx.amountCents,
-          tx.id,
-          now,
-          now,
-        );
-
-      sqlite
-        .prepare("INSERT INTO votes (target_type, target_id, user_uid, value, created_at) VALUES ('post', ?, ?, 1, ?)")
-        .run(id, uid, now);
-
-      if (approvalStatus === 'approved') {
-        sqlite
-          .prepare('UPDATE communities SET post_count = post_count + 1, updated_at = ? WHERE id = ?')
-          .run(now, com.id);
-      }
-
-      return tx;
-    });
-  } catch (err: any) {
-    if (err instanceof PaymentError) {
-      return res.status(err.status).json({ error: err.message });
+        .prepare('UPDATE communities SET post_count = post_count + 1, updated_at = ? WHERE id = ?')
+        .run(now, com.id);
     }
-    return res.status(500).json({ error: err?.message || 'Unable to publish post.' });
-  }
+  });
 
   evaluateAchievements(uid);
   notifyMentions({
@@ -464,7 +429,7 @@ socialRoutes.post('/posts', requireAuth, requireOnboarded, async (req: AuthReque
   });
 
   const row = sqlite.prepare(`${POST_SELECT} WHERE p.id = ?`).get(id) as Record<string, any>;
-  res.status(201).json({ post: mapPostRow(row, uid), transaction: txRecord });
+  res.status(201).json({ post: mapPostRow(row, uid) });
 });
 
 socialRoutes.get('/posts/:postId', optionalAuth, (req: AuthRequest, res) => {

@@ -17,7 +17,6 @@ import {
   Heart,
   Layers,
   Link2,
-  Lock,
   MessageSquarePlus,
   Palette,
   Pencil,
@@ -26,22 +25,18 @@ import {
   Send,
   Star,
   Trash2,
-  Unlock,
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { formatCount, getInitials, timeAgo } from '../lib/format';
-import { formatCurrencyCents } from '../shared/pricing';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import type {
   MangaChapter,
   MangaChapterPublishStatus,
-  MangaCurrency,
   MangaDemographic,
   MangaFormat,
   MangaLicenseType,
-  MangaPricingType,
   MangaPublisherAnalytics,
   MangaReadingMode,
   MangaReleaseSchedule,
@@ -53,13 +48,10 @@ import type {
 import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
-import { PaymentCheckoutPanel, type CheckoutSelectionState } from '../components/payments/PaymentCheckoutPanel';
 import { ImportReadingLibraryModal } from '../components/library/ImportReadingLibraryModal';
 import { MangaConnectorsPanel } from '../components/manga/MangaConnectorsPanel';
 import { SaveToCollectionModal } from '../components/collections/SaveToCollectionModal';
 import { SeoHead } from '../components/seo/SeoHead';
-
-const CURRENCY_OPTIONS: MangaCurrency[] = ['USD', 'INR', 'EUR', 'GBP', 'JPY'];
 
 const FORMAT_TABS: Array<'All' | MangaFormat> = ['All', 'Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot'];
 const FORMAT_OPTIONS: MangaFormat[] = ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot'];
@@ -107,7 +99,6 @@ export function MangaPage() {
   const [formatFilter, setFormatFilter] = useState<'All' | MangaFormat>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [demographicFilter, setDemographicFilter] = useState<'All' | MangaDemographic>('All');
-  const [pricingFilter, setPricingFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [sort, setSort] = useState<'recent' | 'views' | 'bookmarks'>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'library' | 'schedule' | 'connectors' | 'studio' | 'bookmarks'>('library');
@@ -149,22 +140,9 @@ export function MangaPage() {
   const [sSynopsis, setSSynopsis] = useState('');
   const [sCoverUrl, setSCoverUrl] = useState('');
   const [sMature, setSMature] = useState(false);
-  const [sPricingType, setSPricingType] = useState<MangaPricingType>('free');
-  const [sPriceMajor, setSPriceMajor] = useState('4.99');
-  const [sCurrency, setSCurrency] = useState<MangaCurrency>('USD');
-  const [sFreePreviewChapters, setSFreePreviewChapters] = useState('1');
   const [uploadingCover, setUploadingCover] = useState(false);
   const [savingSeries, setSavingSeries] = useState(false);
   const [seriesFormError, setSeriesFormError] = useState('');
-
-  // Paid series unlock modal state
-  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
-  const [unlockSelection, setUnlockSelection] = useState<CheckoutSelectionState>({
-    readyToPay: false,
-    label: '',
-  });
-  const [unlocking, setUnlocking] = useState(false);
-  const [unlockError, setUnlockError] = useState('');
 
   // Artist Studio: Publish / Edit Chapter modal
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
@@ -195,7 +173,6 @@ export function MangaPage() {
       if (formatFilter !== 'All') qs.set('format', formatFilter);
       if (statusFilter !== 'All') qs.set('status', statusFilter);
       if (demographicFilter !== 'All') qs.set('demographic', demographicFilter);
-      if (pricingFilter !== 'all') qs.set('pricing', pricingFilter);
       if (searchQuery.trim()) qs.set('q', searchQuery.trim());
       if (viewMode === 'studio' && profile?.uid) qs.set('authorUid', profile.uid);
       if (viewMode === 'bookmarks' && profile?.uid) qs.set('bookmarked', '1');
@@ -214,7 +191,7 @@ export function MangaPage() {
     } finally {
       setLoading(false);
     }
-  }, [slug, sort, formatFilter, statusFilter, demographicFilter, pricingFilter, searchQuery, viewMode, profile?.uid]);
+  }, [slug, sort, formatFilter, statusFilter, demographicFilter, searchQuery, viewMode, profile?.uid]);
 
   const loadDetail = useCallback(async () => {
     if (!slug) return;
@@ -266,8 +243,6 @@ export function MangaPage() {
       totalBookmarks: owned.reduce((acc, s) => acc + s.likesCount, 0),
       avgRating: 0,
       totalReviews: 0,
-      totalUnlocks: 0,
-      totalRevenueCents: 0,
       seriesBreakdown: [],
     };
   }, [seriesList, viewMode, publisherAnalytics]);
@@ -292,14 +267,6 @@ export function MangaPage() {
       setSSynopsis(existing.synopsis);
       setSCoverUrl(existing.coverUrl);
       setSMature(existing.isMature);
-      setSPricingType(existing.pricingType || 'free');
-      setSPriceMajor(
-        existing.pricingType === 'paid' && existing.priceCents > 0
-          ? (existing.priceCents / 100).toFixed(2)
-          : '4.99',
-      );
-      setSCurrency(existing.currency || 'USD');
-      setSFreePreviewChapters(String(existing.freePreviewChapters ?? 1));
     } else {
       setEditingSeries(null);
       setSTitle('');
@@ -318,10 +285,6 @@ export function MangaPage() {
       setSSynopsis('');
       setSCoverUrl('');
       setSMature(false);
-      setSPricingType('free');
-      setSPriceMajor('4.99');
-      setSCurrency('USD');
-      setSFreePreviewChapters('1');
     }
     setSeriesModalOpen(true);
   };
@@ -357,15 +320,6 @@ export function MangaPage() {
         .map((t) => t.trim())
         .filter(Boolean)
         .slice(0, 8);
-      const computedPriceCents =
-        sPricingType === 'paid' ? Math.round(Number(sPriceMajor || 0) * 100) : 0;
-      if (sPricingType === 'paid' && (!Number.isFinite(computedPriceCents) || computedPriceCents < 100)) {
-        throw new Error('Paid series price must be at least 1.00 in the selected currency.');
-      }
-      const computedPreviewChapters =
-        sPricingType === 'paid'
-          ? Math.max(0, Math.min(50, Math.floor(Number(sFreePreviewChapters || 0))))
-          : 1;
 
       const payload = {
         title: sTitle.trim(),
@@ -380,10 +334,6 @@ export function MangaPage() {
         publicationImprint: sImprint.trim(),
         language: sLanguage.trim() || 'English',
         licenseType: sLicenseType,
-        pricingType: sPricingType,
-        priceCents: computedPriceCents,
-        currency: sCurrency,
-        freePreviewChapters: computedPreviewChapters,
         genres,
         synopsis: sSynopsis.trim(),
         coverUrl: sCoverUrl.trim(),
@@ -417,32 +367,6 @@ export function MangaPage() {
       setSeriesFormError(err?.message || 'Unable to save series.');
     } finally {
       setSavingSeries(false);
-    }
-  };
-
-  const handleUnlockSeries = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!detailSeries) return;
-    if (!profile) {
-      await loginWithGoogle();
-      return;
-    }
-    setUnlocking(true);
-    setUnlockError('');
-    try {
-      await apiFetch(`/api/manga/${detailSeries.id}/unlock`, {
-        method: 'POST',
-        body: JSON.stringify({
-          paymentMethodId: unlockSelection.paymentMethodId,
-          googlePayReceipt: unlockSelection.googlePayReceipt,
-        }),
-      });
-      setUnlockModalOpen(false);
-      await loadDetail();
-    } catch (err: any) {
-      setUnlockError(err?.message || 'Unable to complete series unlock.');
-    } finally {
-      setUnlocking(false);
     }
   };
 
@@ -584,21 +508,16 @@ export function MangaPage() {
       s.format,
       s.status,
       s.releaseSchedule,
-      s.pricingType,
-      s.pricingType === 'paid' ? (s.priceCents / 100).toFixed(2) : '0.00',
-      s.currency,
       s.publishedChapters,
       s.draftChapters,
       s.scheduledChapters,
       s.viewsCount,
       s.likesCount,
-      s.unlocksCount,
-      (s.revenueCents / 100).toFixed(2),
       s.avgRating,
       s.reviewsCount,
     ]);
     const header =
-      'Title,Format,Status,Schedule,Pricing,Price,Currency,Published Chapters,Drafts,Scheduled,Views,Bookmarks,Unlocks,Revenue,Avg Rating,Reviews';
+      'Title,Format,Status,Schedule,Published Chapters,Drafts,Scheduled,Views,Bookmarks,Avg Rating,Reviews';
     const csv = [header, ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -799,98 +718,6 @@ export function MangaPage() {
           </select>
         </div>
 
-        {/* Artist Pricing Choice: Free or Paid */}
-        <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-              Series Access &amp; Pricing
-            </span>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-              <button
-                type="button"
-                onClick={() => setSPricingType('free')}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  sPricingType === 'free'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                Free Series
-              </button>
-              <button
-                type="button"
-                onClick={() => setSPricingType('paid')}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium ${
-                  sPricingType === 'paid'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                Paid Series
-              </button>
-            </div>
-          </div>
-
-          {sPricingType === 'paid' ? (
-            <div className="space-y-2">
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Currency
-                  </label>
-                  <select
-                    value={sCurrency}
-                    onChange={(e) => setSCurrency(e.target.value as MangaCurrency)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  >
-                    {CURRENCY_OPTIONS.map((cur) => (
-                      <option key={cur} value={cur}>
-                        {cur}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Unlock Price
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1.00"
-                    max="5000.00"
-                    required
-                    value={sPriceMajor}
-                    onChange={(e) => setSPriceMajor(e.target.value)}
-                    placeholder="4.99"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                    Free Preview Chapters
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="50"
-                    value={sFreePreviewChapters}
-                    onChange={(e) => setSFreePreviewChapters(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                  />
-                </div>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Readers can preview the first {Math.max(0, Math.floor(Number(sFreePreviewChapters) || 0))} chapter(s) free and pay once via Card or Google Pay UPI to unlock all chapters.
-              </p>
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Free series chapters are open to all readers without payment.
-            </p>
-          )}
-        </div>
-
         <div className="grid gap-3 sm:grid-cols-2">
           <input
             type="text"
@@ -1031,15 +858,6 @@ export function MangaPage() {
                           <span>{detailSeries.language}</span>
                         </>
                       )}
-                      <span aria-hidden="true">·</span>
-                      {detailSeries.pricingType === 'paid' ? (
-                        <span className="font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
-                          Paid · {formatCurrencyCents(detailSeries.priceCents, detailSeries.currency)}
-                          {detailSeries.hasUnlocked ? ' · Unlocked' : ''}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">Free</span>
-                      )}
                       {detailSeries.isMature && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -1123,7 +941,7 @@ export function MangaPage() {
                         <BookOpen className="h-4 w-4" />
                         Resume Ch. {resumeChapter.chapterNumber}
                       </Link>
-                    ) : firstChapter && !firstChapter.isLocked ? (
+                    ) : firstChapter ? (
                       <Link
                         to={`/manga/${detailSeries.slug}/chapter/${firstChapter.id}`}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
@@ -1132,24 +950,6 @@ export function MangaPage() {
                         Start Reading Ch. {firstChapter.chapterNumber}
                       </Link>
                     ) : null}
-
-                    {detailSeries.pricingType === 'paid' && !detailSeries.hasUnlocked && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!profile) {
-                            void loginWithGoogle();
-                            return;
-                          }
-                          setUnlockError('');
-                          setUnlockModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-                      >
-                        <Unlock className="h-4 w-4" />
-                        Unlock Series ({formatCurrencyCents(detailSeries.priceCents, detailSeries.currency)})
-                      </button>
-                    )}
 
                     <button
                       type="button"
@@ -1319,16 +1119,6 @@ export function MangaPage() {
                               <span className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                                 {ch.title}
                               </span>
-                          {ch.isLocked && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
-                              <Lock className="h-3 w-3" /> Paid
-                            </span>
-                          )}
-                          {!ch.isLocked && detailSeries.pricingType === 'paid' && !detailSeries.hasUnlocked && (
-                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                              · Free Preview
-                            </span>
-                          )}
                           {ch.publishStatus === 'draft' && (
                             <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                               · Draft
@@ -1355,30 +1145,12 @@ export function MangaPage() {
                             <Send className="h-3 w-3" /> Publish Now
                           </button>
                         )}
-                        {ch.isLocked ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!profile) {
-                                void loginWithGoogle();
-                                return;
-                              }
-                              setUnlockError('');
-                              setUnlockModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-                          >
-                            <Lock className="h-3 w-3" />
-                            Unlock
-                          </button>
-                        ) : (
-                          <Link
-                            to={`/manga/${detailSeries.slug}/chapter/${ch.id}`}
-                            className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
-                          >
-                            Read
-                          </Link>
-                        )}
+                        <Link
+                          to={`/manga/${detailSeries.slug}/chapter/${ch.id}`}
+                          className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
+                        >
+                          Read
+                        </Link>
                         {canManage && (
                           <>
                             <button
@@ -1520,51 +1292,6 @@ export function MangaPage() {
 
         {/* Series Modal */}
         {seriesModalJsx}
-
-        {/* Paid Series Unlock Modal */}
-        {detailSeries && (
-          <Modal
-            open={unlockModalOpen}
-            onClose={() => setUnlockModalOpen(false)}
-            title={`Unlock "${detailSeries.title}"`}
-            maxWidth="max-w-lg"
-          >
-            <form onSubmit={handleUnlockSeries} className="space-y-4">
-              {unlockError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-                  {unlockError}
-                </div>
-              )}
-
-              <PaymentCheckoutPanel
-                amountCents={detailSeries.priceCents}
-                currency={detailSeries.currency}
-                purposeLabel={`One-time series unlock (${detailSeries.chaptersCount} chapters)`}
-                onChange={setUnlockSelection}
-              />
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setUnlockModalOpen(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={unlocking || !unlockSelection.readyToPay}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                >
-                  <Unlock className="h-3.5 w-3.5" />
-                  {unlocking
-                    ? 'Processing Payment...'
-                    : `Pay ${formatCurrencyCents(detailSeries.priceCents, detailSeries.currency)} & Unlock`}
-                </button>
-              </div>
-            </form>
-          </Modal>
-        )}
 
         {/* Chapter Upload / Page Reorder Modal */}
         <Modal
@@ -1970,7 +1697,7 @@ export function MangaPage() {
 
         {/* Search & Sort Controls */}
         {viewMode !== 'connectors' && viewMode !== 'schedule' && (
-          <div className="grid gap-3 border-t border-slate-100 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_140px_135px_135px_155px] dark:border-slate-800/80">
+          <div className="grid gap-3 border-t border-slate-100 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_150px_150px_165px] dark:border-slate-800/80">
             <div className="relative sm:col-span-2 lg:col-span-1">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
@@ -1994,17 +1721,6 @@ export function MangaPage() {
                   {dem}
                 </option>
               ))}
-            </select>
-
-            <select
-              value={pricingFilter}
-              onChange={(e) => setPricingFilter(e.target.value as 'all' | 'free' | 'paid')}
-              aria-label="Filter by pricing"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            >
-              <option value="all">All Pricing</option>
-              <option value="free">Free Series</option>
-              <option value="paid">Paid Series</option>
             </select>
 
             <select
@@ -2062,7 +1778,7 @@ export function MangaPage() {
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
               <p className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
                 {studioStats.totalSeries}
@@ -2091,12 +1807,6 @@ export function MangaPage() {
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
               <p className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                {studioStats.totalUnlocks}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Paid Unlocks</p>
-            </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
-              <p className="font-mono text-xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
                 {studioStats.totalReviews > 0 ? `${studioStats.avgRating} ★` : '—'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -2111,11 +1821,9 @@ export function MangaPage() {
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <th className="py-2 pr-3 font-medium">Series</th>
-                    <th className="py-2 pr-3 font-medium">Pricing</th>
                     <th className="py-2 pr-3 font-medium">Schedule</th>
                     <th className="py-2 pr-3 font-medium">Chapters</th>
                     <th className="py-2 pr-3 text-right font-medium">Reads</th>
-                    <th className="py-2 pr-3 text-right font-medium">Unlocks / Revenue</th>
                     <th className="py-2 text-right font-medium">Rating</th>
                   </tr>
                 </thead>
@@ -2127,11 +1835,6 @@ export function MangaPage() {
                           {row.title}
                         </Link>
                       </td>
-                      <td className="py-2 pr-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                        {row.pricingType === 'paid'
-                          ? formatCurrencyCents(row.priceCents, row.currency)
-                          : 'Free'}
-                      </td>
                       <td className="py-2 pr-3 text-slate-500 dark:text-slate-400">{row.releaseSchedule}</td>
                       <td className="py-2 pr-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
                         {row.publishedChapters} live
@@ -2139,11 +1842,6 @@ export function MangaPage() {
                         {row.scheduledChapters ? ` · ${row.scheduledChapters} sched` : ''}
                       </td>
                       <td className="py-2 pr-3 text-right font-mono tabular-nums">{formatCount(row.viewsCount)}</td>
-                      <td className="py-2 pr-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                        {row.pricingType === 'paid'
-                          ? `${row.unlocksCount} · ${formatCurrencyCents(row.revenueCents, row.currency)}`
-                          : '—'}
-                      </td>
                       <td className="py-2 text-right font-mono tabular-nums">
                         {row.reviewsCount > 0 ? `${row.avgRating} (${row.reviewsCount})` : '—'}
                       </td>
@@ -2348,14 +2046,7 @@ export function MangaPage() {
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="truncate font-semibold text-sky-700 dark:text-sky-400">
                           {item.format}
-                          {item.demographic && item.demographic !== 'None' ? ` · ${item.demographic}` : ''} · {item.status} ·{' '}
-                          {item.pricingType === 'paid' ? (
-                            <span className="text-emerald-700 dark:text-emerald-400">
-                              {formatCurrencyCents(item.priceCents, item.currency)}
-                            </span>
-                          ) : (
-                            'Free'
-                          )}
+                          {item.demographic && item.demographic !== 'None' ? ` · ${item.demographic}` : ''} · {item.status}
                         </span>
                         <div className="flex items-center gap-0.5">
                           <button

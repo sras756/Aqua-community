@@ -183,9 +183,8 @@ const GUIDELINES_TOC: TocSection[] = [
   { id: 'dialogue', label: '1. Respectful Dialogue' },
   { id: 'spoilers', label: '2. Spoiler & Content Labels' },
   { id: 'manga-rights', label: '3. Manga & Creator Rights' },
-  { id: 'sponsored-ads', label: '4. Sponsored vs Normal Posts' },
-  { id: 'safe-code', label: '5. Safe Code & Attribution' },
-  { id: 'messaging-enforcement', label: '6. DMs, Connectors & Strikes' },
+  { id: 'safe-code', label: '4. Safe Code & Attribution' },
+  { id: 'messaging-enforcement', label: '5. DMs, Connectors & Strikes' },
 ];
 
 export function GuidelinesPage() {
@@ -193,7 +192,7 @@ export function GuidelinesPage() {
     <>
       <SeoHead
         title="Community Guidelines"
-        description="Read Aqua Community rules covering respectful dialogue, spoilers, manga creator rights, sponsored vs normal posts, safe code, and direct messaging."
+        description="Read Aqua Community rules covering respectful dialogue, spoilers, manga creator rights, safe code, and direct messaging."
       />
       <LegalDocumentShell
         title="Aqua Community Guidelines"
@@ -224,34 +223,13 @@ export function GuidelinesPage() {
             3. Original Manga, Licensing &amp; Creator Rights
           </h2>
           <p>
-            In the Manga Artist Studio, publish only original illustrations, comic chapters, or works you have explicit legal authority to distribute. Creators may freely choose whether each series or chapter is free-to-read or paid unlock. Re-uploading commercial scanlations, pirated chapters, or uncredited artwork results in immediate removal and enforcement action.
+            In the Manga Artist Studio, publish only original illustrations, comic chapters, or works you have explicit legal authority to distribute for free community reading. Re-uploading commercial scanlations, pirated chapters, or uncredited artwork results in immediate removal and enforcement action.
           </p>
-        </section>
-
-        <section id="sponsored-ads" className="scroll-mt-24 space-y-2">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            4. Sponsored Ad Transparency vs. Normal Posts
-          </h2>
-          <p>
-            Aqua Community keeps organic discussions strictly separated from commercial promotions:
-          </p>
-          <ul className="list-disc space-y-1.5 pl-5">
-            <li>
-              <strong>Normal Posts:</strong> Published from the Create Post studio for authentic discussions, code snippets, polls, vibe prompts, media galleries, and indie devlogs. Disguising paid affiliate blasts or unsolicited ad copy inside normal threads is not permitted.
-            </li>
-            <li>
-              <strong>Sponsored Ads:</strong> Commercial launches, SaaS tools, external store links, and paid promotions must be published exclusively through the{' '}
-              <Link to="/ads" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
-                Sponsored Ads Studio
-              </Link>
-              , where campaigns display explicit <em>Sponsored</em> disclosure and verified outbound links.
-            </li>
-          </ul>
         </section>
 
         <section id="safe-code" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            5. Safe Code, Vibe Prompts &amp; Honest Attribution
+            4. Safe Code, Vibe Prompts &amp; Honest Attribution
           </h2>
           <p>
             Credit open-source libraries, collaborators, artists, and AI-assisted coding workflows transparently. Never publish live API keys, private tokens, OAuth client secrets, phishing URLs, IP grabbers, obfuscated droppers, or malicious executables in posts, showcase entries, or comments.
@@ -260,7 +238,7 @@ export function GuidelinesPage() {
 
         <section id="messaging-enforcement" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            6. Direct Messaging, Library Connectors &amp; Enforcement
+            5. Direct Messaging, Library Connectors &amp; Enforcement
           </h2>
           <p>
             Respect member inbox preferences configured in{' '}
@@ -282,13 +260,11 @@ export function GuidelinesPage() {
 const TERMS_TOC: TocSection[] = [
   { id: 'accounts', label: '1. Accounts & Eligibility' },
   { id: 'content', label: '2. Content & Manga Rights' },
-  { id: 'payments', label: '3. Payments, UPI & Wallet' },
-  { id: 'ads', label: '4. Sponsored Ad Campaigns' },
-  { id: 'connectors', label: '5. Imports & Connectors' },
-  { id: 'enforcement', label: '6. Policy & 3-Strike Bans' },
-  { id: 'moderation', label: '7. Reporting & Appeals' },
-  { id: 'ai-ranks', label: '8. Ranks & AI Disclaimers' },
-  { id: 'termination', label: '9. Third Parties & Closure' },
+  { id: 'connectors', label: '3. Imports & Connectors' },
+  { id: 'enforcement', label: '4. Policy & 3-Strike Bans' },
+  { id: 'moderation', label: '5. Reporting & Appeals' },
+  { id: 'ai-ranks', label: '6. Ranks & AI Disclaimers' },
+  { id: 'termination', label: '7. Third Parties & Closure' },
 ];
 
 export function TermsPage() {
@@ -296,11 +272,11 @@ export function TermsPage() {
     <>
       <SeoHead
         title="Terms & Conditions"
-        description="Review Aqua Community Terms and Conditions covering accounts, manga monetization, UPI & Google Wallet billing, sponsored ads, library imports, and safety enforcement."
+        description="Review Aqua Community Terms and Conditions covering accounts, manga studio rights, library imports, and safety enforcement."
       />
       <LegalDocumentShell
         title="Aqua Community Terms &amp; Conditions"
-        subtitle="Binding terms governing your participation, creator monetization, sponsored campaigns, and automated safety controls."
+        subtitle="Binding terms governing your participation, creator publishing, library connectors, and automated safety controls."
         activePage="terms"
         sections={TERMS_TOC}
       >
@@ -321,7 +297,7 @@ export function TermsPage() {
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong>Verified Google Members:</strong> Full access to publish normal posts, create or moderate communities, publish free or paid series in the Manga Artist Studio, run Sponsored Ad campaigns, manage Wallet &amp; Billing, send direct messages, and appear on the Leaderboard.
+              <strong>Verified Google Members:</strong> Full access to publish posts, create or moderate communities, publish free series in the Manga Artist Studio, send direct messages, and appear on the Leaderboard.
             </li>
             <li>
               <strong>Anonymous Guest Sessions:</strong> Temporary browser-scoped access to browse public feeds, comment, vote, bookmark discussions, maintain personal watchlists, and submit safety reports. Clearing browser storage or signing out permanently ends access to an unlinked guest session.
@@ -334,50 +310,13 @@ export function TermsPage() {
             2. User Content, Manga Studio &amp; Licensing
           </h2>
           <p>
-            You retain full ownership of all posts, comments, vibe prompts, code snippets, developer showcase entries, watchlists, and original manga/manhwa chapters you upload. By publishing content on Aqua Community, you grant Aqua Studio a non-exclusive, worldwide, royalty-free license to host, format, cache, and display your content in accordance with your chosen visibility and creator pricing settings. You represent and warrant that you hold all rights necessary to publish any uploaded media or manga pages.
-          </p>
-        </section>
-
-        <section id="payments" className="scroll-mt-24 space-y-2">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            3. Publishing Fees, Paid Manga, UPI &amp; Google Wallet
-          </h2>
-          <p>
-            Certain publishing actions—including tiered post publishing plans, sponsored ad campaign tiers, and optional paid manga series or chapter unlocks chosen by creators—are settled via the unified{' '}
-            <Link to="/payments" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
-              Wallet &amp; Billing
-            </Link>{' '}
-            ledger using saved cards, bank accounts, verified UPI handles, or Google Pay:
-          </p>
-          <ul className="list-disc space-y-1.5 pl-5">
-            <li>
-              <strong>Creator Pricing Choice:</strong> Manga artists decide independently whether each series or chapter is offered free or as a paid unlock, and retain attribution on creator earnings receipts.
-            </li>
-            <li>
-              <strong>Automatic Rollback on Publish Failure:</strong> If a post or campaign submission fails validation or server checks immediately after ledger settlement, the corresponding publishing fee is eligible for automated or ledger-backed refund.
-            </li>
-            <li>
-              <strong>Google Wallet Passes:</strong> Membership cards and supporter passes generated for Google Wallet are informational loyalty/membership credentials linked to your account standing and cannot be transferred outside Aqua Community.
-            </li>
-          </ul>
-        </section>
-
-        <section id="ads" className="scroll-mt-24 space-y-2">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            4. Sponsored Ad Campaigns &amp; Placement Separation
-          </h2>
-          <p>
-            Sponsored Ad campaigns created in the{' '}
-            <Link to="/ads" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
-              Sponsored Ads Studio
-            </Link>{' '}
-            must lead to safe, working HTTPS destinations and accurately describe the advertised product, tool, event, or release. Misleading claims, deceptive download buttons, adult/illegal promotions, or circumvention of the Sponsored Ads workflow inside normal threads may result in immediate campaign termination without refund.
+            You retain full ownership of all posts, comments, vibe prompts, code snippets, developer showcase entries, watchlists, and original manga/manhwa chapters you upload. By publishing content on Aqua Community, you grant Aqua Studio a non-exclusive, worldwide, royalty-free license to host, format, cache, and display your content in accordance with your chosen visibility settings. You represent and warrant that you hold all rights necessary to publish any uploaded media or manga pages.
           </p>
         </section>
 
         <section id="connectors" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            5. Read Library Imports &amp; External Website Connectors
+            3. Read Library Imports &amp; External Website Connectors
           </h2>
           <p>
             Reading Tracker import tools and external catalog connectors (such as reading list URL parsers and manga catalog metadata lookups) are provided solely to help you organize personal reading lists and discover public titles. You agree not to abuse connector endpoints for automated bulk scraping, denial-of-service requests, or circumvention of third-party site restrictions.
@@ -386,7 +325,7 @@ export function TermsPage() {
 
         <section id="enforcement" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            6. Prohibited Conduct &amp; Automated 3-Strike Policy
+            4. Prohibited Conduct &amp; Automated 3-Strike Policy
           </h2>
           <p>
             You may not publish leaked credentials, phishing or malware URLs, scams, rapid automated spam floods, non-consensual private information, or violent threats. Our automated policy system enforces the following escalation alongside human review:
@@ -400,10 +339,10 @@ export function TermsPage() {
 
         <section id="moderation" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            7. Safety Reporting, Community Moderation &amp; Appeals
+            5. Safety Reporting, Community Moderation &amp; Appeals
           </h2>
           <p>
-            Community owners, moderators, and platform administrators investigate user-submitted safety reports and may remove content, lock threads, pause campaigns, or restrict community access. You can track reports you have filed inside{' '}
+            Community owners, moderators, and platform administrators investigate user-submitted safety reports and may remove content, lock threads, or restrict community access. You can track reports you have filed inside{' '}
             <Link to="/settings#my-reports" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Settings &rarr; Privacy &amp; Safety
             </Link>
@@ -417,7 +356,7 @@ export function TermsPage() {
 
         <section id="ai-ranks" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            8. Ranks, Leaderboards &amp; Optional AI Utilities
+            6. Ranks, Leaderboards &amp; Optional AI Utilities
           </h2>
           <p>
             Leaderboard standings and reputation levels are computed from real platform activity. Vote manipulation or multi-account farming is prohibited. Optional AI-assisted utilities—such as semantic search, thread digests, draft polish, and code breakdowns—are convenience aids whose outputs you must independently verify before use.
@@ -426,7 +365,7 @@ export function TermsPage() {
 
         <section id="termination" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            9. Third-Party Services &amp; Account Termination
+            7. Third-Party Services &amp; Account Termination
           </h2>
           <p>
             Aqua Community is provided &ldquo;as is&rdquo; and &ldquo;as available.&rdquo; Attached Google Drive files, GitHub repositories, external manga catalogs, and linked publisher articles remain governed by their respective third-party terms. You may permanently delete your account at any time in{' '}
@@ -443,12 +382,11 @@ export function TermsPage() {
 
 const PRIVACY_TOC: TocSection[] = [
   { id: 'collected-data', label: '1. Account & Profile Data' },
-  { id: 'payment-privacy', label: '2. Masked Billing & UPI' },
-  { id: 'messaging-data', label: '3. Messages & Attachments' },
-  { id: 'google-services', label: '4. Google Services' },
-  { id: 'imports-storage', label: '5. Imports & Browser Storage' },
-  { id: 'safety-ai', label: '6. Safety & Search Scope' },
-  { id: 'controls-deletion', label: '7. Controls, Export & Deletion' },
+  { id: 'messaging-data', label: '2. Messages & Attachments' },
+  { id: 'google-services', label: '3. Google Services' },
+  { id: 'imports-storage', label: '4. Imports & Browser Storage' },
+  { id: 'safety-ai', label: '5. Safety & Search Scope' },
+  { id: 'controls-deletion', label: '6. Controls, Export & Deletion' },
 ];
 
 export function PrivacyPage() {
@@ -456,11 +394,11 @@ export function PrivacyPage() {
     <>
       <SeoHead
         title="Privacy Policy"
-        description="Understand how Aqua Community protects profile data, masked UPI & card billing records, private messages, Google Drive & Wallet integrations, exports, and deletion."
+        description="Understand how Aqua Community protects profile data, private messages, Google Drive integrations, exports, and deletion."
       />
       <LegalDocumentShell
         title="Aqua Community Privacy Policy"
-        subtitle="How we collect, isolate, protect, export, and delete your account, messaging, reading, and billing records."
+        subtitle="How we collect, isolate, protect, export, and delete your account, messaging, and reading records."
         activePage="privacy"
         sections={PRIVACY_TOC}
       >
@@ -476,35 +414,14 @@ export function PrivacyPage() {
               <strong>Verified Google Accounts:</strong> Public profile fields (handle, display name, bio, avatar/cover URLs, social links, reputation, creator focus), plus private account fields (email address, notification settings, privacy controls, and policy status) accessible only to you and authorized administrators.
             </li>
             <li>
-              <strong>Anonymous Guest Sessions:</strong> Temporary browser-associated identifier, guest handle, votes, comments, bookmarks, watchlists, and submitted safety reports. No email address or payment record is collected during guest sessions.
-            </li>
-          </ul>
-        </section>
-
-        <section id="payment-privacy" className="scroll-mt-24 space-y-2">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            2. Masked Payment, UPI &amp; Creator Earnings Privacy
-          </h2>
-          <p>
-            Aqua Community minimizes financial data retention inside{' '}
-            <Link to="/payments" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
-              Wallet &amp; Billing
-            </Link>
-            :
-          </p>
-          <ul className="list-disc space-y-1.5 pl-5">
-            <li>
-              <strong>Never Stored in Full:</strong> Raw 16-digit card numbers, CVV security codes, full bank account numbers, and PINs are never saved in our databases or logs. Only masked last-4 digits, brand/network labels, masked UPI Virtual Payment Addresses (for example <code>ro***@okaxis</code>), and non-sensitive billing references are stored.
-            </li>
-            <li>
-              <strong>Creator Earnings Privacy:</strong> When creators sell paid manga chapters, supporter transaction receipts expose only aggregate currency totals, timestamps, and chapter references without exposing buyer card details or private email addresses.
+              <strong>Anonymous Guest Sessions:</strong> Temporary browser-associated identifier, guest handle, votes, comments, bookmarks, watchlists, and submitted safety reports. No email address is collected during guest sessions.
             </li>
           </ul>
         </section>
 
         <section id="messaging-data" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            3. Direct Messages, Group Chats &amp; Attachments
+            2. Direct Messages, Group Chats &amp; Attachments
           </h2>
           <p>
             Messages, replies, edits, image uploads, and Google Drive file links sent inside Direct and Group conversations are restricted strictly to authenticated participants of that thread. Private messages are never exposed to public feeds, public creator JSON feeds, or community search indexes.
@@ -513,14 +430,11 @@ export function PrivacyPage() {
 
         <section id="google-services" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            4. Connected Google Services (Drive, Wallet &amp; News)
+            3. Connected Google Services (Drive &amp; News)
           </h2>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
               <strong>Google Drive &amp; Picker:</strong> Your OAuth Drive access token stays strictly in active browser memory for your session and is never stored on disk or localStorage. Only file metadata and view links you explicitly attach or backup files you export are written.
-            </li>
-            <li>
-              <strong>Google Wallet:</strong> Membership pass requests transmit only your public creator/member handle, rank level, and verification status needed to sign your Wallet pass object.
             </li>
             <li>
               <strong>Google News &amp; Dev Tools:</strong> News headlines in The Aqua Chronicle and optional PageSpeed/OSV developer audits execute without disclosing private user identifiers to third-party publishers.
@@ -530,7 +444,7 @@ export function PrivacyPage() {
 
         <section id="imports-storage" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            5. Library Imports, Browser Storage &amp; Zero Ad Trackers
+            4. Library Imports, Browser Storage &amp; Zero Ad Trackers
           </h2>
           <p>
             External reading lists imported into your Manga or Watchlist tracker are stored strictly inside your own library records. Browser storage is used exclusively for authentication session continuity, light/dark interface theme, and unsaved post composer drafts. Aqua Community does not sell user data or deploy third-party cross-site advertising trackers.
@@ -539,16 +453,16 @@ export function PrivacyPage() {
 
         <section id="safety-ai" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            6. Automated Safety Signals &amp; Search Scope
+            5. Automated Safety Signals &amp; Search Scope
           </h2>
           <p>
-            Submitted public posts are checked automatically for leaked credentials, malicious URLs, and flood spam, storing strike records when policy violations occur. When you invoke semantic search, thread digests, or draft polish, only the active query and relevant public post content are processed—private emails, payment methods, and direct messages are always excluded.
+            Submitted public posts are checked automatically for leaked credentials, malicious URLs, and flood spam, storing strike records when policy violations occur. When you invoke semantic search, thread digests, or draft polish, only the active query and relevant public post content are processed—private emails and direct messages are always excluded.
           </p>
         </section>
 
         <section id="controls-deletion" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            7. Your Controls, Data Export &amp; Account Deletion
+            6. Your Controls, Data Export &amp; Account Deletion
           </h2>
           <p>
             From{' '}

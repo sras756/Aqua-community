@@ -151,18 +151,11 @@ export function PostCard({
   const autoReveal = Boolean(profile?.privacy.autoRevealSpoilers);
   const isDense = density === 'compact';
 
-  const tierBorder =
-    post.postTier === 'pinned'
-      ? 'border-sky-300 dark:border-sky-700/80'
-      : post.postTier === 'highlighted'
-      ? 'border-amber-300/90 dark:border-amber-700/70'
-      : 'border-slate-200 dark:border-slate-800';
-
   return (
     <article
-      className={`rounded-xl border bg-white transition-colors hover:border-slate-300 dark:bg-[#0d1420] dark:hover:border-slate-700 ${
+      className={`rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-[#0d1420] dark:hover:border-slate-700 ${
         isDense ? 'p-3.5 sm:px-4 sm:py-3.5' : 'p-4 sm:p-5'
-      } ${tierBorder}`}
+      }`}
     >
       <div className="flex gap-3 sm:gap-4">
         {/* Vote Rail */}
@@ -239,12 +232,6 @@ export function PostCard({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-medium text-sky-700 dark:text-sky-300">{post.flair}</span>
-              </>
-            )}
-            {post.postTier === 'highlighted' && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-amber-600 dark:text-amber-400">Highlighted</span>
               </>
             )}
             {post.isPinned && (

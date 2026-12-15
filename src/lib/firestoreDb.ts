@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  enableNetwork,
   getDoc,
   getDocs,
   limit,
@@ -19,7 +20,6 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { computeBanOutcome, evaluatePostPolicy, formatBanDurationRemaining } from '../shared/policyEngine';
-import { POST_PUBLISH_PLANS, type PostPublishTier } from '../shared/pricing';
 import { getUserPolicyStatus } from '../shared/ranks';
 import {
   communitySlugSchema,
@@ -253,6 +253,25 @@ function mapCommunityDoc(
     welcomeMessage: String(data.welcomeMessage || ''),
     flairs: Array.isArray(data.flairs) ? data.flairs.map(String) : [],
     isArchived: Boolean(data.isArchived),
+    accentColor:
+      typeof data.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.accentColor)
+        ? data.accentColor
+        : '#0284c7',
+    memberLabel: String(data.memberLabel || ''),
+    defaultSort:
+      data.defaultSort === 'new' || data.defaultSort === 'top' ? data.defaultSort : 'hot',
+    layoutDensity: data.layoutDensity === 'compact' ? 'compact' : 'comfortable',
+    requireFlair: Boolean(data.requireFlair),
+    postingGuideline: String(data.postingGuideline || ''),
+    customLinks: Array.isArray(data.customLinks)
+      ? data.customLinks
+          .filter((item) => item && typeof item === 'object' && item.label && item.url)
+          .map((item) => ({
+            id: String(item.id || ''),
+            label: String(item.label),
+            url: String(item.url),
+          }))
+      : [],
     rules: Array.isArray(data.rules) ? data.rules : [],
     visibility: data.visibility || 'public',
     joinPolicy: data.joinPolicy || 'open',
@@ -328,11 +347,6 @@ function mapPostDoc(
     userVote: ctx?.userVote ?? 0,
     isBookmarked: Boolean(ctx?.isBookmarked),
     isDeleted: Boolean(data.isDeleted),
-    postTier: (['standard', 'highlighted', 'pinned'].includes(data.postTier)
-      ? data.postTier
-      : 'standard') as Post['postTier'],
-    feePaidCents: Number(data.feePaidCents || 0),
-    paymentTransactionId: data.paymentTransactionId ? String(data.paymentTransactionId) : undefined,
     editedAt: toIsoOrNull(data.editedAt),
     createdAt: toIso(data.createdAt),
   };
@@ -736,19 +750,24 @@ async function getDocResilient(
   ref: ReturnType<typeof doc>,
   path: string,
 ) {
-  try {
-    return await getDoc(ref);
-  } catch (err: any) {
-    const code = String(err?.code || '').toLowerCase();
-    const msg = String(err?.message || '').toLowerCase();
-    if (code === 'unavailable' || msg.includes('offline') || msg.includes('unavailable')) {
-      await new Promise((r) => setTimeout(r, 900));
-      return await getDoc(ref).catch((retryErr) =>
-        handleFirestoreError(retryErr, OperationType.GET, path),
-      );
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await getDoc(ref);
+    } catch (err: any) {
+      lastError = err;
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      const isTransientOffline =
+        code === 'unavailable' || msg.includes('offline') || msg.includes('unavailable');
+      if (!isTransientOffline || attempt === 2) {
+        return handleFirestoreError(err, OperationType.GET, path);
+      }
+      await enableNetwork(db).catch(() => {});
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
     }
-    return handleFirestoreError(err, OperationType.GET, path);
   }
+  return handleFirestoreError(lastError, OperationType.GET, path);
 }
 
 export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
@@ -1150,6 +1169,13 @@ export async function createCommunity(body: unknown): Promise<{ community: Commu
     welcomeMessage: '',
     flairs: [],
     isArchived: false,
+    accentColor: '#0284c7',
+    memberLabel: '',
+    defaultSort: 'hot',
+    layoutDensity: 'comfortable',
+    requireFlair: false,
+    postingGuideline: '',
+    customLinks: [],
     visibility: d.visibility,
     joinPolicy: d.joinPolicy,
     postApprovalRequired: d.postApprovalRequired,
@@ -1380,6 +1406,13 @@ export async function updateCommunity(slugInput: string, body: unknown) {
     welcomeMessage: d.welcomeMessage || '',
     flairs: d.flairs || [],
     isArchived: Boolean(d.isArchived),
+    accentColor: d.accentColor || '#0284c7',
+    memberLabel: d.memberLabel || '',
+    defaultSort: d.defaultSort || 'hot',
+    layoutDensity: d.layoutDensity || 'comfortable',
+    requireFlair: Boolean(d.requireFlair),
+    postingGuideline: d.postingGuideline || '',
+    customLinks: (d.customLinks || []).slice(0, 5),
     visibility: d.visibility,
     joinPolicy: d.joinPolicy,
     postApprovalRequired: d.postApprovalRequired,
@@ -2235,14 +2268,6 @@ export async function createPost(body: unknown) {
   }
   const d = parsed.data;
   const slug = (d.communityId || '').trim().toLowerCase();
-  const postTier: PostPublishTier = d.postTier || 'standard';
-  const feePlan = POST_PUBLISH_PLANS[postTier];
-  if (!d.paymentTransactionId || !d.paymentTransactionId.trim()) {
-    throw new FirestoreApiError(
-      'Payment required: pay the post publishing fee before creating a post.',
-      402,
-    );
-  }
 
   // Check automated policy & posting-velocity rules against recent activity
   const recentPostsSnap = await getDocs(
@@ -2380,12 +2405,9 @@ export async function createPost(body: unknown) {
     body: d.body,
     flair: d.flair || '',
     isSpoiler: Boolean(d.isSpoiler),
-    isPinned: postTier === 'pinned',
+    isPinned: false,
     isLocked: false,
     approvalStatus,
-    postTier,
-    feePaidCents: feePlan.priceCents,
-    paymentTransactionId: d.paymentTransactionId.trim(),
     mediaUrls: d.mediaUrls || [],
     linkUrl: d.linkUrl || '',
     score: 1,
@@ -3873,7 +3895,7 @@ export function subscribeUserNotifications(
   uid: string,
   onData: (items: NotificationItem[], unreadCount: number) => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'notifications'), where('userUid', '==', uid));
+  const q = query(collection(db, 'notifications'), where('userUid', '==', uid), limit(80));
   return onSnapshot(
     q,
     (snap) => {
@@ -3894,7 +3916,11 @@ export function subscribeUserConversations(
   uid: string,
   onChange: () => void,
 ): Unsubscribe {
-  const q = query(collection(db, 'conversations'), where('participantUids', 'array-contains', uid));
+  const q = query(
+    collection(db, 'conversations'),
+    where('participantUids', 'array-contains', uid),
+    limit(50),
+  );
   return onSnapshot(
     q,
     () => onChange(),
@@ -3910,6 +3936,7 @@ export function subscribeConversationMessages(
   const q = query(
     collection(db, 'conversations', conversationId, 'messages'),
     where('participantUids', 'array-contains', uid),
+    limit(200),
   );
   return onSnapshot(
     q,

@@ -19,9 +19,8 @@ import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
-import type { AnnouncementItem, Post, SponsoredAdPost } from '../shared/types';
+import type { AnnouncementItem, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
-import { SponsoredAdCard } from '../components/feed/SponsoredAdCard';
 import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
@@ -35,8 +34,6 @@ export function HomePage() {
   const { profile } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
-  const [ads, setAds] = useState<SponsoredAdPost[]>([]);
-  const [hiddenAdIds, setHiddenAdIds] = useState<string[]>([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
   const [division, setDivision] = useState<'all' | 'entertainment' | 'technology'>('all');
   const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
@@ -68,14 +65,11 @@ export function HomePage() {
     try {
       const qs = new URLSearchParams({ sort, mode: feedMode, source });
       if (division !== 'all') qs.set('division', division);
-      const adsQs = new URLSearchParams({ status: 'active', division });
-      const [data, adsData] = await Promise.all([
-        apiFetch<{ posts: Post[]; announcements: AnnouncementItem[] }>(`/api/feed?${qs.toString()}`),
-        apiFetch<{ ads: SponsoredAdPost[] }>(`/api/ads?${adsQs.toString()}`).catch(() => ({ ads: [] })),
-      ]);
+      const data = await apiFetch<{ posts: Post[]; announcements: AnnouncementItem[] }>(
+        `/api/feed?${qs.toString()}`,
+      );
       setPosts(data.posts || []);
       setAnnouncements(data.announcements || []);
-      setAds(adsData.ads || []);
     } catch (err: any) {
       setError(err?.message || 'Unable to load feed right now.');
     } finally {
@@ -134,113 +128,113 @@ export function HomePage() {
 
         {/* Split Editorial Hero (Signed Out) OR Quick Post Composer Bar (Signed In) */}
         {!profile ? (
-          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]">
-            <div className="grid md:grid-cols-[1.2fr_1fr]">
-              <div className="flex flex-col justify-between p-5 sm:p-6">
-                <div>
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                    <span>Aqua Studio</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Entertainment &amp; Technology</span>
+              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]">
+                <div className="grid md:grid-cols-[1.2fr_1fr]">
+                  <div className="flex flex-col justify-between p-5 sm:p-6">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                        <span>Aqua Studio</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Entertainment &amp; Technology</span>
+                      </div>
+                      <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
+                        Discussions, manga drops, and shipped builds in one workspace
+                      </h1>
+                      <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                        Join anime and drama threads, publish or read manga series, inspect developer showcase builds, and curate public collections.
+                      </p>
+                    </div>
+                    <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                      <Link
+                        to="/explore"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+                      >
+                        Explore Communities
+                      </Link>
+                      <Link
+                        to="/manga"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        Manga &amp; Read
+                      </Link>
+                      <Link
+                        to="/collections"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <FolderHeart className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        Collections
+                      </Link>
+                    </div>
                   </div>
-                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-                    Discussions, manga drops, and shipped builds in one workspace
-                  </h1>
-                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                    Join anime and drama threads, publish or read manga series, inspect developer showcase builds, and curate public collections.
-                  </p>
+                  <div className="relative min-h-[190px] bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
+                    <img
+                      src={`${import.meta.env.BASE_URL}src/assets/images/aqua_hero_banner_1795875406970.jpg`}
+                      alt="Aqua Community architectural workspace"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent md:bg-gradient-to-l" />
+                  </div>
                 </div>
-                <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              </section>
+            ) : (
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0d1420]">
+                <div className="flex items-center gap-3">
+                  {profile.avatarUrl && isSafeAssetOrHttpUrl(profile.avatarUrl) ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={profile.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-9 w-9 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white">
+                      {getInitials(profile.displayName)}
+                    </div>
+                  )}
                   <Link
-                    to="/explore"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+                    to="/submit"
+                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-500 transition-colors hover:border-sky-400 hover:bg-white dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-400 dark:hover:border-sky-500"
                   >
-                    Explore Communities
+                    Share a public post — with or without a community...
+                  </Link>
+                </div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
+                  <Link
+                    to="/submit?type=text"
+                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <MessageSquarePlus className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    Discussion
                   </Link>
                   <Link
-                    to="/manga"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    to="/submit?type=vibe_prompt"
+                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
-                    <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                    Manga &amp; Read
+                    <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
+                    Vibe Prompt
                   </Link>
                   <Link
-                    to="/collections"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    to="/submit?type=code"
+                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
-                    <FolderHeart className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                    Collections
+                    <Code2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Code Snippet
+                  </Link>
+                  <Link
+                    to="/submit?type=devlog"
+                    className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <Gamepad2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                    Game Devlog
                   </Link>
                 </div>
               </div>
-              <div className="relative min-h-[190px] bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
-                <img
-                  src={`${import.meta.env.BASE_URL}src/assets/images/aqua_hero_banner_1795875406970.jpg`}
-                  alt="Aqua Community architectural workspace"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent md:bg-gradient-to-l" />
-              </div>
-            </div>
-          </section>
-        ) : (
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0d1420]">
-            <div className="flex items-center gap-3">
-              {profile.avatarUrl && isSafeAssetOrHttpUrl(profile.avatarUrl) ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile.displayName}
-                  referrerPolicy="no-referrer"
-                  className="h-9 w-9 shrink-0 rounded-full object-cover"
-                />
-              ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white">
-                  {getInitials(profile.displayName)}
-                </div>
-              )}
-              <Link
-                to="/submit"
-                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm text-slate-500 transition-colors hover:border-sky-400 hover:bg-white dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-400 dark:hover:border-sky-500"
-              >
-                Share a post — with or without a community...
-              </Link>
-            </div>
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
-              <Link
-                to="/submit?type=text"
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                Discussion
-              </Link>
-              <Link
-                to="/submit?type=vibe_prompt"
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
-                Vibe Prompt
-              </Link>
-              <Link
-                to="/submit?type=code"
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Code2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                Code Snippet
-              </Link>
-              <Link
-                to="/submit?type=devlog"
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Gamepad2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                Game Devlog
-              </Link>
-            </div>
-          </div>
-        )}
+            )}
 
         {/* Feed Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]">
@@ -413,68 +407,55 @@ export function HomePage() {
         )}
 
         {loading ? (
-          <div className="space-y-4">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
-              />
-            ))}
-          </div>
-        ) : (() => {
-          const visiblePosts =
-            postTypeFilter === 'all' ? posts : posts.filter((p) => p.postType === postTypeFilter);
+              <div className="space-y-4">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="h-36 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
+                  />
+                ))}
+              </div>
+            ) : (() => {
+              const visiblePosts =
+                postTypeFilter === 'all' ? posts : posts.filter((p) => p.postType === postTypeFilter);
 
-          if (visiblePosts.length === 0 && !error) {
-            return (
-              <EmptyState
-                title={
-                  postTypeFilter !== 'all'
-                    ? `No ${POST_TYPE_LABELS[postTypeFilter]} posts in this view`
-                    : feedMode === 'personal'
-                    ? 'Your personalized feed is waiting'
-                    : source === 'standalone'
-                    ? 'No personal posts yet'
-                    : 'No posts in this feed yet'
-                }
-                description={
-                  postTypeFilter !== 'all'
-                    ? 'Switch back to All Formats or publish a post in this format.'
-                    : feedMode === 'personal'
-                    ? 'Join communities or follow creators to populate your personal feed, or switch to All Feed.'
-                    : 'Publish a personal post directly or start a discussion inside a community.'
-                }
-                actionLabel={
-                  postTypeFilter !== 'all'
-                    ? 'Show All Formats'
-                    : profile
-                    ? 'Create Post'
-                    : 'Browse Communities'
-                }
-                onAction={postTypeFilter !== 'all' ? () => setPostTypeFilter('all') : undefined}
-                actionTo={postTypeFilter === 'all' ? (profile ? '/submit' : '/c') : undefined}
-              />
-            );
-          }
-
-          const visibleAds = ads.filter((a) => !hiddenAdIds.includes(a.id));
-
-          return (
-            <div className={density === 'compact' ? 'space-y-2.5' : 'space-y-4'}>
-              {visiblePosts.map((post, idx) => {
-                const slotIndex =
-                  visiblePosts.length === 1 && idx === 0
-                    ? 0
-                    : idx === 1
-                    ? 0
-                    : idx > 1 && (idx - 1) % 6 === 0
-                    ? Math.floor((idx - 1) / 6)
-                    : -1;
-                const slotAd = slotIndex >= 0 && slotIndex < visibleAds.length ? visibleAds[slotIndex] : null;
-
+              if (visiblePosts.length === 0 && !error) {
                 return (
-                  <React.Fragment key={post.id}>
+                  <EmptyState
+                    title={
+                      postTypeFilter !== 'all'
+                        ? `No ${POST_TYPE_LABELS[postTypeFilter]} posts in this view`
+                        : feedMode === 'personal'
+                        ? 'Your personalized feed is waiting'
+                        : source === 'standalone'
+                        ? 'No personal posts yet'
+                        : 'No public posts in this feed yet'
+                    }
+                    description={
+                      postTypeFilter !== 'all'
+                        ? 'Switch back to All Formats or publish a post in this format.'
+                        : feedMode === 'personal'
+                        ? 'Join communities or follow creators to populate your personal feed, or switch to All Feed.'
+                        : 'Publish a personal post directly or start a discussion inside a community.'
+                    }
+                    actionLabel={
+                      postTypeFilter !== 'all'
+                        ? 'Show All Formats'
+                        : profile
+                        ? 'Create Public Post'
+                        : 'Browse Communities'
+                    }
+                    onAction={postTypeFilter !== 'all' ? () => setPostTypeFilter('all') : undefined}
+                    actionTo={postTypeFilter === 'all' ? (profile ? '/submit' : '/c') : undefined}
+                  />
+                );
+              }
+
+              return (
+                <div className={density === 'compact' ? 'space-y-2.5' : 'space-y-4'}>
+                  {visiblePosts.map((post) => (
                     <PostCard
+                      key={post.id}
                       post={post}
                       compact
                       density={density}
@@ -482,24 +463,10 @@ export function HomePage() {
                         setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
                       }
                     />
-                    {slotAd && (
-                      <SponsoredAdCard
-                        ad={slotAd}
-                        compact
-                        onUpdated={(nextAd) =>
-                          setAds((prev) => prev.map((a) => (a.id === nextAd.id ? nextAd : a)))
-                        }
-                        onDismiss={(adId) =>
-                          setHiddenAdIds((prev) => (prev.includes(adId) ? prev : [...prev, adId]))
-                        }
-                      />
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          );
-        })()}
+                  ))}
+                </div>
+              );
+            })()}
       </div>
 
       {/* Right Context Column */}

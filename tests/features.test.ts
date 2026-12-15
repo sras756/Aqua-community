@@ -7,13 +7,6 @@ process.env.AQUA_DB_PATH = ':memory:';
 import dns from 'node:dns/promises';
 import express from 'express';
 import {
-  detectCardBrand,
-  formatCardDigitsDisplay,
-  formatExpiryInput,
-  isValidLuhn,
-  parseExpiryInput,
-} from '../src/lib/cardUtils.ts';
-import {
   parseBookmarksOrHtmlPage,
   parseLibraryCsv,
   parseLibraryJson,
@@ -34,13 +27,11 @@ const { newsletterRoutes } = await import('../server/routes/newsletterRoutes.ts'
 const { mangaRoutes } = await import('../server/routes/mangaRoutes.ts');
 const { publicSystemRoutes } = await import('../server/routes/publicSystemRoutes.ts');
 const { devToolsRoutes } = await import('../server/routes/devToolsRoutes.ts');
-const { adsRoutes } = await import('../server/routes/adsRoutes.ts');
-const { walletRoutes } = await import('../server/routes/walletRoutes.ts');
-const { paymentRoutes } = await import('../server/routes/paymentRoutes.ts');
 const { socialRoutes } = await import('../server/routes/socialRoutes.ts');
 const { libraryImportRoutes } = await import('../server/routes/libraryImportRoutes.ts');
 const { connectorRoutes } = await import('../server/routes/connectorRoutes.ts');
 const { collectionRoutes } = await import('../server/routes/collectionRoutes.ts');
+const { communityRoutes } = await import('../server/routes/communityRoutes.ts');
 
 let server: http.Server;
 let baseUrl = '';
@@ -76,13 +67,11 @@ before(async () => {
   app.use('/api', mangaRoutes);
   app.use('/api', publicSystemRoutes);
   app.use('/api', devToolsRoutes);
-  app.use('/api', adsRoutes);
-  app.use('/api', walletRoutes);
-  app.use('/api', paymentRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', libraryImportRoutes);
   app.use('/api', connectorRoutes);
   app.use('/api', collectionRoutes);
+  app.use('/api', communityRoutes);
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
@@ -325,159 +314,6 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
     assert.equal(cachedData.scores.performance, 98);
   });
 
-  it('creates, filters, tracks, pauses, and deletes native sponsored ad posts with server fee enforcement', async () => {
-    // Reject unsafe destination URL
-    const badRes = await fetch(`${baseUrl}/api/ads`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        sponsorName: 'Aqua Studio',
-        title: 'Bad link test',
-        body: 'Should fail javascript URL validation.',
-        destinationUrl: 'javascript:alert(1)',
-        ctaLabel: 'Visit',
-      }),
-    });
-    assert.equal(badRes.status, 400);
-
-    // Reject creating sponsored ad without payment method / Google Pay receipt (402)
-    const unpaidRes = await fetch(`${baseUrl}/api/ads`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        sponsorName: 'Aqua DevKit',
-        title: 'Unpaid Ad Attempt',
-        body: 'Should return 402 Payment Required when no payment method is supplied.',
-        destinationUrl: 'https://aqua.example.com/devkit',
-        campaignTier: 'spotlight',
-      }),
-    });
-    assert.equal(unpaidRes.status, 402);
-
-    // Save a masked payment method for creator
-    const pmRes = await fetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        type: 'card',
-        label: 'Studio Visa',
-        brand: 'Visa',
-        last4: '4242',
-        expMonth: 12,
-        expYear: 2028,
-        billingName: 'Test Creator',
-        setAsDefault: true,
-      }),
-    });
-    assert.equal(pmRes.status, 201);
-    const savedMethod = ((await pmRes.json()) as any).method;
-
-    // Create active sponsored ad targeted to technology using spotlight tier ($15.00 = 1500 cents)
-    const createRes = await fetch(`${baseUrl}/api/ads`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        sponsorName: 'Aqua DevKit',
-        title: 'Ship Fast Diagnostics for Static & Full-Stack Web Apps',
-        body: 'Inspect PageSpeed vitals and OSV security advisories right inside Aqua Studio.',
-        destinationUrl: 'https://aqua.example.com/devkit',
-        ctaLabel: 'Try DevKit',
-        division: 'technology',
-        category: 'Developer Tools',
-        status: 'active',
-        campaignTier: 'spotlight',
-        paymentMethodId: savedMethod.id,
-      }),
-    });
-    assert.equal(createRes.status, 201);
-    const createJson = (await createRes.json()) as any;
-    const created = createJson.ad;
-    assert.equal(created.sponsorName, 'Aqua DevKit');
-    assert.equal(created.division, 'technology');
-    assert.equal(created.campaignTier, 'spotlight');
-    assert.equal(created.feePaidCents, 1500);
-    assert.ok(createJson.transaction?.id);
-
-    // Division filtering returns ad in technology & all, excludes from entertainment
-    const techAdsRes = await fetch(`${baseUrl}/api/ads?status=active&division=technology`);
-    assert.equal(techAdsRes.status, 200);
-    assert.equal(((await techAdsRes.json()) as any).ads.length, 1);
-
-    const entAdsRes = await fetch(`${baseUrl}/api/ads?status=active&division=entertainment`);
-    assert.equal(entAdsRes.status, 200);
-    assert.equal(((await entAdsRes.json()) as any).ads.length, 0);
-
-    // Impression, click, and like tracking
-    const impRes = await fetch(`${baseUrl}/api/ads/${created.id}/impression`, { method: 'POST' });
-    assert.equal(impRes.status, 200);
-    assert.equal(((await impRes.json()) as any).impressionsCount, 1);
-
-    const clickRes = await fetch(`${baseUrl}/api/ads/${created.id}/click`, { method: 'POST' });
-    assert.equal(clickRes.status, 200);
-    assert.equal(((await clickRes.json()) as any).clicksCount, 1);
-
-    const likeRes = await fetch(`${baseUrl}/api/ads/${created.id}/like`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(likeRes.status, 200);
-    const likeData = (await likeRes.json()) as any;
-    assert.equal(likeData.liked, true);
-    assert.equal(likeData.likesCount, 1);
-
-    // Other user cannot modify or delete creator's ad
-    const forbiddenPatch = await fetch(`${baseUrl}/api/ads/${created.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({ status: 'paused' }),
-    });
-    assert.equal(forbiddenPatch.status, 403);
-
-    // Owner pauses ad -> removed from active feed list, still in mine=1
-    const pauseRes = await fetch(`${baseUrl}/api/ads/${created.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({ status: 'paused' }),
-    });
-    assert.equal(pauseRes.status, 200);
-    assert.equal(((await pauseRes.json()) as any).ad.status, 'paused');
-
-    const activeAfterPause = await fetch(`${baseUrl}/api/ads?status=active&division=technology`);
-    assert.equal(((await activeAfterPause.json()) as any).ads.length, 0);
-
-    const mineRes = await fetch(`${baseUrl}/api/ads?mine=1&status=all`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(mineRes.status, 200);
-    assert.equal(((await mineRes.json()) as any).ads.length, 1);
-
-    // Delete ad
-    const delRes = await fetch(`${baseUrl}/api/ads/${created.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(delRes.status, 200);
-    assert.equal(((await delRes.json()) as any).deleted, true);
-  });
-
   it('forwards custom PageSpeed API key when supplied and validates key format', async () => {
     const badKeyRes = await fetch(`${baseUrl}/api/dev-tools/pagespeed`, {
       method: 'POST',
@@ -543,272 +379,7 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
     assert.ok(capturedPsiUrl.includes('key=AIzaSyTestCustomPageSpeedKey12345'));
   });
 
-  it('supports Google Wallet Issuer Profile, 1-click verify, auto-issuer pass creation, state updates, and ownership checks', async () => {
-    // Save user Issuer Profile
-    const cfgRes = await fetch(`${baseUrl}/api/wallet/config`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        issuerId: '3388000000022123456',
-        organizationName: 'Azure Manga Press',
-        defaultAccentColor: '#4f46e5',
-        defaultPassType: 'creator',
-      }),
-    });
-    assert.equal(cfgRes.status, 200);
-    const cfgData = (await cfgRes.json()) as any;
-    assert.equal(cfgData.userConfig.issuerId, '3388000000022123456');
-    assert.equal(cfgData.userConfig.organizationName, 'Azure Manga Press');
-
-    // Missing OAuth wallet token or server SA returns 401 when issuing pass
-    const unauthWallet = await fetch(`${baseUrl}/api/wallet/passes`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        passType: 'creator',
-        cardTitle: 'Aqua Creator Pass',
-        header: 'Test Creator',
-        subheader: '@creator_one',
-        barcodeValue: 'https://aqua.example.com/u/creator_one',
-        hexBackgroundColor: '#0284c7',
-      }),
-    });
-    assert.equal(unauthWallet.status, 401);
-
-    // Mock Google Wallet REST API endpoints (GET genericClass list for verify, 404 lookup + POST create + PATCH state)
-    const walletCalls: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const urlStr = typeof input === 'string' ? input : input.toString();
-      if (urlStr.startsWith(baseUrl)) {
-        return originalFetch(input, init);
-      }
-      if (urlStr.includes('walletobjects.googleapis.com')) {
-        const method = init?.method || 'GET';
-        walletCalls.push(`${method} ${urlStr}`);
-        if (method === 'GET' && urlStr.includes('/genericClass?issuerId=')) {
-          return new Response(JSON.stringify({ resources: [] }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        if (method === 'GET' && urlStr.includes('/genericClass/')) {
-          return new Response(JSON.stringify({ error: { code: 404 } }), { status: 404 });
-        }
-        return new Response(JSON.stringify({ id: 'mocked_ok' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return originalFetch(input, init);
-    }) as typeof fetch;
-
-    // Verify Wallet Connection works with saved Issuer Profile
-    const verifyRes = await fetch(`${baseUrl}/api/wallet/verify`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-        'X-Google-Wallet-Token': 'ya29.test-wallet-oauth-token',
-      },
-      body: JSON.stringify({}),
-    });
-    assert.equal(verifyRes.status, 200);
-    const verifyJson = (await verifyRes.json()) as any;
-    assert.equal(verifyJson.verification.ok, true);
-    assert.equal(verifyJson.verification.authMode, 'oauth');
-    assert.equal(verifyJson.verification.issuerId, '3388000000022123456');
-
-    // Issue pass omitting issuerId in body -> automatically falls back to saved userConfig.issuerId
-    const issueRes = await fetch(`${baseUrl}/api/wallet/passes`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-        'X-Google-Wallet-Token': 'ya29.test-wallet-oauth-token',
-      },
-      body: JSON.stringify({
-        passType: 'creator',
-        cardTitle: 'Aqua Creator Pass',
-        header: 'Test Creator',
-        subheader: '@creator_one',
-        barcodeValue: 'https://aqua.example.com/u/creator_one',
-        hexBackgroundColor: '#4f46e5',
-      }),
-    });
-    assert.equal(issueRes.status, 201);
-    const issued = ((await issueRes.json()) as any).pass;
-    assert.equal(issued.issuerId, '3388000000022123456');
-    assert.equal(issued.syncedToGoogle, true);
-    assert.equal(issued.state, 'ACTIVE');
-    assert.ok(walletCalls.some((c) => c.includes('POST https://walletobjects.googleapis.com/walletobjects/v1/genericClass')));
-    assert.ok(walletCalls.some((c) => c.includes('POST https://walletobjects.googleapis.com/walletobjects/v1/genericObject')));
-
-    // Owner sees pass + saved userConfig in /api/wallet/status
-    const statusRes = await fetch(`${baseUrl}/api/wallet/status`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(statusRes.status, 200);
-    const statusData = (await statusRes.json()) as any;
-    assert.equal(statusData.passes.length, 1);
-    assert.equal(statusData.status.userConfig.organizationName, 'Azure Manga Press');
-
-    // Other user cannot update pass state
-    const forbiddenPatch = await fetch(`${baseUrl}/api/wallet/passes/${issued.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({ state: 'EXPIRED' }),
-    });
-    assert.equal(forbiddenPatch.status, 403);
-
-    // Owner updates pass state to COMPLETED
-    const patchStateRes = await fetch(`${baseUrl}/api/wallet/passes/${issued.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-        'X-Google-Wallet-Token': 'ya29.test-wallet-oauth-token',
-      },
-      body: JSON.stringify({ state: 'COMPLETED' }),
-    });
-    assert.equal(patchStateRes.status, 200);
-    assert.equal(((await patchStateRes.json()) as any).pass.state, 'COMPLETED');
-    assert.ok(walletCalls.some((c) => c.startsWith('PATCH https://walletobjects.googleapis.com/walletobjects/v1/genericObject/')));
-
-    // Other user cannot delete creator's pass
-    const forbiddenDel = await fetch(`${baseUrl}/api/wallet/passes/${issued.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(forbiddenDel.status, 403);
-
-    // Owner deletes pass
-    const delRes = await fetch(`${baseUrl}/api/wallet/passes/${issued.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(delRes.status, 200);
-    assert.equal(((await delRes.json()) as any).deleted, true);
-  });
-
-  it('manages saved Payment Methods, billing ledger, refunds, and Google Pay Gateway configuration', async () => {
-    // Add second payment method (Bank Account)
-    const bankRes = await fetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        type: 'bank_account',
-        label: 'Publisher Checking',
-        brand: 'ACH',
-        last4: '8899',
-        billingName: 'Test Creator',
-        setAsDefault: false,
-      }),
-    });
-    assert.equal(bankRes.status, 201);
-    const bankMethod = ((await bankRes.json()) as any).method;
-    assert.equal(bankMethod.last4, '8899');
-
-    // Switch default to bank account
-    const defRes = await fetch(`${baseUrl}/api/payments/methods/${bankMethod.id}/default`, {
-      method: 'PATCH',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(defRes.status, 200);
-    assert.equal(((await defRes.json()) as any).method.isDefault, true);
-
-    // Other user cannot delete creator's payment method
-    const otherDel = await fetch(`${baseUrl}/api/payments/methods/${bankMethod.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(otherDel.status, 403);
-
-    // Google Pay gateway config rejects PRODUCTION without merchantId & real gateway
-    const badGpay = await fetch(`${baseUrl}/api/payments/gateway-config`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        enabled: true,
-        environment: 'PRODUCTION',
-        merchantId: '',
-        merchantName: 'Aqua Studio',
-        gateway: 'example',
-        gatewayMerchantId: '',
-        countryCode: 'US',
-      }),
-    });
-    assert.equal(badGpay.status, 400);
-
-    const goodGpay = await fetch(`${baseUrl}/api/payments/gateway-config`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        enabled: true,
-        environment: 'PRODUCTION',
-        merchantId: 'BCR2DN4T12345678',
-        merchantName: 'Aqua Studio',
-        gateway: 'stripe',
-        gatewayMerchantId: 'pk_live_test_stripe_gateway',
-        countryCode: 'US',
-      }),
-    });
-    assert.equal(goodGpay.status, 200);
-    assert.equal(((await goodGpay.json()) as any).config.gateway, 'stripe');
-
-    // Direct fee charge + refund workflow
-    const chargeRes = await fetch(`${baseUrl}/api/payments/charge`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        purpose: 'post_publish_fee',
-        tier: 'highlighted',
-        paymentMethodId: bankMethod.id,
-        description: 'Highlighted Post Fee Test',
-      }),
-    });
-    assert.equal(chargeRes.status, 201);
-    const tx = ((await chargeRes.json()) as any).transaction;
-    assert.equal(tx.amountCents, 500);
-    assert.equal(tx.status, 'paid');
-
-    const refundRes = await fetch(`${baseUrl}/api/payments/transactions/${tx.id}/refund`, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(refundRes.status, 200);
-    assert.equal(((await refundRes.json()) as any).transaction.status, 'refunded');
-
-    // Ledger contains transactions
-    const ledgerRes = await fetch(`${baseUrl}/api/payments/transactions`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(ledgerRes.status, 200);
-    assert.ok(((await ledgerRes.json()) as any).transactions.length >= 2);
-  });
-
-  it('enforces post publishing fees on POST /api/posts and binds payment tiers', async () => {
-    // Ensure creator has a username and community in SQLite for requireOnboarded
+  it('publishes posts for free on POST /api/posts without payment fields', async () => {
     const now = new Date().toISOString();
     sqlite
       .prepare('UPDATE users SET username = ?, username_lower = ? WHERE uid = ?')
@@ -818,12 +389,11 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
         `INSERT OR IGNORE INTO communities (
           id, slug, name, division, category, description, visibility, join_policy,
           post_approval_required, allowed_post_types_json, owner_uid, member_count, post_count, created_at, updated_at
-        ) VALUES ('com_test_1', 'test-dev', 'Test Dev', 'technology', 'Web Development', 'Test community for publishing fees', 'public', 'open', 0, '["text"]', 'uid_creator_test', 1, 0, ?, ?)`,
+        ) VALUES ('com_test_1', 'test-dev', 'Test Dev', 'technology', 'Web Development', 'Test community for free post publishing', 'public', 'open', 0, '["text"]', 'uid_creator_test', 1, 0, ?, ?)`,
       )
       .run(now, now);
 
-    // Unpaid POST /api/posts returns 402 Payment Required
-    const unpaidPost = await fetch(`${baseUrl}/api/posts`, {
+    const freePost = await fetch(`${baseUrl}/api/posts`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -832,40 +402,15 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
       body: JSON.stringify({
         communityId: 'com_test_1',
         postType: 'text',
-        title: 'Unpaid Post Title',
-        body: 'Should require payment',
-        postTier: 'standard',
+        title: 'Free Discussion Thread',
+        body: 'Published directly without any publishing fee or payment fields.',
       }),
     });
-    assert.equal(unpaidPost.status, 402);
-
-    // Fetch saved payment method and publish a Pinned Spotlight post ($15.00 = 1500 cents)
-    const methodsRes = await fetch(`${baseUrl}/api/payments/methods`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    const pmId = ((await methodsRes.json()) as any).methods[0].id;
-
-    const paidPost = await fetch(`${baseUrl}/api/posts`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        communityId: 'com_test_1',
-        postType: 'text',
-        title: 'Paid Spotlight Thread',
-        body: 'Published after paying publishing fee.',
-        postTier: 'pinned',
-        paymentMethodId: pmId,
-      }),
-    });
-    assert.equal(paidPost.status, 201);
-    const postData = (await paidPost.json()) as any;
-    assert.equal(postData.post.postTier, 'pinned');
-    assert.equal(postData.post.feePaidCents, 1500);
-    assert.equal(postData.post.isPinned, true);
-    assert.ok(postData.transaction?.id);
+    assert.equal(freePost.status, 201);
+    const postData = (await freePost.json()) as any;
+    assert.equal(postData.post.title, 'Free Discussion Thread');
+    assert.equal(postData.post.isPinned, false);
+    assert.equal(postData.transaction, undefined);
   });
 
   it('supports Manga Publisher metadata, draft/scheduled chapter workflow, analytics, reviews, and chapter comments', async () => {
@@ -993,219 +538,6 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
     assert.equal(pubNowRes.status, 200);
     const afterPubDetail = await fetch(`${baseUrl}/api/manga/${series.slug}`);
     assert.equal(((await afterPubDetail.json()) as any).chapters.length, 2);
-  });
-
-  it('supports Google Pay UPI payment methods, merchant UPI config, and Paid Manga series unlock paywall', async () => {
-    // 1. Reader saves a Google Pay UPI method
-    const invalidUpi = await fetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({
-        type: 'upi',
-        label: 'Bad UPI',
-        upiId: 'not-a-vpa',
-        billingName: 'Other User',
-      }),
-    });
-    assert.equal(invalidUpi.status, 400);
-
-    const upiRes = await fetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({
-        type: 'upi',
-        label: 'My Google Pay UPI',
-        upiId: 'Reader@OkAxis',
-        billingName: 'Other User',
-        setAsDefault: true,
-      }),
-    });
-    assert.equal(upiRes.status, 201);
-    const upiMethod = ((await upiRes.json()) as any).method;
-    assert.equal(upiMethod.type, 'upi');
-    assert.equal(upiMethod.upiId, 'reader@okaxis');
-
-    // 2. Creator configures Google Pay UPI VPA in gateway settings
-    const gpayUpiRes = await fetch(`${baseUrl}/api/payments/gateway-config`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        enabled: true,
-        environment: 'PRODUCTION',
-        merchantId: '',
-        merchantName: 'Aqua Studio',
-        gateway: 'upi_direct',
-        gatewayMerchantId: '',
-        countryCode: 'IN',
-        upiEnabled: true,
-        upiVpa: 'studio@okicici',
-        upiMerchantName: 'Aqua Manga Press',
-      }),
-    });
-    assert.equal(gpayUpiRes.status, 200);
-    const gpayConfig = ((await gpayUpiRes.json()) as any).config;
-    assert.equal(gpayConfig.gateway, 'upi_direct');
-    assert.equal(gpayConfig.upiVpa, 'studio@okicici');
-    assert.equal(gpayConfig.upiEnabled, true);
-
-    // 3. Creator publishes a Paid series ($4.99 USD with 1 free preview chapter)
-    const paidSeriesRes = await fetch(`${baseUrl}/api/manga`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        title: 'Crimson Lotus Paid Volume',
-        format: 'Manga',
-        readingMode: 'rtl',
-        status: 'Ongoing',
-        pricingType: 'paid',
-        priceCents: 499,
-        currency: 'USD',
-        freePreviewChapters: 1,
-        genres: ['Action', 'Fantasy'],
-        synopsis: 'A paid serialized manga where Chapter 1 is a free preview and Chapter 2 requires unlocking.',
-      }),
-    });
-    assert.equal(paidSeriesRes.status, 201);
-    const paidSeries = ((await paidSeriesRes.json()) as any).series;
-    assert.equal(paidSeries.pricingType, 'paid');
-    assert.equal(paidSeries.priceCents, 499);
-
-    // Publish Ch 1 and Ch 2
-    const ch1Res = await fetch(`${baseUrl}/api/manga/${paidSeries.id}/chapters`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        chapterNumber: 1,
-        title: 'Free Preview Chapter',
-        pages: ['/api/uploads/paid_ch1'],
-      }),
-    });
-    assert.equal(ch1Res.status, 201);
-    const ch1 = ((await ch1Res.json()) as any).chapter;
-
-    const ch2Res = await fetch(`${baseUrl}/api/manga/${paidSeries.id}/chapters`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        chapterNumber: 2,
-        title: 'Locked Paid Chapter',
-        pages: ['/api/uploads/paid_ch2'],
-      }),
-    });
-    assert.equal(ch2Res.status, 201);
-    const ch2 = ((await ch2Res.json()) as any).chapter;
-
-    // 4. Other user sees Ch 1 unlocked & Ch 2 locked on detail endpoint
-    const otherDetailRes = await fetch(`${baseUrl}/api/manga/${paidSeries.slug}`, {
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(otherDetailRes.status, 200);
-    const otherDetail = (await otherDetailRes.json()) as any;
-    assert.equal(otherDetail.chapters[0].isLocked, false);
-    assert.equal(otherDetail.chapters[1].isLocked, true);
-
-    // Free preview chapter returns 200; paid chapter returns 402
-    const freeReadRes = await fetch(`${baseUrl}/api/manga/${paidSeries.slug}/chapters/${ch1.id}`, {
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(freeReadRes.status, 200);
-
-    const lockedReadRes = await fetch(`${baseUrl}/api/manga/${paidSeries.slug}/chapters/${ch2.id}`, {
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(lockedReadRes.status, 402);
-
-    // Owner still reads Ch 2 with 200
-    const ownerReadRes = await fetch(`${baseUrl}/api/manga/${paidSeries.slug}/chapters/${ch2.id}`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(ownerReadRes.status, 200);
-
-    // 5. Other user unlocks the series using their saved UPI method
-    const unlockRes = await fetch(`${baseUrl}/api/manga/${paidSeries.id}/unlock`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({ paymentMethodId: upiMethod.id }),
-    });
-    assert.equal(unlockRes.status, 201);
-    const unlockJson = (await unlockRes.json()) as any;
-    assert.equal(unlockJson.unlocked, true);
-    assert.equal(unlockJson.transaction.purpose, 'manga_series_unlock');
-    assert.equal(unlockJson.transaction.paymentType, 'upi');
-    assert.equal(unlockJson.transaction.amountCents, 499);
-
-    // Now Ch 2 is readable by the purchaser
-    const unlockedReadRes = await fetch(`${baseUrl}/api/manga/${paidSeries.slug}/chapters/${ch2.id}`, {
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(unlockedReadRes.status, 200);
-    assert.equal(((await unlockedReadRes.json()) as any).chapter.pages.length, 1);
-
-    // Publisher analytics records the unlock & revenue
-    const analyticsRes = await fetch(`${baseUrl}/api/manga/publisher/analytics`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    const { analytics } = (await analyticsRes.json()) as any;
-    const paidRow = analytics.seriesBreakdown.find((r: any) => r.id === paidSeries.id);
-    assert.equal(paidRow.unlocksCount, 1);
-    assert.equal(paidRow.revenueCents, 499);
-    assert.ok(analytics.totalUnlocks >= 1);
-  });
-
-  it('supports streamlined Add Card smart defaults and client card network detection', async () => {
-    assert.equal(detectCardBrand('4242'), 'Visa');
-    assert.equal(detectCardBrand('5100'), 'Mastercard');
-    assert.equal(detectCardBrand('3782'), 'Amex');
-    assert.equal(detectCardBrand('6011'), 'Discover');
-    assert.equal(detectCardBrand('8123'), 'RuPay');
-    assert.equal(formatCardDigitsDisplay('4242424242424242'), '4242 4242 4242 4242');
-    assert.equal(isValidLuhn('4242424242424242'), true);
-    assert.equal(isValidLuhn('4242424242424243'), false);
-    assert.equal(formatExpiryInput('0830', ''), '08/30');
-    assert.deepEqual(parseExpiryInput('08/30'), { expMonth: 8, expYear: 2030, error: null });
-
-    // Minimal POST /api/payments/methods payload omits label & billingName -> server generates both cleanly
-    const quickCardRes = await fetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        type: 'card',
-        brand: 'Mastercard',
-        last4: '5555',
-        expMonth: 8,
-        expYear: 2030,
-      }),
-    });
-    assert.equal(quickCardRes.status, 201);
-    const saved = ((await quickCardRes.json()) as any).method;
-    assert.equal(saved.brand, 'Mastercard');
-    assert.equal(saved.last4, '5555');
-    assert.equal(saved.label, 'Mastercard ••5555');
-    assert.equal(saved.billingName, 'Test Creator');
   });
 
   it('parses MyAnimeList XML, OPDS/RSS, CSV, Tachiyomi/AniList JSON, and HTML Bookmarks cleanly', () => {
@@ -2140,197 +1472,108 @@ describe('Newsletter, Manga Reader, Public System & PageSpeed Quota Fallback', (
     });
   });
 
-  it('allows owner to edit saved payment methods (PATCH /api/payments/methods/:id) and enforces ownership & validation', async () => {
-    // 1. Create a card and a UPI method for creator
-    const cardRes = await originalFetch(`${baseUrl}/api/payments/methods`, {
+  it('persists and validates community customization fields (accentColor, memberLabel, defaults, requireFlair, customLinks)', async () => {
+    const now = new Date().toISOString();
+    sqlite
+      .prepare(
+        `INSERT OR IGNORE INTO users (
+          uid, username, username_lower, display_name, email, email_verified,
+          bio, avatar_url, cover_url, reputation, role, is_suspended,
+          privacy_json, notification_prefs_json, theme, social_links_json,
+          achievements_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, '', '', '', 0, 'user', 0, '{}', '{}', 'light', '{}', '[]', ?, ?)`,
+      )
+      .run('uid_creator_test', 'test_creator', 'test_creator', 'Test Creator', 'creator@example.com', now, now);
+
+    const createRes = await originalFetch(`${baseUrl}/api/communities`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer test-valid-token',
       },
       body: JSON.stringify({
-        type: 'card',
-        label: 'Studio Visa',
-        brand: 'Visa',
-        last4: '4242',
-        expMonth: 6,
-        expYear: 2029,
-        billingName: 'Studio Owner',
+        slug: 'custom-builders',
+        name: 'Custom Builders',
+        division: 'technology',
+        category: 'Web development',
+        description: 'A community for testing rich customization options.',
+        visibility: 'public',
+        joinPolicy: 'open',
+        postApprovalRequired: false,
+        acceptedGuidelines: true,
       }),
     });
-    assert.equal(cardRes.status, 201);
-    const cardMethod = ((await cardRes.json()) as any).method;
+    assert.equal(createRes.status, 201);
 
-    const upiRes = await originalFetch(`${baseUrl}/api/payments/methods`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        type: 'upi',
-        label: 'Primary UPI',
-        upiId: 'studio.old@okaxis',
-        billingName: 'Studio Owner',
-      }),
-    });
-    assert.equal(upiRes.status, 201);
-    const upiMethod = ((await upiRes.json()) as any).method;
-
-    // 2. Owner edits card label, billingName, and expiry pair
-    const patchCardRes = await originalFetch(`${baseUrl}/api/payments/methods/${cardMethod.id}`, {
+    // Invalid accentColor should return 400
+    const badPatch = await originalFetch(`${baseUrl}/api/communities/custom-builders`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer test-valid-token',
       },
       body: JSON.stringify({
-        label: 'Updated Corporate Visa',
-        billingName: 'Aqua Creative LLC',
-        expMonth: 11,
-        expYear: 2031,
+        name: 'Custom Builders',
+        description: 'A community for testing rich customization options.',
+        iconUrl: '',
+        bannerUrl: '',
+        accentColor: 'not-a-hex',
+        visibility: 'public',
+        joinPolicy: 'open',
+        postApprovalRequired: false,
+        allowedPostTypes: ['text', 'showcase'],
+        rules: [],
       }),
     });
-    assert.equal(patchCardRes.status, 200);
-    const patchedCard = ((await patchCardRes.json()) as any).method;
-    assert.equal(patchedCard.label, 'Updated Corporate Visa');
-    assert.equal(patchedCard.billingName, 'Aqua Creative LLC');
-    assert.equal(patchedCard.expMonth, 11);
-    assert.equal(patchedCard.expYear, 2031);
+    assert.equal(badPatch.status, 400);
 
-    // 3. Owner edits UPI VPA & label -> normalizes lowercase VPA and @handle last4
-    const patchUpiRes = await originalFetch(`${baseUrl}/api/payments/methods/${upiMethod.id}`, {
+    // Valid customization PATCH
+    const goodPatch = await originalFetch(`${baseUrl}/api/communities/custom-builders`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer test-valid-token',
       },
       body: JSON.stringify({
-        label: 'Business GPay UPI',
-        upiId: 'Aqua.Press@OkHdfc',
+        name: 'Custom Builders Guild',
+        description: 'A customized community space for web builders and creators.',
+        iconUrl: '',
+        bannerUrl: '',
+        welcomeMessage: 'Welcome builders!',
+        flairs: ['Showcase', 'Question'],
+        isArchived: false,
+        accentColor: '#4f46e5',
+        memberLabel: 'Builders',
+        defaultSort: 'new',
+        layoutDensity: 'compact',
+        requireFlair: true,
+        postingGuideline: 'Include a live URL or repository link in showcase posts.',
+        customLinks: [
+          { id: 'lnk_1', label: 'Documentation', url: 'https://react.dev' },
+        ],
+        visibility: 'public',
+        joinPolicy: 'open',
+        postApprovalRequired: false,
+        allowedPostTypes: ['text', 'showcase'],
+        rules: [],
       }),
     });
-    assert.equal(patchUpiRes.status, 200);
-    const patchedUpi = ((await patchUpiRes.json()) as any).method;
-    assert.equal(patchedUpi.label, 'Business GPay UPI');
-    assert.equal(patchedUpi.upiId, 'aqua.press@okhdfc');
-    assert.equal(patchedUpi.last4, '@okhdfc');
+    assert.equal(goodPatch.status, 200);
+    const updated = ((await goodPatch.json()) as any).community;
+    assert.equal(updated.accentColor, '#4f46e5');
+    assert.equal(updated.memberLabel, 'Builders');
+    assert.equal(updated.defaultSort, 'new');
+    assert.equal(updated.layoutDensity, 'compact');
+    assert.equal(updated.requireFlair, true);
+    assert.equal(updated.postingGuideline, 'Include a live URL or repository link in showcase posts.');
+    assert.equal(updated.customLinks.length, 1);
+    assert.equal(updated.customLinks[0].label, 'Documentation');
 
-    // 4. Rejects invalid UPI VPA and mismatched expiry month/year with 400
-    const badUpiPatch = await originalFetch(`${baseUrl}/api/payments/methods/${upiMethod.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({ upiId: 'invalid-vpa' }),
-    });
-    assert.equal(badUpiPatch.status, 400);
-
-    const halfExpiryPatch = await originalFetch(`${baseUrl}/api/payments/methods/${cardMethod.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({ expMonth: 12 }),
-    });
-    assert.equal(halfExpiryPatch.status, 400);
-
-    // 5. Non-owner cannot edit creator's payment method -> 403
-    const forbiddenPatch = await originalFetch(`${baseUrl}/api/payments/methods/${cardMethod.id}`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({ label: 'Hijacked Label' }),
-    });
-    assert.equal(forbiddenPatch.status, 403);
-  });
-
-  it('aggregates multi-currency creator manga earnings accurately without leaking buyer PII (GET /api/payments/earnings)', async () => {
-    // 1. Creator creates an INR-priced paid manga series
-    const inrSeriesRes = await originalFetch(`${baseUrl}/api/manga`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-valid-token',
-      },
-      body: JSON.stringify({
-        title: 'Monsoon Blade Chronicles',
-        format: 'Webtoon',
-        readingMode: 'vertical',
-        status: 'Ongoing',
-        pricingType: 'paid',
-        priceCents: 19900,
-        currency: 'INR',
-        freePreviewChapters: 0,
-        genres: ['Action', 'Drama'],
-        synopsis: 'Paid INR series for validating multi-currency creator earnings aggregation.',
-      }),
-    });
-    assert.equal(inrSeriesRes.status, 201);
-    const inrSeries = ((await inrSeriesRes.json()) as any).series;
-
-    // 2. Other user unlocks the INR series using Google Pay direct receipt
-    const unlockRes = await originalFetch(`${baseUrl}/api/manga/${inrSeries.id}/unlock`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer test-other-token',
-      },
-      body: JSON.stringify({
-        googlePayReceipt: {
-          paymentNetwork: 'Google Pay UPI',
-          paymentLast4: 'reader@okaxis',
-          paymentReference: 'upi_test_ref_19900',
-        },
-      }),
-    });
-    assert.equal(unlockRes.status, 201);
-
-    // 3. Creator fetches GET /api/payments/earnings
-    const earningsRes = await originalFetch(`${baseUrl}/api/payments/earnings`, {
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
-    assert.equal(earningsRes.status, 200);
-    const { earnings } = (await earningsRes.json()) as any;
-
-    // Verify INR currency bucket is separated cleanly from USD
-    const inrTotal = earnings.totalsByCurrency.find((t: any) => t.currency === 'INR');
-    assert.ok(inrTotal);
-    assert.equal(inrTotal.grossCents, 19900);
-    assert.equal(inrTotal.unlockCount, 1);
-
-    const seriesRow = earnings.seriesBreakdown.find((s: any) => s.seriesId === inrSeries.id);
-    assert.ok(seriesRow);
-    assert.equal(seriesRow.currency, 'INR');
-    assert.equal(seriesRow.unlocksCount, 1);
-    assert.equal(seriesRow.grossCents, 19900);
-
-    const receipt = earnings.recentUnlocks.find((r: any) => r.seriesId === inrSeries.id);
-    assert.ok(receipt);
-    assert.equal(receipt.amountCents, 19900);
-    assert.equal(receipt.currency, 'INR');
-    assert.equal(receipt.paymentReference, 'upi_test_ref_19900');
-    assert.equal((receipt as any).userUid, undefined);
-    assert.equal((receipt as any).buyerUid, undefined);
-    assert.equal((receipt as any).email, undefined);
-
-    // 4. Non-creator user cannot view creator's earnings
-    const otherEarningsRes = await originalFetch(`${baseUrl}/api/payments/earnings`, {
-      headers: { Authorization: 'Bearer test-other-token' },
-    });
-    assert.equal(otherEarningsRes.status, 200);
-    const otherEarnings = ((await otherEarningsRes.json()) as any).earnings;
-    assert.equal(otherEarnings.seriesBreakdown.some((s: any) => s.seriesId === inrSeries.id), false);
-    assert.equal(otherEarnings.recentUnlocks.some((r: any) => r.seriesId === inrSeries.id), false);
-
-    // Cleanup INR test series
-    await originalFetch(`${baseUrl}/api/manga/${inrSeries.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: 'Bearer test-valid-token' },
-    });
+    const getRes = await originalFetch(`${baseUrl}/api/communities/custom-builders`);
+    assert.equal(getRes.status, 200);
+    const detail = ((await getRes.json()) as any).community;
+    assert.equal(detail.accentColor, '#4f46e5');
+    assert.equal(detail.memberLabel, 'Builders');
+    assert.equal(detail.requireFlair, true);
   });
 });

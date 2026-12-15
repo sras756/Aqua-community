@@ -27,14 +27,14 @@ const RealtimeContext = createContext<RealtimeContextValue>({
 });
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
-  const { firebaseUser } = useAuth();
+  const { firebaseUser, profile, profileError } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const listenersRef = useRef(new Set<EventHandler>());
   const lastTypingSentRef = useRef<number>(0);
 
   const refreshNotifications = useCallback(async () => {
-    if (!firebaseUser) {
+    if (!firebaseUser || !profile || profileError) {
       setNotifications([]);
       setUnreadNotifications(0);
       return;
@@ -46,10 +46,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Handled by Firestore error listener if permission fails
     }
-  }, [firebaseUser]);
+  }, [firebaseUser, profile, profileError]);
 
   useEffect(() => {
-    if (!firebaseUser) {
+    if (!firebaseUser || !profile || profileError) {
       setNotifications([]);
       setUnreadNotifications(0);
       return;
@@ -70,7 +70,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       unsubNotifs();
       unsubConvs();
     };
-  }, [firebaseUser]);
+  }, [firebaseUser, profile, profileError]);
 
   const subscribe = useCallback((fn: EventHandler) => {
     listenersRef.current.add(fn);

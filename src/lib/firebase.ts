@@ -14,7 +14,6 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
-  initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -59,12 +58,15 @@ function cleanFirestoreDatabaseId(value: unknown, projectId: string): string {
   if (!isInvalidOrDefault) {
     return raw;
   }
+  if (KNOWN_PROVISIONED_DATABASES[projectId]) {
+    return KNOWN_PROVISIONED_DATABASES[projectId];
+  }
   if (raw && raw !== '(default)') {
     console.warn(
       `Ignoring invalid VITE_FIREBASE_FIRESTORE_DATABASE_ID ("${raw}" is not a Cloud Firestore database ID).`,
     );
   }
-  return KNOWN_PROVISIONED_DATABASES[projectId] || '';
+  return '';
 }
 
 const localConfigModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
@@ -106,15 +108,7 @@ if (hasRequiredFields) {
   try {
     app = initializeApp(firebaseConfig);
     const dbId = firebaseConfig.firestoreDatabaseId || undefined;
-    try {
-      firestoreDb = initializeFirestore(
-        app,
-        { experimentalForceLongPolling: true },
-        dbId,
-      );
-    } catch {
-      firestoreDb = dbId ? getFirestore(app, dbId) : getFirestore(app);
-    }
+    firestoreDb = dbId ? getFirestore(app, dbId) : getFirestore(app);
     firebaseAuth = getAuth(app);
   } catch (err: unknown) {
     initError =
@@ -206,28 +200,15 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
 
-export const WALLET_SCOPE = 'https://www.googleapis.com/auth/wallet_object.issuer';
-
 const googleProvider = new GoogleAuthProvider();
 for (const scope of SCOPES) {
   googleProvider.addScope(scope);
 }
 
-const googleWalletProvider = new GoogleAuthProvider();
-for (const scope of SCOPES) {
-  googleWalletProvider.addScope(scope);
-}
-googleWalletProvider.addScope(WALLET_SCOPE);
-
 let cachedDriveAccessToken: string | null = null;
-let cachedWalletAccessToken: string | null = null;
 let activeGooglePopupPromise: Promise<{
   user: User;
   driveAccessToken: string | null;
-} | null> | null = null;
-let activeWalletPopupPromise: Promise<{
-  user: User;
-  walletAccessToken: string | null;
 } | null> | null = null;
 
 function isPopupDismissedError(err: unknown): boolean {
@@ -255,7 +236,6 @@ if (auth) {
   onAuthStateChanged(auth, (user) => {
     if (!user) {
       cachedDriveAccessToken = null;
-      cachedWalletAccessToken = null;
     }
   });
 }
@@ -296,50 +276,6 @@ export async function signInWithGoogle(): Promise<{
   return activeGooglePopupPromise;
 }
 
-export async function connectGoogleWallet(): Promise<{
-  user: User;
-  walletAccessToken: string | null;
-} | null> {
-  if (!auth) {
-    throw new Error(
-      firebaseInitError ||
-        'Firebase configuration is missing. Configure VITE_FIREBASE_API_KEY and related Firebase env vars.',
-    );
-  }
-  if (activeWalletPopupPromise) {
-    return activeWalletPopupPromise;
-  }
-
-  activeWalletPopupPromise = (async () => {
-    try {
-      const current = auth.currentUser;
-      const result =
-        current && current.isAnonymous
-          ? await linkWithPopup(current, googleWalletProvider)
-          : await signInWithPopup(auth, googleWalletProvider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken || null;
-      cachedWalletAccessToken = token;
-      if (token) {
-        cachedDriveAccessToken = token;
-      }
-      return {
-        user: result.user,
-        walletAccessToken: token,
-      };
-    } catch (err: unknown) {
-      if (isPopupDismissedError(err)) {
-        return null;
-      }
-      throw formatPopupAuthError(err);
-    } finally {
-      activeWalletPopupPromise = null;
-    }
-  })();
-
-  return activeWalletPopupPromise;
-}
-
 export async function signInAnonymouslyUser(): Promise<{ user: User }> {
   if (!auth) {
     throw new Error(
@@ -348,7 +284,6 @@ export async function signInAnonymouslyUser(): Promise<{ user: User }> {
     );
   }
   cachedDriveAccessToken = null;
-  cachedWalletAccessToken = null;
   const result = await signInAnonymously(auth);
   return { user: result.user };
 }
@@ -396,7 +331,6 @@ export async function linkAnonymousToGoogle(): Promise<{
 
 export async function signOutUser(): Promise<void> {
   cachedDriveAccessToken = null;
-  cachedWalletAccessToken = null;
   if (!auth) return;
   await signOut(auth);
 }
@@ -413,12 +347,4 @@ export function getDriveAccessToken(): string | null {
 
 export function hasDriveAccessToken(): boolean {
   return Boolean(cachedDriveAccessToken);
-}
-
-export function getWalletAccessToken(): string | null {
-  return cachedWalletAccessToken;
-}
-
-export function hasWalletAccessToken(): boolean {
-  return Boolean(cachedWalletAccessToken);
 }

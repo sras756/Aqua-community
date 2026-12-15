@@ -38,9 +38,7 @@ import {
 import { SubmitPostPage } from './pages/SubmitPostPage';
 import { MangaPage } from './pages/MangaPage';
 import { MangaReaderPage } from './pages/MangaReaderPage';
-import { AdsPage } from './pages/AdsPage';
 import { PageSpeedPage } from './pages/PageSpeedPage';
-import { PaymentsPage } from './pages/PaymentsPage';
 import { CollectionsPage } from './pages/CollectionsPage';
 
 interface ErrorBoundaryState {
@@ -171,11 +169,8 @@ export default function App() {
                     <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
                     <Route path="/post/:postId" element={<PostDetailPage />} />
                     <Route path="/submit" element={<SubmitPostPage />} />
-                    <Route path="/ads" element={<AdsPage />} />
                     <Route path="/collections" element={<CollectionsPage />} />
                     <Route path="/pagespeed" element={<PageSpeedPage />} />
-                    <Route path="/wallet" element={<PaymentsPage defaultTab="wallet" />} />
-                    <Route path="/payments" element={<PaymentsPage />} />
                     <Route path="/messages" element={<MessagesPage />} />
                     <Route path="/messages/:conversationId" element={<MessagesPage />} />
                     <Route path="/notifications" element={<NotificationsPage />} />

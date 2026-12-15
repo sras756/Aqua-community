@@ -4,6 +4,7 @@ import { emitToUsers } from './ws.ts';
 import type {
   CommentItem,
   Community,
+  CommunityCustomLink,
   CommunityRule,
   Post,
   ShowcaseProject,
@@ -216,6 +217,17 @@ export function mapCommunityRow(row: Record<string, any>, viewerUid?: string): C
     description: row.description,
     iconUrl: row.icon_url || '',
     bannerUrl: row.banner_url || '',
+    welcomeMessage: row.welcome_message || '',
+    flairs: safeJsonParse<string[]>(row.flairs_json, []),
+    isArchived: Boolean(row.is_archived),
+    accentColor: row.accent_color || '#0284c7',
+    memberLabel: row.member_label || '',
+    defaultSort:
+      row.default_sort === 'new' || row.default_sort === 'top' ? row.default_sort : 'hot',
+    layoutDensity: row.layout_density === 'compact' ? 'compact' : 'comfortable',
+    requireFlair: Boolean(row.require_flair),
+    postingGuideline: row.posting_guideline || '',
+    customLinks: safeJsonParse<CommunityCustomLink[]>(row.custom_links_json, []),
     rules: safeJsonParse<CommunityRule[]>(row.rules_json, []),
     visibility: row.visibility,
     joinPolicy: row.join_policy,
@@ -315,11 +327,6 @@ export function mapPostRow(row: Record<string, any>, viewerUid?: string): Post {
     userVote,
     isBookmarked,
     isDeleted: Boolean(row.is_deleted),
-    postTier: (['standard', 'highlighted', 'pinned'].includes(row.post_tier)
-      ? row.post_tier
-      : 'standard') as Post['postTier'],
-    feePaidCents: Number(row.fee_paid_cents || 0),
-    paymentTransactionId: row.payment_transaction_id ? String(row.payment_transaction_id) : undefined,
     editedAt: row.edited_at || null,
     createdAt: row.created_at,
   };

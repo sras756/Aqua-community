@@ -22,7 +22,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { apiFetch, isStaticHostingMode } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { getInitials, timeAgo } from '../lib/format';
 import { PROJECT_STATUSES, type ProjectStatus } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
@@ -779,37 +779,15 @@ export function ShowcasePage() {
 
           {githubConfigured === false && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-              {isStaticHostingMode() ? (
-                <div className="space-y-2">
-                  <p className="font-semibold">Automated GitHub OAuth Unavailable on Static Hosting</p>
-                  <p>
-                    Serverless static hosting does not run the GitHub OAuth secret exchange. You can still showcase any live website URL immediately using the manual form.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGithubModalOpen(false);
-                      openManualModal();
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Project Manually
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <p className="font-semibold">GitHub OAuth Setup Needed</p>
-                  <p className="mt-1">
-                    Configure <code className="font-mono">GITHUB_CLIENT_ID</code> and{' '}
-                    <code className="font-mono">GITHUB_CLIENT_SECRET</code> in Settings &gt; Secrets, and add this Authorization Callback URL to your GitHub OAuth App:
-                  </p>
-                  {githubCallbackUrl && (
-                    <p className="mt-2 break-all rounded border border-amber-300 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-900 dark:border-amber-800 dark:bg-slate-900 dark:text-slate-100">
-                      {githubCallbackUrl}
-                    </p>
-                  )}
-                </>
+              <p className="font-semibold">GitHub OAuth Setup Needed</p>
+              <p className="mt-1">
+                Configure <code className="font-mono">GITHUB_CLIENT_ID</code> and{' '}
+                <code className="font-mono">GITHUB_CLIENT_SECRET</code> in Settings &gt; Secrets, and add this Authorization Callback URL to your GitHub OAuth App:
+              </p>
+              {githubCallbackUrl && (
+                <p className="mt-2 break-all rounded border border-amber-300 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-900 dark:border-amber-800 dark:bg-slate-900 dark:text-slate-100">
+                  {githubCallbackUrl}
+                </p>
               )}
             </div>
           )}

@@ -4,16 +4,13 @@ import { optionalAuth, requireAuth, type AuthRequest } from '../auth.ts';
 import { safeJsonParse, sqlite, withTransaction } from '../db.ts';
 import { newId } from '../helpers.ts';
 import { isSafeAssetOrHttpUrl } from '../../src/shared/validators.ts';
-import { chargeAmountTx, PaymentError } from './paymentRoutes.ts';
 import type {
   MangaChapter,
   MangaChapterComment,
   MangaChapterPublishStatus,
-  MangaCurrency,
   MangaDemographic,
   MangaFormat,
   MangaLicenseType,
-  MangaPricingType,
   MangaPublisherAnalytics,
   MangaReadingMode,
   MangaReleaseSchedule,
@@ -31,8 +28,6 @@ const DEMOGRAPHICS = ['None', 'Shounen', 'Seinen', 'Shoujo', 'Josei', 'Kodomo'] 
 const RELEASE_SCHEDULES = ['Weekly', 'Biweekly', 'Monthly', 'Irregular', 'Completed'] as const;
 const LICENSE_TYPES = ['All Rights Reserved', 'Aqua Exclusive', 'CC-BY', 'Open Indie'] as const;
 const PUBLISH_STATUSES = ['published', 'draft', 'scheduled'] as const;
-const PRICING_TYPES = ['free', 'paid'] as const;
-const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'JPY'] as const;
 
 const safeImageUrl = z
   .string()
@@ -40,41 +35,27 @@ const safeImageUrl = z
   .max(600)
   .refine((val) => val === '' || isSafeAssetOrHttpUrl(val), 'Must be an uploaded image or valid http(s) URL.');
 
-const createSeriesSchema = z
-  .object({
-    title: z.string().trim().min(2, 'Title must be at least 2 characters.').max(140),
-    alternativeTitles: z.array(z.string().trim().min(1).max(140)).max(8).optional().default([]),
-    format: z.enum(MANGA_FORMATS),
-    readingMode: z.enum(READING_MODES).default('vertical'),
-    status: z.enum(SERIES_STATUSES).default('Ongoing'),
-    demographic: z.enum(DEMOGRAPHICS).optional().default('None'),
-    authorCredit: z.string().trim().max(80).optional().default(''),
-    artistCredit: z.string().trim().max(80).optional().default(''),
-    releaseSchedule: z.enum(RELEASE_SCHEDULES).optional().default('Weekly'),
-    publicationImprint: z.string().trim().max(80).optional().default(''),
-    language: z.string().trim().min(2).max(40).optional().default('English'),
-    licenseType: z.enum(LICENSE_TYPES).optional().default('All Rights Reserved'),
-    pricingType: z.enum(PRICING_TYPES).optional().default('free'),
-    priceCents: z.number().int().min(0).max(500000).optional().default(0),
-    currency: z.enum(CURRENCIES).optional().default('USD'),
-    freePreviewChapters: z.number().int().min(0).max(50).optional().default(1),
-    genres: z.array(z.string().trim().min(1).max(32)).max(6).default([]),
-    synopsis: z.string().trim().min(10, 'Synopsis must be at least 10 characters.').max(2500),
-    coverUrl: safeImageUrl.optional().default(''),
-    isMature: z.boolean().optional().default(false),
-    authorUsername: z.string().trim().max(40).optional(),
-    authorDisplayName: z.string().trim().max(60).optional(),
-    authorAvatarUrl: safeImageUrl.optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.pricingType === 'paid' && (!val.priceCents || val.priceCents < 100)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['priceCents'],
-        message: 'Paid series price must be at least 1.00 in the selected currency.',
-      });
-    }
-  });
+const createSeriesSchema = z.object({
+  title: z.string().trim().min(2, 'Title must be at least 2 characters.').max(140),
+  alternativeTitles: z.array(z.string().trim().min(1).max(140)).max(8).optional().default([]),
+  format: z.enum(MANGA_FORMATS),
+  readingMode: z.enum(READING_MODES).default('vertical'),
+  status: z.enum(SERIES_STATUSES).default('Ongoing'),
+  demographic: z.enum(DEMOGRAPHICS).optional().default('None'),
+  authorCredit: z.string().trim().max(80).optional().default(''),
+  artistCredit: z.string().trim().max(80).optional().default(''),
+  releaseSchedule: z.enum(RELEASE_SCHEDULES).optional().default('Weekly'),
+  publicationImprint: z.string().trim().max(80).optional().default(''),
+  language: z.string().trim().min(2).max(40).optional().default('English'),
+  licenseType: z.enum(LICENSE_TYPES).optional().default('All Rights Reserved'),
+  genres: z.array(z.string().trim().min(1).max(32)).max(6).default([]),
+  synopsis: z.string().trim().min(10, 'Synopsis must be at least 10 characters.').max(2500),
+  coverUrl: safeImageUrl.optional().default(''),
+  isMature: z.boolean().optional().default(false),
+  authorUsername: z.string().trim().max(40).optional(),
+  authorDisplayName: z.string().trim().max(60).optional(),
+  authorAvatarUrl: safeImageUrl.optional(),
+});
 
 const updateSeriesSchema = z.object({
   title: z.string().trim().min(2).max(140).optional(),
@@ -89,10 +70,6 @@ const updateSeriesSchema = z.object({
   publicationImprint: z.string().trim().max(80).optional(),
   language: z.string().trim().min(2).max(40).optional(),
   licenseType: z.enum(LICENSE_TYPES).optional(),
-  pricingType: z.enum(PRICING_TYPES).optional(),
-  priceCents: z.number().int().min(0).max(500000).optional(),
-  currency: z.enum(CURRENCIES).optional(),
-  freePreviewChapters: z.number().int().min(0).max(50).optional(),
   genres: z.array(z.string().trim().min(1).max(32)).max(6).optional(),
   synopsis: z.string().trim().min(10).max(2500).optional(),
   coverUrl: safeImageUrl.optional(),
@@ -198,23 +175,7 @@ function getSeriesRatingSummary(seriesId: string): { avgRating: number; reviewsC
   return { avgRating: avg, reviewsCount: count };
 }
 
-function hasSeriesUnlock(
-  seriesRow: Record<string, any>,
-  viewerUid?: string,
-  viewerRole?: string,
-): boolean {
-  const pricingType = seriesRow.pricing_type === 'paid' ? 'paid' : 'free';
-  if (pricingType === 'free') return true;
-  if (!viewerUid) return false;
-  if (viewerUid === seriesRow.author_uid || viewerRole === 'admin') return true;
-  return Boolean(
-    sqlite
-      .prepare('SELECT 1 FROM manga_series_unlocks WHERE series_id = ? AND user_uid = ?')
-      .get(seriesRow.id, viewerUid),
-  );
-}
-
-function mapSeriesRow(row: Record<string, any>, viewerUid?: string, viewerRole?: string): MangaSeries {
+function mapSeriesRow(row: Record<string, any>, viewerUid?: string): MangaSeries {
   let isBookmarked = false;
   let lastChapterId: string | null = null;
   let lastPageIndex = 0;
@@ -235,16 +196,6 @@ function mapSeriesRow(row: Record<string, any>, viewerUid?: string, viewerRole?:
   }
 
   const ratingStats = getSeriesRatingSummary(String(row.id));
-  const pricingType = (row.pricing_type === 'paid' ? 'paid' : 'free') as MangaPricingType;
-  const priceCents = pricingType === 'paid' ? Number(row.price_cents || 0) : 0;
-  const currency = (CURRENCIES.includes(row.currency) ? row.currency : 'USD') as MangaCurrency;
-  const freePreviewChapters =
-    row.free_preview_chapters !== undefined && row.free_preview_chapters !== null
-      ? Number(row.free_preview_chapters)
-      : 1;
-  const unlocksRow = sqlite
-    .prepare('SELECT COUNT(*) as cnt FROM manga_series_unlocks WHERE series_id = ?')
-    .get(row.id) as { cnt: number } | undefined;
 
   return {
     id: String(row.id),
@@ -265,12 +216,6 @@ function mapSeriesRow(row: Record<string, any>, viewerUid?: string, viewerRole?:
     publicationImprint: String(row.publication_imprint || ''),
     language: String(row.language || 'English'),
     licenseType: (row.license_type || 'All Rights Reserved') as MangaLicenseType,
-    pricingType,
-    priceCents,
-    currency,
-    freePreviewChapters,
-    hasUnlocked: hasSeriesUnlock(row, viewerUid, viewerRole),
-    purchasesCount: Number(unlocksRow?.cnt || 0),
     genres: safeJsonParse<string[]>(row.genres_json, []),
     synopsis: String(row.synopsis || ''),
     coverUrl: String(row.cover_url || ''),
@@ -288,7 +233,7 @@ function mapSeriesRow(row: Record<string, any>, viewerUid?: string, viewerRole?:
   };
 }
 
-function mapChapterRow(row: Record<string, any>, includePages = true, isLocked = false): MangaChapter {
+function mapChapterRow(row: Record<string, any>, includePages = true): MangaChapter {
   const pages = safeJsonParse<string[]>(row.pages_json, []);
   return {
     id: String(row.id),
@@ -301,8 +246,7 @@ function mapChapterRow(row: Record<string, any>, includePages = true, isLocked =
       ? row.publish_status
       : 'published') as MangaChapterPublishStatus,
     scheduledFor: row.scheduled_for ? String(row.scheduled_for) : null,
-    isLocked,
-    pages: includePages && !isLocked ? pages : [],
+    pages: includePages ? pages : [],
     pageCount: pages.length,
     viewsCount: Number(row.views_count || 0),
     createdAt: String(row.created_at),
@@ -349,7 +293,6 @@ mangaRoutes.get('/manga', optionalAuth, (req: AuthRequest, res) => {
   const format = String(req.query.format || '').trim();
   const status = String(req.query.status || '').trim();
   const demographic = String(req.query.demographic || '').trim();
-  const pricing = String(req.query.pricing || '').trim();
   const genre = String(req.query.genre || '').trim().toLowerCase();
   const q = String(req.query.q || '').trim().toLowerCase();
   const authorUid = String(req.query.authorUid || '').trim();
@@ -370,10 +313,6 @@ mangaRoutes.get('/manga', optionalAuth, (req: AuthRequest, res) => {
   if (demographic && demographic !== 'All') {
     conditions.push('demographic = ?');
     params.push(demographic);
-  }
-  if (pricing === 'free' || pricing === 'paid') {
-    conditions.push('pricing_type = ?');
-    params.push(pricing);
   }
   if (authorUid) {
     conditions.push('author_uid = ?');
@@ -398,7 +337,7 @@ mangaRoutes.get('/manga', optionalAuth, (req: AuthRequest, res) => {
     .prepare(`SELECT * FROM manga_series ${where} ORDER BY ${orderBy} LIMIT 80`)
     .all(...params) as Array<Record<string, any>>;
 
-  let series = rows.map((row) => mapSeriesRow(row, req.currentUser?.uid, req.currentUser?.role));
+  let series = rows.map((row) => mapSeriesRow(row, req.currentUser?.uid));
 
   if (genre) {
     series = series.filter((s) => s.genres.some((g) => g.toLowerCase() === genre));
@@ -436,8 +375,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
   let totalBookmarks = 0;
   let totalReviews = 0;
   let weightedRatingSum = 0;
-  let totalUnlocks = 0;
-  let totalRevenueCents = 0;
 
   const seriesBreakdown = seriesRows.map((row) => {
     const chRows = sqlite
@@ -457,12 +394,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
       }
     }
 
-    const unlockAgg = sqlite
-      .prepare('SELECT COUNT(*) as cnt, COALESCE(SUM(amount_cents), 0) as rev FROM manga_series_unlocks WHERE series_id = ?')
-      .get(row.id) as { cnt: number; rev: number } | undefined;
-    const unlocksCount = Number(unlockAgg?.cnt || 0);
-    const revenueCents = Number(unlockAgg?.rev || 0);
-
     const ratingStats = getSeriesRatingSummary(String(row.id));
     totalChapters += chRows.length;
     publishedChapters += pubCount;
@@ -472,8 +403,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
     totalBookmarks += Number(row.likes_count || 0);
     totalReviews += ratingStats.reviewsCount;
     weightedRatingSum += ratingStats.avgRating * ratingStats.reviewsCount;
-    totalUnlocks += unlocksCount;
-    totalRevenueCents += revenueCents;
 
     return {
       id: String(row.id),
@@ -482,9 +411,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
       format: row.format as MangaFormat,
       status: (row.status || 'Ongoing') as MangaSeriesStatus,
       releaseSchedule: String(row.release_schedule || 'Weekly'),
-      pricingType: (row.pricing_type === 'paid' ? 'paid' : 'free') as MangaPricingType,
-      priceCents: row.pricing_type === 'paid' ? Number(row.price_cents || 0) : 0,
-      currency: (CURRENCIES.includes(row.currency) ? row.currency : 'USD') as MangaCurrency,
       publishedChapters: pubCount,
       draftChapters: draftCount,
       scheduledChapters: schedCount,
@@ -492,8 +418,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
       likesCount: Number(row.likes_count || 0),
       avgRating: ratingStats.avgRating,
       reviewsCount: ratingStats.reviewsCount,
-      unlocksCount,
-      revenueCents,
       updatedAt: String(row.updated_at || ''),
     };
   });
@@ -508,8 +432,6 @@ mangaRoutes.get('/manga/publisher/analytics', requireAuth, (req: AuthRequest, re
     totalBookmarks,
     avgRating: totalReviews > 0 ? Math.round((weightedRatingSum / totalReviews) * 10) / 10 : 0,
     totalReviews,
-    totalUnlocks,
-    totalRevenueCents,
     seriesBreakdown,
   };
 
@@ -560,7 +482,7 @@ mangaRoutes.get('/manga/schedule', optionalAuth, (req: AuthRequest, res) => {
     .prepare("SELECT * FROM manga_series WHERE status = 'Ongoing' ORDER BY updated_at DESC LIMIT 40")
     .all() as Array<Record<string, any>>;
   const ongoingSeries = ongoingRows.map((row) =>
-    mapSeriesRow(row, req.currentUser?.uid, req.currentUser?.role),
+    mapSeriesRow(row, req.currentUser?.uid),
   );
 
   let readerProgress: {
@@ -641,33 +563,21 @@ mangaRoutes.get('/manga/:idOrSlug', optionalAuth, (req: AuthRequest, res) => {
   const isOwnerOrAdmin =
     Boolean(req.currentUser) && (req.currentUser!.uid === row.author_uid || req.currentUser!.role === 'admin');
   const includeDrafts = req.query.includeDrafts === '1' && isOwnerOrAdmin;
-  const unlocked = hasSeriesUnlock(row, req.currentUser?.uid, req.currentUser?.role);
-  const pricingType = row.pricing_type === 'paid' ? 'paid' : 'free';
-  const freePreviewCount =
-    row.free_preview_chapters !== undefined && row.free_preview_chapters !== null
-      ? Number(row.free_preview_chapters)
-      : 1;
 
   const chapterRows = sqlite
     .prepare('SELECT * FROM manga_chapters WHERE series_id = ? ORDER BY chapter_number ASC, created_at ASC')
     .all(row.id) as Array<Record<string, any>>;
 
-  let publicIdx = 0;
   const chapters = chapterRows
     .filter((c) => includeDrafts || isChapterPubliclyVisible(c, nowIso))
-    .map((c) => {
-      const isPublic = isChapterPubliclyVisible(c, nowIso);
-      const locked = pricingType === 'paid' && !unlocked && isPublic && publicIdx >= freePreviewCount;
-      if (isPublic) publicIdx += 1;
-      return mapChapterRow(c, false, locked);
-    });
+    .map((c) => mapChapterRow(c, false));
 
   const reviewRows = sqlite
     .prepare('SELECT * FROM manga_reviews WHERE series_id = ? ORDER BY updated_at DESC LIMIT 50')
     .all(row.id) as Array<Record<string, any>>;
 
   return res.json({
-    series: mapSeriesRow(row, req.currentUser?.uid, req.currentUser?.role),
+    series: mapSeriesRow(row, req.currentUser?.uid),
     chapters,
     reviews: reviewRows.map(mapReviewRow),
   });
@@ -689,21 +599,15 @@ mangaRoutes.post('/manga', requireAuth, (req: AuthRequest, res) => {
   const authorDisplayName = d.authorDisplayName || u.display_name || 'Aqua Creator';
   const authorAvatarUrl = d.authorAvatarUrl || '';
 
-  const pricingType = d.pricingType || 'free';
-  const priceCents = pricingType === 'paid' ? Number(d.priceCents || 0) : 0;
-  const currency = d.currency || 'USD';
-  const freePreviewChapters = d.freePreviewChapters ?? 1;
-
   sqlite
     .prepare(
       `INSERT INTO manga_series (
         id, slug, author_uid, author_username, author_display_name, author_avatar_url,
         title, alternative_titles_json, format, reading_mode, status, demographic, author_credit, artist_credit,
         release_schedule, publication_imprint, language, license_type,
-        pricing_type, price_cents, currency, free_preview_chapters,
         genres_json, synopsis, cover_url, is_mature,
         views_count, likes_count, chapters_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
     )
     .run(
       id,
@@ -724,10 +628,6 @@ mangaRoutes.post('/manga', requireAuth, (req: AuthRequest, res) => {
       d.publicationImprint || '',
       d.language || 'English',
       d.licenseType,
-      pricingType,
-      priceCents,
-      currency,
-      freePreviewChapters,
       JSON.stringify(d.genres),
       d.synopsis,
       d.coverUrl || '',
@@ -737,7 +637,7 @@ mangaRoutes.post('/manga', requireAuth, (req: AuthRequest, res) => {
     );
 
   const created = findSeries(id)!;
-  return res.status(201).json({ series: mapSeriesRow(created, u.uid, u.role) });
+  return res.status(201).json({ series: mapSeriesRow(created, u.uid) });
 });
 
 mangaRoutes.patch('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
@@ -756,13 +656,6 @@ mangaRoutes.patch('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
   }
 
   const d = parsed.data;
-  const nextPricingType = d.pricingType ?? (existing.pricing_type === 'paid' ? 'paid' : 'free');
-  const nextPriceCents =
-    nextPricingType === 'paid' ? (d.priceCents !== undefined ? d.priceCents : Number(existing.price_cents || 0)) : 0;
-  if (nextPricingType === 'paid' && nextPriceCents < 100) {
-    return res.status(400).json({ error: 'Paid series price must be at least 1.00 in the selected currency.' });
-  }
-
   const now = new Date().toISOString();
   sqlite
     .prepare(
@@ -770,7 +663,6 @@ mangaRoutes.patch('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
        SET title = ?, alternative_titles_json = ?, format = ?, reading_mode = ?, status = ?,
            demographic = ?, author_credit = ?, artist_credit = ?,
            release_schedule = ?, publication_imprint = ?, language = ?, license_type = ?,
-           pricing_type = ?, price_cents = ?, currency = ?, free_preview_chapters = ?,
            genres_json = ?, synopsis = ?, cover_url = ?, is_mature = ?, updated_at = ?
        WHERE id = ?`,
     )
@@ -787,10 +679,6 @@ mangaRoutes.patch('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
       d.publicationImprint !== undefined ? d.publicationImprint : (existing.publication_imprint ?? ''),
       d.language ?? existing.language ?? 'English',
       d.licenseType ?? existing.license_type ?? 'All Rights Reserved',
-      nextPricingType,
-      nextPriceCents,
-      d.currency ?? existing.currency ?? 'USD',
-      d.freePreviewChapters !== undefined ? d.freePreviewChapters : Number(existing.free_preview_chapters ?? 1),
       d.genres ? JSON.stringify(d.genres) : existing.genres_json,
       d.synopsis ?? existing.synopsis,
       d.coverUrl !== undefined ? d.coverUrl : existing.cover_url,
@@ -800,7 +688,7 @@ mangaRoutes.patch('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
     );
 
   const updated = findSeries(existing.id)!;
-  return res.json({ series: mapSeriesRow(updated, u.uid, u.role) });
+  return res.json({ series: mapSeriesRow(updated, u.uid) });
 });
 
 mangaRoutes.delete('/manga/:idOrSlug', requireAuth, (req: AuthRequest, res) => {
@@ -890,21 +778,6 @@ mangaRoutes.get('/manga/:idOrSlug/chapters/:chapterId', optionalAuth, (req: Auth
     .all(series.id) as Array<Record<string, any>>;
 
   const orderedChapters = allChapters.filter((c) => isOwnerOrAdmin || isChapterPubliclyVisible(c, nowIso));
-  const publicOrdered = allChapters.filter((c) => isChapterPubliclyVisible(c, nowIso));
-  const publicIdx = publicOrdered.findIndex((c) => c.id === chapter.id);
-  const freePreviewCount =
-    series.free_preview_chapters !== undefined && series.free_preview_chapters !== null
-      ? Number(series.free_preview_chapters)
-      : 1;
-  const unlocked = hasSeriesUnlock(series, req.currentUser?.uid, req.currentUser?.role);
-
-  if (series.pricing_type === 'paid' && !unlocked && !isOwnerOrAdmin && publicIdx >= freePreviewCount) {
-    return res.status(402).json({
-      error: 'Unlock this paid series to read full chapters.',
-      locked: true,
-      series: mapSeriesRow(series, req.currentUser?.uid, req.currentUser?.role),
-    });
-  }
 
   if (visible) {
     withTransaction(() => {
@@ -921,8 +794,8 @@ mangaRoutes.get('/manga/:idOrSlug/chapters/:chapterId', optionalAuth, (req: Auth
   const refreshedSeries = findSeries(series.id)!;
 
   return res.json({
-    series: mapSeriesRow(refreshedSeries, req.currentUser?.uid, req.currentUser?.role),
-    chapter: mapChapterRow(refreshedChapter, true, false),
+    series: mapSeriesRow(refreshedSeries, req.currentUser?.uid),
+    chapter: mapChapterRow(refreshedChapter, true),
     prevChapter: prevChapter
       ? { id: String(prevChapter.id), chapterNumber: Number(prevChapter.chapter_number), title: String(prevChapter.title) }
       : null,
@@ -930,108 +803,6 @@ mangaRoutes.get('/manga/:idOrSlug/chapters/:chapterId', optionalAuth, (req: Auth
       ? { id: String(nextChapter.id), chapterNumber: Number(nextChapter.chapter_number), title: String(nextChapter.title) }
       : null,
   });
-});
-
-const unlockSeriesSchema = z.object({
-  paymentMethodId: z.string().trim().max(100).optional(),
-  googlePayReceipt: z
-    .object({
-      paymentNetwork: z.string().trim().max(40).optional().default('CARD'),
-      paymentLast4: z.string().trim().max(16).optional().default(''),
-      paymentReference: z.string().trim().min(3).max(160),
-    })
-    .optional(),
-});
-
-mangaRoutes.post('/manga/:idOrSlug/unlock', requireAuth, (req: AuthRequest, res) => {
-  const series = findSeries(String(req.params.idOrSlug || ''));
-  if (!series) {
-    return res.status(404).json({ error: 'Series not found.' });
-  }
-
-  const u = req.currentUser!;
-  if (u.is_suspended) {
-    return res.status(403).json({ error: 'Account is suspended from purchases.' });
-  }
-  if (series.pricing_type !== 'paid' || Number(series.price_cents || 0) <= 0) {
-    return res.status(400).json({ error: 'This series is already free to read.' });
-  }
-  if (series.author_uid === u.uid) {
-    return res.json({
-      unlocked: true,
-      alreadyUnlocked: true,
-      series: mapSeriesRow(series, u.uid, u.role),
-    });
-  }
-
-  const existingUnlock = sqlite
-    .prepare('SELECT * FROM manga_series_unlocks WHERE series_id = ? AND user_uid = ?')
-    .get(series.id, u.uid) as Record<string, any> | undefined;
-  if (existingUnlock) {
-    return res.json({
-      unlocked: true,
-      alreadyUnlocked: true,
-      series: mapSeriesRow(series, u.uid, u.role),
-    });
-  }
-
-  const parsed = unlockSeriesSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid unlock payment details.' });
-  }
-
-  try {
-    const currency = (CURRENCIES.includes(series.currency) ? series.currency : 'USD') as MangaCurrency;
-    const amountCents = Number(series.price_cents || 0);
-    const now = new Date().toISOString();
-
-    const result = withTransaction(() => {
-      const transaction = chargeAmountTx({
-        userUid: u.uid,
-        purpose: 'manga_series_unlock',
-        tier: 'series_unlock',
-        amountCents,
-        currency,
-        targetId: String(series.id),
-        description: `Paid Manga Unlock: ${series.title}`,
-        paymentMethodId: parsed.data.paymentMethodId,
-        googlePayReceipt: parsed.data.googlePayReceipt,
-      });
-
-      sqlite
-        .prepare(
-          `INSERT INTO manga_series_unlocks (
-            id, series_id, user_uid, amount_cents, currency,
-            payment_transaction_id, payment_method, payment_reference, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          newId('unl'),
-          series.id,
-          u.uid,
-          amountCents,
-          currency,
-          transaction.id,
-          transaction.paymentType,
-          transaction.paymentReference,
-          now,
-        );
-
-      return transaction;
-    });
-
-    const refreshed = findSeries(series.id)!;
-    return res.status(201).json({
-      unlocked: true,
-      transaction: result,
-      series: mapSeriesRow(refreshed, u.uid, u.role),
-    });
-  } catch (err: any) {
-    if (err instanceof PaymentError) {
-      return res.status(err.status).json({ error: err.message });
-    }
-    return res.status(500).json({ error: err?.message || 'Unable to unlock paid series.' });
-  }
 });
 
 mangaRoutes.patch('/manga/:idOrSlug/chapters/:chapterId', requireAuth, (req: AuthRequest, res) => {

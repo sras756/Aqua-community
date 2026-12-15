@@ -1,7 +1,6 @@
 import {
   getDriveAccessToken,
   getFreshIdToken,
-  getWalletAccessToken,
 } from './firebase';
 import {
   castVote,
@@ -68,7 +67,6 @@ import {
   updateWatchlistItem,
   votePoll,
 } from './firestoreDb';
-import { handleStaticFallback, StaticFallbackError } from './staticFallback';
 
 export class ApiError extends Error {
   status: number;
@@ -236,39 +234,9 @@ async function dispatchFirestoreRoute(
   return undefined;
 }
 
-let sessionBackendMissing = false;
-
-export function isStaticHostingMode(): boolean {
-  if (sessionBackendMissing) return true;
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app')) {
-    return false;
-  }
-  return (
-    host.endsWith('.github.io') ||
-    host.endsWith('.netlify.app') ||
-    host.endsWith('.vercel.app') ||
-    host.endsWith('.pages.dev') ||
-    host.endsWith('.web.app') ||
-    host.endsWith('.firebaseapp.com')
-  );
-}
-
-async function runStaticFallback<T>(path: string, options: RequestInit): Promise<T> {
-  try {
-    return (await handleStaticFallback(path, options)) as T;
-  } catch (err: any) {
-    if (err instanceof StaticFallbackError) {
-      throw new ApiError(err.message, err.status);
-    }
-    throw new ApiError(err?.message || 'Static fallback operation failed', 400);
-  }
-}
-
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { requireDriveToken?: boolean; includeWalletToken?: boolean } = {},
+  options: RequestInit & { requireDriveToken?: boolean } = {},
 ): Promise<T> {
   try {
     const handled = await dispatchFirestoreRoute(path, options);
@@ -282,11 +250,7 @@ export async function apiFetch<T>(
     throw new ApiError(err?.message || 'Firestore operation failed', 400);
   }
 
-  if (isStaticHostingMode()) {
-    return runStaticFallback<T>(path, options);
-  }
-
-  const { requireDriveToken, includeWalletToken, headers: customHeaders, ...rest } = options;
+  const { requireDriveToken, headers: customHeaders, ...rest } = options;
   const headers = new Headers(customHeaders || {});
 
   const idToken = await getFreshIdToken();
@@ -305,13 +269,6 @@ export async function apiFetch<T>(
     headers.set('X-Google-Access-Token', driveToken);
   }
 
-  if (includeWalletToken) {
-    const walletToken = getWalletAccessToken();
-    if (walletToken) {
-      headers.set('X-Google-Wallet-Token', walletToken);
-    }
-  }
-
   if (
     rest.body &&
     !(rest.body instanceof ArrayBuffer) &&
@@ -328,10 +285,6 @@ export async function apiFetch<T>(
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
-    if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
-      sessionBackendMissing = true;
-      return runStaticFallback<T>(path, options);
-    }
     let errMsg = `Request failed (${res.status})`;
     if (contentType.includes('application/json')) {
       const data = await res.json().catch(() => null);
@@ -355,8 +308,7 @@ export async function apiFetch<T>(
   try {
     return JSON.parse(text) as T;
   } catch {
-    sessionBackendMissing = true;
-    return runStaticFallback<T>(path, options);
+    throw new ApiError('Unexpected non-JSON response from server.', 502);
   }
 }
 
@@ -381,12 +333,6 @@ export async function uploadMediaFile(file: File): Promise<{
   sizeBytes: number;
   name: string;
 }> {
-  if (isStaticHostingMode()) {
-    throw new ApiError(
-      'Direct file uploads are disabled in static hosting mode. Paste any HTTPS image URL or attach a file from Google Drive.',
-      503,
-    );
-  }
   const idToken = await getFreshIdToken();
   if (!idToken) {
     throw new ApiError('Sign in to upload media.', 401);
@@ -409,13 +355,6 @@ export async function uploadMediaFile(file: File): Promise<{
     body: buffer,
   });
   const contentType = res.headers.get('content-type') || '';
-  if ((res.status === 404 || res.status === 405) && !contentType.includes('application/json')) {
-    sessionBackendMissing = true;
-    throw new ApiError(
-      'Direct file uploads are disabled in static hosting mode. Paste any HTTPS image URL or attach a file from Google Drive.',
-      503,
-    );
-  }
   const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
   if (!res.ok) {
     throw new ApiError(data?.error || `Upload failed (${res.status})`, res.status);

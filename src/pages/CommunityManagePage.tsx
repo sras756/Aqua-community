@@ -9,7 +9,10 @@ import {
   Crown,
   ExternalLink,
   Eye,
+  LayoutGrid,
+  Link2,
   Lock,
+  Palette,
   Pin,
   Plus,
   Search,
@@ -24,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
-import { timeAgo } from '../lib/format';
+import { getInitials, timeAgo } from '../lib/format';
 import {
   POST_TYPES,
   POST_TYPE_LABELS,
@@ -36,7 +39,14 @@ import {
   type ReportStatus,
 } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
-import type { Community, CommunityRule, ModLogItem, Post, ReportItem } from '../shared/types';
+import type {
+  Community,
+  CommunityCustomLink,
+  CommunityRule,
+  ModLogItem,
+  Post,
+  ReportItem,
+} from '../shared/types';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 import { SeoHead } from '../components/seo/SeoHead';
@@ -75,6 +85,13 @@ export function CommunityManagePage() {
   const [flairs, setFlairs] = useState<string[]>([]);
   const [newFlair, setNewFlair] = useState('');
   const [isArchived, setIsArchived] = useState(false);
+  const [accentColor, setAccentColor] = useState('#0284c7');
+  const [memberLabel, setMemberLabel] = useState('');
+  const [defaultSort, setDefaultSort] = useState<'hot' | 'new' | 'top'>('hot');
+  const [layoutDensity, setLayoutDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [requireFlair, setRequireFlair] = useState(false);
+  const [postingGuideline, setPostingGuideline] = useState('');
+  const [customLinks, setCustomLinks] = useState<CommunityCustomLink[]>([]);
   const [visibility, setVisibility] = useState<'public' | 'restricted' | 'private'>('public');
   const [joinPolicy, setJoinPolicy] = useState<'open' | 'approval_required'>('open');
   const [postApprovalRequired, setPostApprovalRequired] = useState(false);
@@ -135,6 +152,13 @@ export function CommunityManagePage() {
       setWelcomeMessage(data.community.welcomeMessage || '');
       setFlairs(data.community.flairs || []);
       setIsArchived(Boolean(data.community.isArchived));
+      setAccentColor(data.community.accentColor || '#0284c7');
+      setMemberLabel(data.community.memberLabel || '');
+      setDefaultSort(data.community.defaultSort || 'hot');
+      setLayoutDensity(data.community.layoutDensity || 'comfortable');
+      setRequireFlair(Boolean(data.community.requireFlair));
+      setPostingGuideline(data.community.postingGuideline || '');
+      setCustomLinks(data.community.customLinks || []);
       setVisibility(data.community.visibility);
       setJoinPolicy(data.community.joinPolicy);
       setPostApprovalRequired(data.community.postApprovalRequired);
@@ -194,6 +218,15 @@ export function CommunityManagePage() {
           welcomeMessage: welcomeMessage.trim(),
           flairs,
           isArchived,
+          accentColor: /^#[0-9a-fA-F]{6}$/.test(accentColor.trim()) ? accentColor.trim() : '#0284c7',
+          memberLabel: memberLabel.trim(),
+          defaultSort,
+          layoutDensity,
+          requireFlair,
+          postingGuideline: postingGuideline.trim(),
+          customLinks: customLinks
+            .filter((l) => l.label.trim() && l.url.trim())
+            .map((l) => ({ id: l.id, label: l.label.trim(), url: l.url.trim() })),
           visibility,
           joinPolicy,
           postApprovalRequired,
@@ -201,7 +234,7 @@ export function CommunityManagePage() {
           rules,
         }),
       });
-      setSavedNotice('Community settings saved to Firestore.');
+      setSavedNotice('Community settings and customization saved.');
       await loadData();
     } catch (err: any) {
       setError(err?.message || 'Save failed');
@@ -671,6 +704,242 @@ export function CommunityManagePage() {
               )}
             </div>
 
+            {/* Theme, Appearance & Live Preview */}
+            <div className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Palette className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                  Theme, Member Identity &amp; Feed Defaults
+                </h2>
+                <span className="text-xs text-slate-500 dark:text-slate-400">Live header preview below</span>
+              </div>
+
+              {/* Live Header Preview */}
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/60">
+                <div
+                  className="h-20 w-full"
+                  style={{
+                    background: `linear-gradient(120deg, ${accentColor || '#0284c7'} 0%, #0f172a 100%)`,
+                  }}
+                >
+                  {bannerUrl && isSafeAssetOrHttpUrl(bannerUrl) && (
+                    <img
+                      src={bannerUrl}
+                      alt="Banner live preview"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    {iconUrl && isSafeAssetOrHttpUrl(iconUrl) ? (
+                      <img
+                        src={iconUrl}
+                        alt={name || community.name}
+                        referrerPolicy="no-referrer"
+                        className="-mt-8 h-12 w-12 rounded-xl border-2 border-white object-cover dark:border-slate-900"
+                      />
+                    ) : (
+                      <div
+                        className="-mt-8 flex h-12 w-12 items-center justify-center rounded-xl border-2 border-white text-sm font-bold text-white dark:border-slate-900"
+                        style={{ backgroundColor: accentColor || '#0284c7' }}
+                      >
+                        {getInitials(name || community.name)}
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {name || community.name}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        c/{community.slug} · {community.memberCount} {memberLabel.trim() || 'members'} · {defaultSort.toUpperCase()} / {layoutDensity}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className="rounded-lg px-3 py-1 text-xs font-medium text-white"
+                    style={{ backgroundColor: accentColor || '#0284c7' }}
+                  >
+                    Join Community
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Accent Color
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {['#0284c7', '#0d9488', '#4f46e5', '#9333ea', '#db2777', '#d97706', '#059669', '#dc2626'].map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => setAccentColor(swatch)}
+                        aria-label={`Select accent ${swatch}`}
+                        className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                          accentColor.toLowerCase() === swatch
+                            ? 'scale-110 border-slate-900 dark:border-white'
+                            : 'border-transparent hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: swatch }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={/^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : '#0284c7'}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      aria-label="Custom accent color picker"
+                      className="h-7 w-9 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5 dark:border-slate-700"
+                    />
+                    <input
+                      type="text"
+                      maxLength={7}
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      placeholder="#0284c7"
+                      className="w-24 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Custom Member Label (optional, e.g. Builders, Nakama, Readers)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={24}
+                    value={memberLabel}
+                    onChange={(e) => setMemberLabel(e.target.value)}
+                    placeholder="members"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Default Feed Sort
+                  </label>
+                  <select
+                    value={defaultSort}
+                    onChange={(e) => setDefaultSort(e.target.value as 'hot' | 'new' | 'top')}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="hot">Hot (most active)</option>
+                    <option value="new">New (latest first)</option>
+                    <option value="top">Top (highest score)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                    <LayoutGrid className="h-3.5 w-3.5 text-slate-400" />
+                    Default Post Density
+                  </label>
+                  <select
+                    value={layoutDensity}
+                    onChange={(e) => setLayoutDensity(e.target.value as 'comfortable' | 'compact')}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    <option value="comfortable">Comfortable cards</option>
+                    <option value="compact">Compact stream</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Composer Posting Guide (shown in Create Post when posting to this community)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={400}
+                  value={postingGuideline}
+                  onChange={(e) => setPostingGuideline(e.target.value)}
+                  placeholder="Remind members what to include in titles, spoiler formatting, or source links..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                />
+              </div>
+            </div>
+
+            {/* Sidebar Resource Links */}
+            <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Link2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                  Sidebar Resource Links ({customLinks.length}/5)
+                </h2>
+                <button
+                  type="button"
+                  disabled={customLinks.length >= 5}
+                  onClick={() =>
+                    setCustomLinks((prev) =>
+                      prev.length >= 5
+                        ? prev
+                        : [...prev, { id: `lnk_${Date.now()}`, label: '', url: '' }],
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Link
+                </button>
+              </div>
+              {customLinks.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Add up to 5 external links (Docs, Wiki, GitHub, Official Site) to display in your community sidebar.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {customLinks.map((lnk, idx) => (
+                    <div
+                      key={lnk.id}
+                      className="grid gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1fr_2fr_auto] dark:border-slate-800"
+                    >
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={40}
+                        placeholder="Label (e.g. Wiki)"
+                        value={lnk.label}
+                        onChange={(e) =>
+                          setCustomLinks((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)),
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                      <input
+                        type="url"
+                        required
+                        maxLength={500}
+                        placeholder="https://..."
+                        value={lnk.url}
+                        onChange={(e) =>
+                          setCustomLinks((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, url: e.target.value } : item)),
+                          )
+                        }
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setCustomLinks((prev) => prev.filter((_, i) => i !== idx))}
+                        className="rounded-lg p-2 text-slate-400 hover:text-red-600"
+                        aria-label="Remove link"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Policy & Archive Toggles */}
             <div className="grid gap-4 border-t border-slate-200 pt-4 sm:grid-cols-2 dark:border-slate-800">
               <div>
@@ -694,6 +963,14 @@ export function CommunityManagePage() {
                     onChange={(e) => setPostApprovalRequired(e.target.checked)}
                   />
                   Require moderator approval before new posts go live
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={requireFlair}
+                    onChange={(e) => setRequireFlair(e.target.checked)}
+                  />
+                  Require a flair tag on every new post
                 </label>
                 <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
                   <input

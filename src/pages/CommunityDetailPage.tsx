@@ -1,14 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Archive, Flag, Megaphone, Plus, Settings, Shield, Tag, X } from 'lucide-react';
+import {
+  Archive,
+  ExternalLink,
+  Flag,
+  LayoutGrid,
+  Link2,
+  List,
+  Megaphone,
+  Plus,
+  Settings,
+  Shield,
+  Tag,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { getInitials } from '../lib/format';
 import { POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
-import { isSafeAssetOrHttpUrl } from '../shared/validators';
-import type { Community, Post, SponsoredAdPost } from '../shared/types';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
+import type { Community, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
-import { SponsoredAdCard } from '../components/feed/SponsoredAdCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ReportModal } from '../components/ui/ReportModal';
 import { SeoHead } from '../components/seo/SeoHead';
@@ -27,35 +39,45 @@ export function CommunityDetailPage() {
   const [community, setCommunity] = useState<Community | null>(null);
   const [moderators, setModerators] = useState<ModeratorInfo[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [ads, setAds] = useState<SponsoredAdPost[]>([]);
-  const [hiddenAdIds, setHiddenAdIds] = useState<string[]>([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [flairFilter, setFlairFilter] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | PostType>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
+  const hydratedDefaultsSlugRef = useRef<string | null>(null);
 
-  const loadCommunity = useCallback(async () => {
+  const loadCommunity = useCallback(async (overrideSort?: 'hot' | 'new' | 'top') => {
     if (!slug) return;
+    const effectiveSort = overrideSort || sort;
     setLoading(true);
     setError('');
     try {
       const [comData, feedData] = await Promise.all([
         apiFetch<{ community: Community; moderators: ModeratorInfo[] }>(`/api/communities/${slug}`),
-        apiFetch<{ posts: Post[] }>(`/api/feed?community=${encodeURIComponent(slug)}&sort=${sort}`),
+        apiFetch<{ posts: Post[] }>(
+          `/api/feed?community=${encodeURIComponent(slug)}&sort=${effectiveSort}`,
+        ),
       ]);
-      setCommunity(comData.community);
+      const loadedCom = comData.community;
+      setCommunity(loadedCom);
       setModerators(comData.moderators || []);
       setPosts(feedData.posts || []);
 
-      if (comData.community?.division) {
-        apiFetch<{ ads: SponsoredAdPost[] }>(
-          `/api/ads?status=active&division=${encodeURIComponent(comData.community.division)}`,
-        )
-          .then((adsData) => setAds(adsData.ads || []))
-          .catch(() => setAds([]));
+      if (loadedCom && hydratedDefaultsSlugRef.current !== loadedCom.slug) {
+        hydratedDefaultsSlugRef.current = loadedCom.slug;
+        const comSort = loadedCom.defaultSort || 'hot';
+        const comDensity = loadedCom.layoutDensity || 'comfortable';
+        setDensity(comDensity);
+        if (comSort !== effectiveSort) {
+          setSort(comSort);
+          const resorted = await apiFetch<{ posts: Post[] }>(
+            `/api/feed?community=${encodeURIComponent(slug)}&sort=${comSort}`,
+          ).catch(() => null);
+          if (resorted?.posts) setPosts(resorted.posts);
+        }
       }
     } catch (err: any) {
       setError(err?.message || 'Unable to load community');
@@ -63,6 +85,10 @@ export function CommunityDetailPage() {
       setLoading(false);
     }
   }, [slug, sort]);
+
+  useEffect(() => {
+    hydratedDefaultsSlugRef.current = null;
+  }, [slug]);
 
   useEffect(() => {
     loadCommunity();
@@ -127,6 +153,12 @@ export function CommunityDetailPage() {
     (community.membershipStatus === 'active' &&
       (community.membershipRole === 'owner' || community.membershipRole === 'moderator'));
 
+  const accentColor =
+    community.accentColor && /^#[0-9a-fA-F]{6}$/.test(community.accentColor)
+      ? community.accentColor
+      : '#0284c7';
+  const memberUnit = community.memberLabel?.trim() || 'members';
+
   return (
     <div className="space-y-6">
       <SeoHead
@@ -139,7 +171,10 @@ export function CommunityDetailPage() {
       />
       {/* Community Header */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div className="h-32 w-full bg-gradient-to-r from-sky-700 via-sky-600 to-slate-800">
+        <div
+          className="h-32 w-full"
+          style={{ background: `linear-gradient(120deg, ${accentColor} 0%, #0f172a 100%)` }}
+        >
           {community.bannerUrl && isSafeAssetOrHttpUrl(community.bannerUrl) && (
             <img
               src={community.bannerUrl}
@@ -160,7 +195,10 @@ export function CommunityDetailPage() {
                   className="-mt-12 h-16 w-16 rounded-xl border-4 border-white object-cover dark:border-slate-900"
                 />
               ) : (
-                <div className="-mt-12 flex h-16 w-16 items-center justify-center rounded-xl border-4 border-white bg-sky-600 text-lg font-bold text-white dark:border-slate-900">
+                <div
+                  className="-mt-12 flex h-16 w-16 items-center justify-center rounded-xl border-4 border-white text-lg font-bold text-white dark:border-slate-900"
+                  style={{ backgroundColor: accentColor }}
+                >
                   {getInitials(community.name)}
                 </div>
               )}
@@ -175,7 +213,7 @@ export function CommunityDetailPage() {
                   <span aria-hidden="true">·</span>
                   <span>{community.category}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{community.memberCount} members</span>
+                  <span className="tabular-nums">{community.memberCount} {memberUnit}</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">{community.postCount} posts</span>
                 </div>
@@ -188,10 +226,15 @@ export function CommunityDetailPage() {
                   type="button"
                   onClick={handleJoinLeave}
                   disabled={community.membershipStatus === 'pending' || community.membershipStatus === 'banned'}
+                  style={
+                    community.membershipStatus === 'active'
+                      ? undefined
+                      : { backgroundColor: accentColor }
+                  }
                   className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     community.membershipStatus === 'active'
                       ? 'border border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
-                      : 'bg-sky-600 text-white hover:bg-sky-700 dark:bg-sky-500'
+                      : 'text-white hover:opacity-90'
                   }`}
                 >
                   {community.membershipStatus === 'active'
@@ -269,9 +312,10 @@ export function CommunityDetailPage() {
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  Community Posts
-                </span>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Posts ({posts.length})
+                </h2>
+
                 {flairFilter && (
                   <button
                     type="button"
@@ -283,21 +327,50 @@ export function CommunityDetailPage() {
                   </button>
                 )}
               </div>
-              <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-                {(['hot', 'new', 'top'] as const).map((s) => (
+
+              <div className="flex items-center gap-2">
+                <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+                  {(['hot', 'new', 'top'] as const).map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setSort(s)}
+                      className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
+                        sort === s
+                          ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center rounded-lg bg-slate-100 p-1 dark:bg-slate-800" role="group" aria-label="Post density">
                   <button
-                    key={s}
                     type="button"
-                    onClick={() => setSort(s)}
-                    className={`rounded-md px-3 py-1 text-xs font-medium capitalize ${
-                      sort === s
+                    onClick={() => setDensity('comfortable')}
+                    aria-label="Comfortable view"
+                    className={`rounded-md p-1.5 ${
+                      density === 'comfortable'
                         ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                        : 'text-slate-600 dark:text-slate-400'
+                        : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {s}
+                    <LayoutGrid className="h-3.5 w-3.5" />
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setDensity('compact')}
+                    aria-label="Compact view"
+                    className={`rounded-md p-1.5 ${
+                      density === 'compact'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    <List className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -306,9 +379,10 @@ export function CommunityDetailPage() {
                 <button
                   type="button"
                   onClick={() => setTypeFilter('all')}
+                  style={typeFilter === 'all' ? { backgroundColor: accentColor } : undefined}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
                     typeFilter === 'all'
-                      ? 'bg-sky-600 text-white dark:bg-sky-500'
+                      ? 'text-white'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
@@ -319,9 +393,10 @@ export function CommunityDetailPage() {
                     key={pt}
                     type="button"
                     onClick={() => setTypeFilter(pt)}
+                    style={typeFilter === pt ? { backgroundColor: accentColor } : undefined}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 ${
                       typeFilter === pt
-                        ? 'bg-sky-600 text-white dark:bg-sky-500'
+                        ? 'text-white'
                         : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -363,45 +438,19 @@ export function CommunityDetailPage() {
               );
             }
 
-            const visibleAds = ads.filter((a) => !hiddenAdIds.includes(a.id));
-
             return (
-              <div className="space-y-4">
-                {visiblePosts.map((post, idx) => {
-                  const slotIndex =
-                    visiblePosts.length === 1 && idx === 0
-                      ? 0
-                      : idx === 1
-                      ? 0
-                      : idx > 1 && (idx - 1) % 6 === 0
-                      ? Math.floor((idx - 1) / 6)
-                      : -1;
-                  const slotAd = slotIndex >= 0 && slotIndex < visibleAds.length ? visibleAds[slotIndex] : null;
-
-                  return (
-                    <React.Fragment key={post.id}>
-                      <PostCard
-                        post={post}
-                        compact
-                        onUpdated={(next) =>
-                          setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
-                        }
-                      />
-                      {slotAd && (
-                        <SponsoredAdCard
-                          ad={slotAd}
-                          compact
-                          onUpdated={(nextAd) =>
-                            setAds((prev) => prev.map((a) => (a.id === nextAd.id ? nextAd : a)))
-                          }
-                          onDismiss={(adId) =>
-                            setHiddenAdIds((prev) => (prev.includes(adId) ? prev : [...prev, adId]))
-                          }
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
+              <div className={density === 'compact' ? 'space-y-2.5' : 'space-y-4'}>
+                {visiblePosts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    compact
+                    density={density}
+                    onUpdated={(next) =>
+                      setPosts((prev) => prev.map((p) => (p.id === next.id ? next : p)))
+                    }
+                  />
+                ))}
               </div>
             );
           })()}
@@ -468,6 +517,42 @@ export function CommunityDetailPage() {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {community.customLinks && community.customLinks.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Link2 className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                Community Links
+              </h2>
+              <div className="mt-2.5 space-y-2">
+                {community.customLinks
+                  .filter((lnk) => isSafeHttpUrl(lnk.url))
+                  .map((lnk) => (
+                    <a
+                      key={lnk.id || lnk.url}
+                      href={lnk.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-sky-400 hover:text-sky-700 dark:border-slate-800 dark:text-slate-200 dark:hover:text-sky-300"
+                    >
+                      <span className="truncate">{lnk.label}</span>
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    </a>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {community.postingGuideline && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Posting Guide
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {community.postingGuideline}
+              </p>
             </div>
           )}
 

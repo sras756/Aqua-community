@@ -206,34 +206,43 @@ export function CommunitiesPage() {
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {communities.map((com) => (
-            <Link
-              key={com.id}
-              to={`/c/${com.slug}`}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
-            >
-              <div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  <span className="capitalize">{com.division}</span>
-                  <span className="mx-1.5" aria-hidden="true">·</span>
-                  <span>{com.category}</span>
+          {communities.map((com) => {
+            const accent = com.accentColor && /^#[0-9a-fA-F]{6}$/.test(com.accentColor) ? com.accentColor : '#0284c7';
+            const memberUnit = com.memberLabel?.trim() || 'members';
+            return (
+              <Link
+                key={com.id}
+                to={`/c/${com.slug}`}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-sky-400 dark:border-slate-800 dark:bg-[#0d1420]"
+              >
+                <div>
+                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <span
+                      className="inline-block h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: accent }}
+                      aria-hidden="true"
+                    />
+                    <span className="capitalize">{com.division}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{com.category}</span>
+                  </div>
+                  <h2 className="mt-1.5 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    {com.name}
+                  </h2>
+                  <p className="font-mono text-xs text-slate-500 dark:text-slate-400">c/{com.slug}</p>
+                  <p className="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">
+                    {com.description}
+                  </p>
                 </div>
-                <h2 className="mt-1.5 text-lg font-semibold text-slate-900 dark:text-slate-100">
-                  {com.name}
-                </h2>
-                <p className="font-mono text-xs text-slate-500 dark:text-slate-400">c/{com.slug}</p>
-                <p className="mt-2 line-clamp-2 text-sm text-slate-600 dark:text-slate-400">
-                  {com.description}
-                </p>
-              </div>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 tabular-nums dark:border-slate-800 dark:text-slate-400">
-                <span>{com.memberCount} members · {com.postCount} posts</span>
-                {com.membershipStatus === 'active' && (
-                  <span className="font-medium text-sky-600 dark:text-sky-400">Joined</span>
-                )}
-              </div>
-            </Link>
-          ))}
+                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 tabular-nums dark:border-slate-800 dark:text-slate-400">
+                  <span>{com.memberCount} {memberUnit} · {com.postCount} posts</span>
+                  {com.membershipStatus === 'active' && (
+                    <span className="font-medium" style={{ color: accent }}>Joined</span>
+                  )}
+                </div>
+              </Link>
+            );
+          })}
         </div>
       )}
 

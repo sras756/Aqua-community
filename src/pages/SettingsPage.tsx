@@ -6,7 +6,6 @@ import {
   Calendar,
   Check,
   Copy,
-  CreditCard,
   Database,
   Download,
   ExternalLink,
@@ -491,13 +490,6 @@ export function SettingsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/payments"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <CreditCard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-            Wallet &amp; Billing
-          </Link>
           {profile.username && (
             <Link
               to={`/u/${profile.username}`}
@@ -1513,7 +1505,7 @@ export function SettingsPage() {
                   Policies, Terms &amp; Legal Records
                 </h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Review the current platform rules, payment &amp; creator terms, and privacy commitments.
+                  Review the current platform rules, creator terms, and privacy commitments.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium">
                   <Link

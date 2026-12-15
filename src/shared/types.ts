@@ -93,6 +93,12 @@ export interface CommunityRule {
   description: string;
 }
 
+export interface CommunityCustomLink {
+  id: string;
+  label: string;
+  url: string;
+}
+
 export interface Community {
   id: string;
   slug: string;
@@ -105,6 +111,13 @@ export interface Community {
   welcomeMessage?: string;
   flairs?: string[];
   isArchived?: boolean;
+  accentColor?: string;
+  memberLabel?: string;
+  defaultSort?: 'hot' | 'new' | 'top';
+  layoutDensity?: 'comfortable' | 'compact';
+  requireFlair?: boolean;
+  postingGuideline?: string;
+  customLinks?: CommunityCustomLink[];
   rules: CommunityRule[];
   visibility: 'public' | 'restricted' | 'private';
   joinPolicy: 'open' | 'approval_required';
@@ -207,9 +220,6 @@ export interface Post {
   userVote: -1 | 0 | 1;
   isBookmarked: boolean;
   isDeleted: boolean;
-  postTier?: 'standard' | 'highlighted' | 'pinned';
-  feePaidCents?: number;
-  paymentTransactionId?: string;
   editedAt?: string | null;
   createdAt: string;
 }
@@ -557,7 +567,6 @@ export type MangaSeriesStatus = 'Ongoing' | 'Completed' | 'Hiatus';
 export type MangaReleaseSchedule = 'Weekly' | 'Biweekly' | 'Monthly' | 'Irregular' | 'Completed';
 export type MangaLicenseType = 'All Rights Reserved' | 'Aqua Exclusive' | 'CC-BY' | 'Open Indie';
 export type MangaChapterPublishStatus = 'published' | 'draft' | 'scheduled';
-export type MangaPricingType = 'free' | 'paid';
 export type MangaDemographic = 'None' | 'Shounen' | 'Seinen' | 'Shoujo' | 'Josei' | 'Kodomo';
 
 export interface MangaSeries {
@@ -579,12 +588,6 @@ export interface MangaSeries {
   publicationImprint?: string;
   language?: string;
   licenseType?: MangaLicenseType;
-  pricingType: MangaPricingType;
-  priceCents: number;
-  currency: MangaCurrency;
-  freePreviewChapters: number;
-  hasUnlocked?: boolean;
-  purchasesCount?: number;
   genres: string[];
   synopsis: string;
   coverUrl: string;
@@ -610,7 +613,6 @@ export interface MangaChapter {
   authorNote: string;
   publishStatus?: MangaChapterPublishStatus;
   scheduledFor?: string | null;
-  isLocked?: boolean;
   pages: string[];
   pageCount: number;
   viewsCount: number;
@@ -653,8 +655,6 @@ export interface MangaPublisherAnalytics {
   totalBookmarks: number;
   avgRating: number;
   totalReviews: number;
-  totalUnlocks: number;
-  totalRevenueCents: number;
   seriesBreakdown: Array<{
     id: string;
     slug: string;
@@ -662,9 +662,6 @@ export interface MangaPublisherAnalytics {
     format: MangaFormat;
     status: MangaSeriesStatus;
     releaseSchedule: string;
-    pricingType: MangaPricingType;
-    priceCents: number;
-    currency: MangaCurrency;
     publishedChapters: number;
     draftChapters: number;
     scheduledChapters: number;
@@ -672,8 +669,6 @@ export interface MangaPublisherAnalytics {
     likesCount: number;
     avgRating: number;
     reviewsCount: number;
-    unlocksCount: number;
-    revenueCents: number;
     updatedAt: string;
   }>;
 }
@@ -692,182 +687,6 @@ export interface PublicCreatorProfile {
   showReputation: boolean;
   allowSearchIndexing: boolean;
   updatedAt: string;
-}
-
-export type AdPlacementDivision = 'all' | 'entertainment' | 'technology';
-export type SponsoredAdStatus = 'active' | 'paused';
-
-export interface SponsoredAdPost {
-  id: string;
-  ownerUid: string;
-  ownerUsername: string;
-  ownerDisplayName: string;
-  ownerAvatarUrl: string;
-  sponsorName: string;
-  title: string;
-  body: string;
-  mediaUrl: string;
-  destinationUrl: string;
-  ctaLabel: string;
-  division: AdPlacementDivision;
-  category: string;
-  status: SponsoredAdStatus;
-  campaignTier?: 'starter' | 'spotlight' | 'takeover';
-  feePaidCents?: number;
-  paymentTransactionId?: string;
-  impressionsCount: number;
-  clicksCount: number;
-  likesCount: number;
-  isLiked?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type WalletPassCategory = 'creator' | 'member' | 'event';
-
-export interface WalletPassRecord {
-  id: string;
-  ownerUid: string;
-  issuerId: string;
-  classId: string;
-  objectId: string;
-  passType: WalletPassCategory;
-  cardTitle: string;
-  header: string;
-  subheader: string;
-  barcodeValue: string;
-  heroImageUrl: string;
-  hexBackgroundColor: string;
-  saveUrl: string;
-  syncedToGoogle: boolean;
-  state: 'ACTIVE' | 'COMPLETED' | 'EXPIRED';
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface WalletIssuerProfile {
-  issuerId: string;
-  organizationName: string;
-  defaultAccentColor: string;
-  defaultPassType: WalletPassCategory;
-  updatedAt: string;
-}
-
-export interface WalletConfigStatus {
-  serverConfigured: boolean;
-  hasServiceAccount: boolean;
-  issuerId: string;
-  apiEndpoint: string;
-  userConfig?: WalletIssuerProfile | null;
-}
-
-export interface WalletVerifyResult {
-  ok: boolean;
-  authMode: 'oauth' | 'service_account' | 'none';
-  issuerId: string;
-  message: string;
-  details: string[];
-}
-
-export type MangaCurrency = 'USD' | 'INR' | 'EUR' | 'GBP' | 'JPY';
-export type GooglePayEnvironment = 'TEST' | 'PRODUCTION';
-export type GooglePayGateway =
-  | 'example'
-  | 'stripe'
-  | 'adyen'
-  | 'braintree'
-  | 'square'
-  | 'razorpay'
-  | 'checkoutltd'
-  | 'upi_direct';
-
-export interface GooglePayMerchantConfig {
-  enabled: boolean;
-  environment: GooglePayEnvironment;
-  merchantId: string;
-  merchantName: string;
-  gateway: GooglePayGateway;
-  gatewayMerchantId: string;
-  countryCode: string;
-  upiEnabled?: boolean;
-  upiVpa?: string;
-  upiMerchantName?: string;
-  updatedAt: string;
-}
-
-export type PaymentMethodType = 'card' | 'google_pay' | 'upi' | 'bank_account';
-
-export interface PaymentMethodRecord {
-  id: string;
-  ownerUid: string;
-  type: PaymentMethodType;
-  label: string;
-  brand: string;
-  last4: string;
-  upiId?: string;
-  expMonth: number | null;
-  expYear: number | null;
-  billingName: string;
-  isDefault: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type PaymentTransactionPurpose = 'sponsored_ad' | 'post_publish_fee' | 'manga_series_unlock';
-
-export interface PaymentTransactionRecord {
-  id: string;
-  userUid: string;
-  purpose: PaymentTransactionPurpose;
-  tier: string;
-  targetId: string;
-  description: string;
-  amountCents: number;
-  currency: MangaCurrency;
-  paymentMethodId: string;
-  paymentType: PaymentMethodType;
-  brand: string;
-  last4: string;
-  paymentReference: string;
-  status: 'paid' | 'refunded';
-  createdAt: string;
-}
-
-export interface CreatorEarningsCurrencyTotal {
-  currency: MangaCurrency;
-  grossCents: number;
-  unlockCount: number;
-}
-
-export interface CreatorSeriesEarningItem {
-  seriesId: string;
-  slug: string;
-  title: string;
-  pricingType: 'free' | 'paid';
-  priceCents: number;
-  currency: MangaCurrency;
-  unlocksCount: number;
-  grossCents: number;
-}
-
-export interface CreatorUnlockReceiptItem {
-  id: string;
-  seriesId: string;
-  seriesSlug: string;
-  seriesTitle: string;
-  amountCents: number;
-  currency: MangaCurrency;
-  paymentMethod: string;
-  paymentReference: string;
-  createdAt: string;
-}
-
-export interface CreatorEarningsSummary {
-  totalUnlocks: number;
-  paidSeriesCount: number;
-  totalsByCurrency: CreatorEarningsCurrencyTotal[];
-  seriesBreakdown: CreatorSeriesEarningItem[];
-  recentUnlocks: CreatorUnlockReceiptItem[];
 }
 
 export type ExternalLibraryProvider =

@@ -264,6 +264,9 @@ communityRoutes.patch('/communities/:slug', requireAuth, (req: AuthRequest, res)
     .prepare(
       `UPDATE communities
        SET name = ?, description = ?, icon_url = ?, banner_url = ?,
+           welcome_message = ?, flairs_json = ?, is_archived = ?,
+           accent_color = ?, member_label = ?, default_sort = ?, layout_density = ?,
+           require_flair = ?, posting_guideline = ?, custom_links_json = ?,
            visibility = ?, join_policy = ?, post_approval_required = ?,
            allowed_post_types_json = ?, rules_json = ?, updated_at = ?
        WHERE id = ?`,
@@ -273,6 +276,16 @@ communityRoutes.patch('/communities/:slug', requireAuth, (req: AuthRequest, res)
       d.description,
       d.iconUrl || '',
       d.bannerUrl || '',
+      d.welcomeMessage || '',
+      JSON.stringify(d.flairs || []),
+      d.isArchived ? 1 : 0,
+      d.accentColor || '#0284c7',
+      d.memberLabel || '',
+      d.defaultSort || 'hot',
+      d.layoutDensity || 'comfortable',
+      d.requireFlair ? 1 : 0,
+      d.postingGuideline || '',
+      JSON.stringify(d.customLinks || []),
       d.visibility,
       d.joinPolicy,
       d.postApprovalRequired ? 1 : 0,
