@@ -103,7 +103,8 @@ service cloud.firestore {
           'reputation', 'role', 'isAnonymous', 'isSuspended', 'achievements',
           'socialLinks', 'followersCount', 'followingCount', 'joinedCommunitiesCount', 'postCount',
           'postBanUntil', 'postBanPermanent', 'postBanReason', 'policyStrikes', 'lastViolationAt',
-          'pinnedPostId', 'createdAt', 'updatedAt'
+          'pinnedPostId', 'isVerifiedCreator', 'verifiedCreatorLabel', 'roleFlair',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         (!('username' in data) || data.username == null || (data.username is string && data.username.size() >= 3 && data.username.size() <= 24 && data.username.matches('^[a-zA-Z0-9_]+$'))) &&
@@ -128,6 +129,9 @@ service cloud.firestore {
         (!('policyStrikes' in data) || (data.policyStrikes is int && data.policyStrikes >= 0)) &&
         (!('lastViolationAt' in data) || data.lastViolationAt == null || data.lastViolationAt is timestamp) &&
         (!('pinnedPostId' in data) || data.pinnedPostId == null || isValidId(data.pinnedPostId)) &&
+        (!('isVerifiedCreator' in data) || data.isVerifiedCreator is bool) &&
+        (!('verifiedCreatorLabel' in data) || data.verifiedCreatorLabel == null || (data.verifiedCreatorLabel is string && data.verifiedCreatorLabel.size() <= 32)) &&
+        (!('roleFlair' in data) || data.roleFlair == null || (data.roleFlair is string && data.roleFlair.size() <= 32)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -244,6 +248,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'communityId', 'communitySlug', 'communityName', 'communityDivision', 'communityCategory',
           'authorUid', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl',
+          'authorVerifiedCreator', 'authorRoleFlair',
           'postType', 'title', 'body', 'mediaUrls', 'linkUrl', 'linkPreview', 'codeSnippet', 'poll',
           'vibePrompt', 'devlog', 'driveAttachment', 'flair', 'isSpoiler', 'isPinned', 'isLocked',
           'approvalStatus', 'score', 'upvotes', 'downvotes', 'commentCount', 'reactions', 'isDeleted',
@@ -259,6 +264,8 @@ service cloud.firestore {
         data.authorUsername is string && data.authorUsername.size() >= 3 && data.authorUsername.size() <= 24 &&
         data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 60 &&
         data.authorAvatarUrl is string && data.authorAvatarUrl.size() <= 600 &&
+        (!('authorVerifiedCreator' in data) || data.authorVerifiedCreator is bool) &&
+        (!('authorRoleFlair' in data) || data.authorRoleFlair == null || (data.authorRoleFlair is string && data.authorRoleFlair.size() <= 32)) &&
         data.postType in ['text', 'media', 'link', 'code', 'poll', 'showcase', 'vibe_prompt', 'devlog'] &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 200 &&
         data.body is string && data.body.size() <= 20000 &&
@@ -599,6 +606,220 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidCollection(data) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerUsername', 'ownerDisplayName', 'ownerAvatarUrl',
+          'title', 'description', 'division', 'visibility', 'itemsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerUsername', 'ownerDisplayName', 'ownerAvatarUrl',
+          'title', 'description', 'division', 'visibility', 'itemsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerUid) &&
+        data.ownerUsername is string && data.ownerUsername.size() >= 1 && data.ownerUsername.size() <= 24 &&
+        data.ownerDisplayName is string && data.ownerDisplayName.size() >= 1 && data.ownerDisplayName.size() <= 60 &&
+        data.ownerAvatarUrl is string && data.ownerAvatarUrl.size() <= 600 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.division in ['all', 'entertainment', 'technology'] &&
+        data.visibility in ['public', 'private'] &&
+        data.itemsCount is int && data.itemsCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCollectionItem(data) {
+      return data.keys().hasAll([
+          'id', 'collectionId', 'ownerUid', 'visibility', 'itemType', 'targetId',
+          'title', 'subtitle', 'url', 'coverUrl', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'collectionId', 'ownerUid', 'visibility', 'itemType', 'targetId',
+          'title', 'subtitle', 'url', 'coverUrl', 'note', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.collectionId) &&
+        isValidId(data.ownerUid) &&
+        data.visibility in ['public', 'private'] &&
+        data.itemType in ['post', 'manga', 'project', 'link'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.subtitle is string && data.subtitle.size() <= 160 &&
+        data.url is string && data.url.size() >= 1 && data.url.size() <= 600 &&
+        data.coverUrl is string && data.coverUrl.size() <= 600 &&
+        data.note is string && data.note.size() <= 240 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMangaSeries(data) {
+      return data.keys().hasAll([
+          'id', 'slug', 'authorUid', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl',
+          'title', 'format', 'readingMode', 'status', 'genres', 'synopsis', 'coverUrl',
+          'isMature', 'viewsCount', 'likesCount', 'chaptersCount', 'avgRating', 'reviewsCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'authorUid', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl',
+          'title', 'alternativeTitles', 'format', 'readingMode', 'status', 'demographic',
+          'authorCredit', 'artistCredit', 'releaseSchedule', 'publicationImprint', 'language',
+          'licenseType', 'genres', 'synopsis', 'coverUrl', 'isMature',
+          'viewsCount', 'likesCount', 'chaptersCount', 'avgRating', 'reviewsCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9-]+$') &&
+        isValidId(data.authorUid) &&
+        data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 24 &&
+        data.authorDisplayName is string && data.authorDisplayName.size() >= 1 && data.authorDisplayName.size() <= 60 &&
+        data.authorAvatarUrl is string && data.authorAvatarUrl.size() <= 600 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        (!('alternativeTitles' in data) || (data.alternativeTitles is list && data.alternativeTitles.size() <= 8 && (data.alternativeTitles.size() == 0 || data.alternativeTitles[0] is string))) &&
+        data.format in ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot', 'Light Novel', 'Comic'] &&
+        data.readingMode in ['vertical', 'rtl', 'ltr'] &&
+        data.status in ['Ongoing', 'Completed', 'Hiatus', 'One-Shot'] &&
+        (!('demographic' in data) || data.demographic in ['Shonen', 'Shojo', 'Seinen', 'Josei', 'All Ages', 'None']) &&
+        (!('authorCredit' in data) || (data.authorCredit is string && data.authorCredit.size() <= 80)) &&
+        (!('artistCredit' in data) || (data.artistCredit is string && data.artistCredit.size() <= 80)) &&
+        (!('releaseSchedule' in data) || data.releaseSchedule in ['Weekly', 'Biweekly', 'Monthly', 'Irregular', 'Completed']) &&
+        (!('publicationImprint' in data) || (data.publicationImprint is string && data.publicationImprint.size() <= 80)) &&
+        (!('language' in data) || (data.language is string && data.language.size() <= 40)) &&
+        (!('licenseType' in data) || data.licenseType in ['All Rights Reserved', 'CC BY-NC', 'CC BY', 'Fan Translation']) &&
+        data.genres is list && data.genres.size() <= 10 && (data.genres.size() == 0 || data.genres[0] is string) &&
+        data.synopsis is string && data.synopsis.size() >= 10 && data.synopsis.size() <= 4000 &&
+        data.coverUrl is string && data.coverUrl.size() <= 600 &&
+        data.isMature is bool &&
+        data.viewsCount is int && data.viewsCount >= 0 &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        data.chaptersCount is int && data.chaptersCount >= 0 &&
+        data.avgRating is number && data.avgRating >= 0 && data.avgRating <= 10 &&
+        data.reviewsCount is int && data.reviewsCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMangaChapter(data) {
+      return data.keys().hasAll([
+          'id', 'seriesId', 'authorUid', 'chapterNumber', 'title', 'authorNote',
+          'publishStatus', 'pages', 'pageCount', 'viewsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'seriesId', 'authorUid', 'volumeNumber', 'chapterNumber', 'title', 'authorNote',
+          'publishStatus', 'scheduledFor', 'pages', 'pageCount', 'viewsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.seriesId) &&
+        isValidId(data.authorUid) &&
+        (!('volumeNumber' in data) || data.volumeNumber == null || data.volumeNumber is number) &&
+        data.chapterNumber is number && data.chapterNumber >= 0 &&
+        data.title is string && data.title.size() <= 140 &&
+        data.authorNote is string && data.authorNote.size() <= 1000 &&
+        data.publishStatus in ['published', 'draft', 'scheduled'] &&
+        (!('scheduledFor' in data) || data.scheduledFor == null || (data.scheduledFor is string && data.scheduledFor.size() <= 64)) &&
+        data.pages is list && data.pages.size() >= 1 && data.pages.size() <= 120 && data.pages[0] is string &&
+        data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 120 &&
+        data.viewsCount is int && data.viewsCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMangaReview(data) {
+      return data.keys().hasAll([
+          'id', 'seriesId', 'userUid', 'username', 'displayName', 'avatarUrl',
+          'rating', 'body', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'seriesId', 'userUid', 'username', 'displayName', 'avatarUrl',
+          'rating', 'body', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 260 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.seriesId) &&
+        isValidId(data.userUid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 24 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 600 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 10 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMangaChapterComment(data) {
+      return data.keys().hasAll([
+          'id', 'seriesId', 'chapterId', 'userUid', 'username', 'displayName', 'avatarUrl', 'body', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'seriesId', 'chapterId', 'userUid', 'username', 'displayName', 'avatarUrl', 'body', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.seriesId) &&
+        isValidId(data.chapterId) &&
+        isValidId(data.userUid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 24 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 600 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMangaBookmark(data) {
+      return data.keys().hasAll(['id', 'seriesId', 'uid', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'seriesId', 'uid', 'createdAt']) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 260 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.seriesId) &&
+        isValidId(data.uid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMangaProgress(data) {
+      return data.keys().hasAll(['id', 'seriesId', 'uid', 'chapterId', 'pageIndex', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'seriesId', 'uid', 'chapterId', 'pageIndex', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 3 && data.id.size() <= 260 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.seriesId) &&
+        isValidId(data.uid) &&
+        isValidId(data.chapterId) &&
+        data.pageIndex is int && data.pageIndex >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNewsletterSubscription(data) {
+      return data.keys().hasAll(['id', 'uid', 'email', 'topics', 'frequency', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'uid', 'email', 'topics', 'frequency', 'status', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 5 && data.id.size() <= 160 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.topics is list && data.topics.size() >= 1 && data.topics.size() <= 3 && data.topics[0] is string &&
+        data.frequency in ['daily', 'weekly', 'releases'] &&
+        data.status in ['active', 'unsubscribed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDailyCheckIn(data) {
+      return data.keys().hasAll([
+          'uid', 'currentStreak', 'longestStreak', 'totalCheckIns', 'totalBonusRep',
+          'lastCheckInDate', 'recentDates', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'currentStreak', 'longestStreak', 'totalCheckIns', 'totalBonusRep',
+          'lastCheckInDate', 'recentDates', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.currentStreak is int && data.currentStreak >= 1 &&
+        data.longestStreak is int && data.longestStreak >= data.currentStreak &&
+        data.totalCheckIns is int && data.totalCheckIns >= 1 &&
+        data.totalBonusRep is int && data.totalBonusRep >= 5 &&
+        isValidDateKey(data.lastCheckInDate) &&
+        data.recentDates is list && data.recentDates.size() >= 1 && data.recentDates.size() <= 7 &&
+        data.recentDates[0] is string &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Collection Match Blocks
 
     match /users/{uid} {
@@ -625,6 +846,8 @@ service cloud.firestore {
         (!('policyStrikes' in incoming()) || incoming().policyStrikes == 0) &&
         (!('postBanPermanent' in incoming()) || incoming().postBanPermanent == false) &&
         (!('postBanUntil' in incoming()) || incoming().postBanUntil == null) &&
+        (!('isVerifiedCreator' in incoming()) || incoming().isVerifiedCreator == false || isAdmin()) &&
+        (!('verifiedCreatorLabel' in incoming()) || incoming().verifiedCreatorLabel == null || incoming().verifiedCreatorLabel == '' || isAdmin()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isParticipant() && isValidId(uid) && isNotSuspended() &&
@@ -648,11 +871,23 @@ service cloud.firestore {
             (!('policyStrikes' in incoming()) || !('policyStrikes' in existing()) || incoming().policyStrikes >= existing().policyStrikes) &&
             (!('postBanPermanent' in existing()) || existing().postBanPermanent == false || incoming().postBanPermanent == true) &&
             (!('postBanUntil' in existing()) || existing().postBanUntil == null || existing().postBanUntil <= request.time || (('postBanUntil' in incoming()) && incoming().postBanUntil != null && incoming().postBanUntil >= existing().postBanUntil)) &&
+            (!('verifiedCreatorLabel' in incoming()) ||
+              (('verifiedCreatorLabel' in existing()) && incoming().verifiedCreatorLabel == existing().verifiedCreatorLabel) ||
+              (!('verifiedCreatorLabel' in existing()) && (incoming().verifiedCreatorLabel == null || incoming().verifiedCreatorLabel == '')) ||
+              (('isVerifiedCreator' in existing()) && existing().isVerifiedCreator == true)) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'username', 'usernameLower', 'displayName', 'bio', 'avatarUrl', 'coverUrl',
-              'socialLinks', 'achievements', 'postCount', 'followingCount', 'joinedCommunitiesCount', 'pinnedPostId',
+              'username', 'usernameLower', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'roleFlair',
+              'verifiedCreatorLabel', 'socialLinks', 'achievements', 'postCount', 'followingCount', 'joinedCommunitiesCount', 'pinnedPostId',
               'policyStrikes', 'postBanUntil', 'postBanPermanent', 'postBanReason', 'lastViolationAt', 'updatedAt'
             ])) ||
+          (isOwner(uid) &&
+            incoming().role == existing().role &&
+            (!('isAnonymous' in existing()) || incoming().isAnonymous == existing().isAnonymous) &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().reputation >= existing().reputation + 5 &&
+            incoming().reputation <= existing().reputation + 20 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reputation', 'achievements', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/dailyCheckIns/$(uid)).data.updatedAt == request.time) ||
           (incoming().role == existing().role &&
             incoming().isSuspended == existing().isSuspended &&
             incoming().followersCount >= existing().followersCount - 1 &&
@@ -829,6 +1064,9 @@ service cloud.firestore {
           (isValidSlug(incoming().communitySlug) &&
            exists(/databases/$(database)/documents/communities/$(incoming().communitySlug)) &&
            !isCommunityBanned(incoming().communitySlug, request.auth.uid))) &&
+        (!('authorVerifiedCreator' in incoming()) || incoming().authorVerifiedCreator == false ||
+          (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+           get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isVerifiedCreator == true)) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isParticipant() && isNotSuspended() && isValidId(postId) &&
@@ -997,7 +1235,8 @@ service cloud.firestore {
 
     match /follows/{followId} {
       allow get: if followId.size() <= 260;
-      allow list: if resource.data.followerUid is string;
+      allow list: if resource.data.followerUid is string ||
+        resource.data.followingUid is string;
       allow create: if isVerified() && isNotSuspended() && followId.size() <= 260 &&
         isValidFollow(incoming()) &&
         incoming().id == followId &&
@@ -1267,6 +1506,284 @@ service cloud.firestore {
           (incoming().communityId is string && incoming().communityId.size() >= 2 && isCommunityMod(incoming().communityId))
         );
       allow update, delete: if false;
+    }
+
+    match /collections/{collectionId} {
+      allow get: if isValidId(collectionId) && (
+        resource == null ||
+        resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isParticipant() && isNotSuspended() && isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().id == collectionId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().itemsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && isValidId(collectionId) &&
+        isValidCollection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'division', 'visibility', 'itemsCount', 'updatedAt'
+            ]))
+        );
+      allow delete: if isParticipant() && isValidId(collectionId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /collectionItems/{itemId} {
+      allow get: if isValidId(itemId) && (
+        resource == null ||
+        resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isParticipant() && isNotSuspended() && isValidId(itemId) &&
+        isValidCollectionItem(incoming()) &&
+        incoming().id == itemId &&
+        incoming().ownerUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/collections/$(incoming().collectionId)) &&
+        get(/databases/$(database)/documents/collections/$(incoming().collectionId)).data.ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && isValidId(itemId) &&
+        isValidCollectionItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().collectionId == existing().collectionId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['visibility']))
+        );
+      allow delete: if isParticipant() && isValidId(itemId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /mangaSeries/{seriesId} {
+      allow get: if isValidId(seriesId);
+      allow list: if resource.data.status in ['Ongoing', 'Completed', 'Hiatus', 'One-Shot'] ||
+        resource.data.slug is string ||
+        resource.data.authorUid is string ||
+        isAdmin();
+      allow create: if isVerified() && isNotSuspended() && isValidId(seriesId) &&
+        isValidMangaSeries(incoming()) &&
+        incoming().id == seriesId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().viewsCount == 0 &&
+        incoming().likesCount == 0 &&
+        incoming().chaptersCount == 0 &&
+        incoming().avgRating == 0 &&
+        incoming().reviewsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && isValidId(seriesId) &&
+        isValidMangaSeries(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isVerified() && existing().authorUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'alternativeTitles', 'format', 'readingMode', 'status', 'demographic',
+              'authorCredit', 'artistCredit', 'releaseSchedule', 'publicationImprint', 'language',
+              'licenseType', 'genres', 'synopsis', 'coverUrl', 'isMature', 'chaptersCount', 'updatedAt'
+            ])) ||
+          (incoming().viewsCount >= existing().viewsCount &&
+            incoming().viewsCount <= existing().viewsCount + 1 &&
+            incoming().likesCount >= existing().likesCount - 1 &&
+            incoming().likesCount <= existing().likesCount + 1 &&
+            incoming().reviewsCount >= existing().reviewsCount - 1 &&
+            incoming().reviewsCount <= existing().reviewsCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'viewsCount', 'likesCount', 'avgRating', 'reviewsCount', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified() && isValidId(seriesId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /mangaChapters/{chapterId} {
+      allow get: if isValidId(chapterId) && (
+        resource == null ||
+        resource.data.publishStatus == 'published' ||
+        (isSignedIn() && resource.data.authorUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.publishStatus in ['published', 'scheduled'] ||
+        (isSignedIn() && resource.data.authorUid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isVerified() && isNotSuspended() && isValidId(chapterId) &&
+        isValidMangaChapter(incoming()) &&
+        incoming().id == chapterId &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().viewsCount == 0 &&
+        exists(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)) &&
+        get(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)).data.authorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && isValidId(chapterId) &&
+        isValidMangaChapter(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().seriesId == existing().seriesId &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isVerified() && existing().authorUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'volumeNumber', 'chapterNumber', 'title', 'authorNote',
+              'publishStatus', 'scheduledFor', 'pages', 'pageCount', 'updatedAt'
+            ])) ||
+          (existing().publishStatus == 'published' &&
+            incoming().viewsCount >= existing().viewsCount &&
+            incoming().viewsCount <= existing().viewsCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(chapterId) && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /mangaReviews/{reviewId} {
+      allow get: if reviewId.size() <= 260;
+      allow list: if (resource.data.rating >= 1 && resource.data.rating <= 10) ||
+        resource.data.seriesId is string;
+      allow create: if isVerified() && isNotSuspended() && reviewId.size() <= 260 &&
+        isValidMangaReview(incoming()) &&
+        incoming().id == reviewId &&
+        reviewId == incoming().seriesId + '_' + request.auth.uid &&
+        incoming().userUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isNotSuspended() && reviewId.size() <= 260 &&
+        isValidMangaReview(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().seriesId == existing().seriesId &&
+        incoming().userUid == existing().userUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().userUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'rating', 'body', 'username', 'displayName', 'avatarUrl', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerified() && reviewId.size() <= 260 && (existing().userUid == request.auth.uid || isAdmin());
+    }
+
+    match /mangaChapterComments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if resource.data.chapterId is string ||
+        resource.data.body is string;
+      allow create: if isVerified() && isNotSuspended() && isValidId(commentId) &&
+        isValidMangaChapterComment(incoming()) &&
+        incoming().id == commentId &&
+        incoming().userUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)) &&
+        exists(/databases/$(database)/documents/mangaChapters/$(incoming().chapterId)) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(commentId) && (existing().userUid == request.auth.uid || isAdmin());
+    }
+
+    match /mangaBookmarks/{bookmarkId} {
+      allow get: if isSignedIn() && bookmarkId.size() <= 260 && (
+        resource == null ? bookmarkId.matches('^.+_' + request.auth.uid + '$') : resource.data.uid == request.auth.uid
+      );
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isParticipant() && isNotSuspended() && bookmarkId.size() <= 260 &&
+        isValidMangaBookmark(incoming()) &&
+        incoming().id == bookmarkId &&
+        bookmarkId == incoming().seriesId + '_' + request.auth.uid &&
+        incoming().uid == request.auth.uid &&
+        exists(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isParticipant() && bookmarkId.size() <= 260 && existing().uid == request.auth.uid;
+    }
+
+    match /mangaProgress/{progressId} {
+      allow get: if isSignedIn() && progressId.size() <= 260 && (
+        resource == null ? progressId.matches('^.+_' + request.auth.uid + '$') : resource.data.uid == request.auth.uid
+      );
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isParticipant() && isNotSuspended() && progressId.size() <= 260 &&
+        isValidMangaProgress(incoming()) &&
+        incoming().id == progressId &&
+        progressId == incoming().seriesId + '_' + request.auth.uid &&
+        incoming().uid == request.auth.uid &&
+        exists(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)) &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && progressId.size() <= 260 &&
+        isValidMangaProgress(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().seriesId == existing().seriesId &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['chapterId', 'pageIndex', 'updatedAt']);
+      allow delete: if isParticipant() && progressId.size() <= 260 && existing().uid == request.auth.uid;
+    }
+
+    match /newsletterSubscriptions/{subscriptionId} {
+      allow get: if isSignedIn() && subscriptionId.size() <= 160 && (
+        subscriptionId == 'sub_' + request.auth.uid || isAdmin()
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isParticipant() && subscriptionId.size() <= 160 &&
+        subscriptionId == 'sub_' + request.auth.uid &&
+        isValidNewsletterSubscription(incoming()) &&
+        incoming().id == subscriptionId &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && subscriptionId.size() <= 160 &&
+        isValidNewsletterSubscription(incoming()) &&
+        (existing().uid == request.auth.uid || isAdmin()) &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'topics', 'frequency', 'status', 'updatedAt']);
+      allow delete: if isParticipant() && subscriptionId.size() <= 160 && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /dailyCheckIns/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isParticipant() && isOwner(uid) && isValidId(uid) && isNotSuspended() &&
+        isValidDailyCheckIn(incoming()) &&
+        incoming().uid == uid &&
+        incoming().currentStreak == 1 &&
+        incoming().longestStreak == 1 &&
+        incoming().totalCheckIns == 1 &&
+        incoming().totalBonusRep >= 5 &&
+        incoming().totalBonusRep <= 20 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isOwner(uid) && isValidId(uid) && isNotSuspended() &&
+        isValidDailyCheckIn(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().lastCheckInDate != existing().lastCheckInDate &&
+        incoming().totalCheckIns == existing().totalCheckIns + 1 &&
+        incoming().totalBonusRep >= existing().totalBonusRep + 5 &&
+        incoming().totalBonusRep <= existing().totalBonusRep + 20 &&
+        incoming().longestStreak >= existing().longestStreak &&
+        incoming().currentStreak >= 1 &&
+        incoming().currentStreak <= existing().currentStreak + 1;
+      allow delete: if isParticipant() && isValidId(uid) && (isOwner(uid) || isAdmin());
     }
   }
 }

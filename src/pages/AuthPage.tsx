@@ -20,6 +20,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { DIVISION_META } from '../shared/taxonomy';
 import { getUserRank } from '../shared/ranks';
 import { AquaLogo } from '../components/ui/AquaLogo';
+import { ChristmasHollyAccent } from '../components/ui/ChristmasDecor';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -162,13 +163,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
 
       <div className="grid items-stretch gap-6 lg:grid-cols-12">
         {/* Left Column: Platform Architecture & Capability Comparison */}
-        <section className="flex flex-col justify-between space-y-6 rounded-xl border border-slate-200 bg-white p-6 sm:p-8 lg:col-span-7 dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex flex-col justify-between space-y-6 rounded-xl border border-emerald-200/80 bg-white p-6 sm:p-8 lg:col-span-7 dark:border-emerald-900/50 dark:bg-slate-900">
           <div className="space-y-6">
             <div className="flex items-start gap-3.5">
               <AquaLogo className="h-11 w-11 shrink-0" />
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                  Aqua Studio Platform
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <ChristmasHollyAccent className="h-3.5 w-3.5 shrink-0" />
+                  <span>Aqua Studio · Winter Holiday Edition</span>
                 </p>
                 <h1 className="mt-0.5 text-2xl font-bold text-slate-900 dark:text-slate-100">
                   Aqua Community

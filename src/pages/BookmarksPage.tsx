@@ -7,6 +7,7 @@ import { PostCard } from '../components/feed/PostCard';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 type BookmarkSort = 'saved' | 'top' | 'discussed' | 'newest';
 
@@ -155,7 +156,7 @@ export function BookmarksPage() {
             className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
           />
         </div>
-        <select
+        <Select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
           className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -164,8 +165,8 @@ export function BookmarksPage() {
           {categories.map((c) => (
             <option key={c} value={c}>{c}</option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as BookmarkSort)}
           aria-label="Sort saved bookmarks"
@@ -175,7 +176,7 @@ export function BookmarksPage() {
           <option value="top">Highest Score</option>
           <option value="discussed">Most Discussed</option>
           <option value="newest">Newest Posts</option>
-        </select>
+        </Select>
       </div>
 
       {error && (

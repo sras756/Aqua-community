@@ -69,4 +69,28 @@ assert(
   'Monotonic policyStrikes guard missing from /users/{uid} update rule',
 );
 
+// 7. Verified creator badge admin-only & post anti-spoofing guards
+assert(
+  rules.includes("'isVerifiedCreator'") && rules.includes("'roleFlair'"),
+  'Verified creator and roleFlair schema fields missing from firestore.rules',
+);
+assert(
+  rules.includes("(!('isVerifiedCreator' in incoming()) || incoming().isVerifiedCreator == false || isAdmin())"),
+  'Non-admin verified creator self-assignment guard missing on /users/{uid} create',
+);
+assert(
+  rules.includes("get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isVerifiedCreator == true"),
+  'Post authorVerifiedCreator anti-spoofing guard missing on /posts/{postId} create',
+);
+
+// 8. Newsletter PII isolation & manga chapter ownership guards
+assert(
+  rules.includes("subscriptionId == 'sub_' + request.auth.uid"),
+  'Newsletter subscription PII ownership guard missing',
+);
+assert(
+  rules.includes('get(/databases/$(database)/documents/mangaSeries/$(incoming().seriesId)).data.authorUid == request.auth.uid'),
+  'Manga chapter series ownership guard missing',
+);
+
 console.log('All Dirty Dozen structural invariants and blueprint coverage checks passed.');

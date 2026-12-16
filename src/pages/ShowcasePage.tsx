@@ -40,6 +40,7 @@ import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 import { SeoHead } from '../components/seo/SeoHead';
 import { SaveToCollectionModal } from '../components/collections/SaveToCollectionModal';
+import { Select } from '../components/ui/AnimatedSelect';
 
 const SHOWCASE_CATEGORIES = [
   'Web development',
@@ -497,22 +498,22 @@ export function ShowcasePage() {
             />
           </div>
 
-          <select
+          <Select
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value as any)}
             aria-label="Filter by source"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="all">All Sources</option>
             <option value="github">GitHub Published Sites</option>
             <option value="manual">Manual Showcases</option>
-          </select>
+          </Select>
 
-          <select
+          <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             aria-label="Filter by category"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="">All Categories</option>
             {SHOWCASE_CATEGORIES.map((cat) => (
@@ -520,13 +521,13 @@ export function ShowcasePage() {
                 {cat}
               </option>
             ))}
-          </select>
+          </Select>
 
-          <select
+          <Select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by status"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="">All Statuses</option>
             {PROJECT_STATUSES.map((s) => (
@@ -534,17 +535,17 @@ export function ShowcasePage() {
                 {s}
               </option>
             ))}
-          </select>
+          </Select>
 
-          <select
+          <Select
             value={sort}
             onChange={(e) => setSort(e.target.value as 'top' | 'new')}
             aria-label="Sort showcases"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="top">Top Voted</option>
             <option value="new">Newest</option>
-          </select>
+          </Select>
         </div>
       </section>
 
@@ -869,14 +870,14 @@ export function ShowcasePage() {
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Source Folder
                     </label>
-                    <select
+                    <Select
                       value={pagesPath}
                       onChange={(e) => setPagesPath(e.target.value as '/' | '/docs')}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     >
                       <option value="/">/ (root)</option>
                       <option value="/docs">/docs</option>
-                    </select>
+                    </Select>
                   </div>
                 </div>
               )}
@@ -1058,28 +1059,28 @@ export function ShowcasePage() {
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="grid gap-3 sm:grid-cols-2">
-            <select
+            <Select
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {SHOWCASE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               value={pStatus}
               onChange={(e) => setPStatus(e.target.value as ProjectStatus)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {PROJECT_STATUSES.map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <input

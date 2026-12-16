@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { AquaLogo } from '../components/ui/AquaLogo';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 interface TocSection {
   id: string;
@@ -554,7 +555,7 @@ export function SupportPage() {
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Category</label>
-            <select
+            <Select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -563,7 +564,7 @@ export function SupportPage() {
               <option>Account &amp; Privacy</option>
               <option>Moderation Appeal</option>
               <option>Bug Report</option>
-            </select>
+            </Select>
           </div>
         </div>
         <div>

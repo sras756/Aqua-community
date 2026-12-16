@@ -59,6 +59,19 @@ export const onboardingSchema = z.object({
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(60),
   bio: z.string().trim().max(400),
+  roleFlair: z
+    .string()
+    .trim()
+    .max(32, 'Role flair must be at most 32 characters')
+    .transform((val) => val.replace(/[\r\n\t]+/g, ' ').trim())
+    .optional()
+    .default(''),
+  verifiedCreatorLabel: z
+    .string()
+    .trim()
+    .max(32, 'Creator label must be at most 32 characters')
+    .transform((val) => val.replace(/[\r\n\t]+/g, ' ').trim())
+    .optional(),
   avatarUrl: safeOptionalUrlSchema,
   coverUrl: safeOptionalUrlSchema,
   theme: z.enum(['light', 'dark']),

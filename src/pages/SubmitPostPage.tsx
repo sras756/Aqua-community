@@ -47,6 +47,8 @@ import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { MarkdownRenderer } from '../components/ui/MarkdownRenderer';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
+import { VerifiedCreatorBadge } from '../components/ui/CreatorBadge';
 
 const STARTER_TEMPLATES: Array<{
   id: string;
@@ -728,7 +730,7 @@ export function SubmitPostPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Target Community
                 </label>
-                <select
+                <Select
                   value={communityId}
                   onChange={(e) => setCommunityId(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -739,7 +741,7 @@ export function SubmitPostPage() {
                       c/{c.slug} — {c.name} ({c.category})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
@@ -789,13 +791,23 @@ export function SubmitPostPage() {
               </div>
             )}
 
+            {selectedCommunity?.postApprovalRequired && profile.isVerifiedCreator && (
+              <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/50 px-3.5 py-2.5 text-xs text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/25 dark:text-sky-300">
+                <VerifiedCreatorBadge verified size="sm" />
+                <span>
+                  <strong className="font-semibold">Priority Auto-Approval active:</strong>{' '}
+                  c/{selectedCommunity.slug} normally queues posts for moderator review, but your Verified Creator status publishes immediately.
+                </span>
+              </div>
+            )}
+
             {!communityId && (
               <div className="grid gap-3 rounded-lg border border-slate-200 bg-[#f6f8fb] p-3.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-[#070b12]">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                     Feed Division
                   </label>
-                  <select
+                  <Select
                     value={division}
                     onChange={(e) => handleDivisionChange(e.target.value as PostDivision)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -803,7 +815,7 @@ export function SubmitPostPage() {
                     <option value="general">General / Personal</option>
                     <option value="entertainment">Entertainment</option>
                     <option value="technology">Technology</option>
-                  </select>
+                  </Select>
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
@@ -819,7 +831,7 @@ export function SubmitPostPage() {
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
                     />
                   ) : (
-                    <select
+                    <Select
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -829,7 +841,7 @@ export function SubmitPostPage() {
                           {cat}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
               </div>
@@ -1007,7 +1019,7 @@ export function SubmitPostPage() {
               <div className="space-y-3 rounded-lg border border-slate-200 bg-[#f6f8fb] p-4 dark:border-slate-800 dark:bg-[#070b12]">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Poll Options (2–6)</span>
-                  <select
+                  <Select
                     value={pollDurationHours}
                     onChange={(e) => setPollDurationHours(Number(e.target.value))}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -1015,7 +1027,7 @@ export function SubmitPostPage() {
                     <option value={24}>24 hours</option>
                     <option value={72}>3 days</option>
                     <option value={168}>7 days</option>
-                  </select>
+                  </Select>
                 </div>
                 {pollOptions.map((opt, idx) => (
                   <div key={idx} className="flex gap-2">
@@ -1057,7 +1069,7 @@ export function SubmitPostPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Workflow Tag</label>
-                    <select
+                    <Select
                       value={vibeTag}
                       onChange={(e) => setVibeTag(e.target.value as any)}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -1067,7 +1079,7 @@ export function SubmitPostPage() {
                       <option>Workflow</option>
                       <option>Tool Review</option>
                       <option>Tutorial</option>
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Model / Tool Used</label>
@@ -1127,7 +1139,7 @@ export function SubmitPostPage() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Game Engine</label>
-                    <select
+                    <Select
                       value={devlogEngine}
                       onChange={(e) => setDevlogEngine(e.target.value)}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -1137,7 +1149,7 @@ export function SubmitPostPage() {
                           {eng}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Milestone</label>

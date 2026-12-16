@@ -26,6 +26,8 @@ import {
 import { apiFetch } from '../../lib/api';
 import { getFreshIdToken } from '../../lib/firebase';
 import { timeAgo } from '../../lib/format';
+import { Select } from './AnimatedSelect';
+import { AnimatedDisclosure } from './Transition';
 
 interface ApiKeyMetadata {
   id: string;
@@ -715,7 +717,7 @@ export function AdminApiKeysSection() {
                 placeholder="Key label (e.g. Claude Content Assistant)"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
-              <select
+              <Select
                 value={newScope}
                 onChange={(e) => setNewScope(e.target.value as 'read-only' | 'read-write')}
                 aria-label="API key scope"
@@ -723,7 +725,7 @@ export function AdminApiKeysSection() {
               >
                 <option value="read-only">read-only</option>
                 <option value="read-write">read-write</option>
-              </select>
+              </Select>
               <button
                 type="submit"
                 disabled={creating}
@@ -744,7 +746,7 @@ export function AdminApiKeysSection() {
                 <span>More options (expiry, rate limit, IP allowlist, notes)</span>
               </button>
 
-              {showMoreOptions && (
+              <AnimatedDisclosure open={showMoreOptions}>
                 <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2">
                   <input
                     type="text"
@@ -765,7 +767,7 @@ export function AdminApiKeysSection() {
                       placeholder="120 / min"
                       className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
-                    <select
+                    <Select
                       value={newExpiresInDays}
                       onChange={(e) => setNewExpiresInDays(e.target.value)}
                       aria-label="Key expiration"
@@ -776,7 +778,7 @@ export function AdminApiKeysSection() {
                       <option value="30">Expires in 30 days</option>
                       <option value="90">Expires in 90 days</option>
                       <option value="365">Expires in 1 year</option>
-                    </select>
+                    </Select>
                   </div>
                   <input
                     type="text"
@@ -786,7 +788,7 @@ export function AdminApiKeysSection() {
                     className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
-              )}
+              </AnimatedDisclosure>
             </div>
           </form>
 
@@ -969,14 +971,14 @@ export function AdminApiKeysSection() {
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
                         />
                         <div className="grid grid-cols-2 gap-2">
-                          <select
+                          <Select
                             value={editScope}
                             onChange={(e) => setEditScope(e.target.value as 'read-only' | 'read-write')}
                             className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
                           >
                             <option value="read-only">read-only</option>
                             <option value="read-write">read-write</option>
-                          </select>
+                          </Select>
                           <input
                             type="number"
                             min={1}
@@ -995,7 +997,7 @@ export function AdminApiKeysSection() {
                           placeholder="Description / workflow notes"
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
                         />
-                        <select
+                        <Select
                           value={editExpiresAction}
                           onChange={(e) => setEditExpiresAction(e.target.value as any)}
                           className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
@@ -1005,7 +1007,7 @@ export function AdminApiKeysSection() {
                           <option value="30">Reset to 30 days from now</option>
                           <option value="90">Reset to 90 days from now</option>
                           <option value="365">Reset to 1 year from now</option>
-                        </select>
+                        </Select>
                         <input
                           type="text"
                           value={editAllowedIps}
@@ -1129,7 +1131,7 @@ export function AdminApiKeysSection() {
           </div>
 
           <div className="grid gap-2 sm:grid-cols-[110px_1fr_auto]">
-            <select
+            <Select
               value={testerMethod}
               onChange={(e) => setTesterMethod(e.target.value as any)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
@@ -1139,7 +1141,7 @@ export function AdminApiKeysSection() {
               <option value="PATCH">PATCH</option>
               <option value="PUT">PUT</option>
               <option value="DELETE">DELETE</option>
-            </select>
+            </Select>
             <input
               type="text"
               value={testerPath}

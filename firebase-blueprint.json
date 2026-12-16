@@ -28,6 +28,9 @@
         "policyStrikes": { "type": "integer" },
         "lastViolationAt": { "type": "string", "format": "date-time" },
         "pinnedPostId": { "type": "string", "maxLength": 128 },
+        "isVerifiedCreator": { "type": "boolean" },
+        "verifiedCreatorLabel": { "type": "string", "maxLength": 32 },
+        "roleFlair": { "type": "string", "maxLength": 32 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -175,6 +178,8 @@
         "authorUsername": { "type": "string", "minLength": 3, "maxLength": 24 },
         "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "authorAvatarUrl": { "type": "string", "maxLength": 600 },
+        "authorVerifiedCreator": { "type": "boolean" },
+        "authorRoleFlair": { "type": "string", "maxLength": 32 },
         "postType": { "type": "string", "enum": ["text", "media", "link", "code", "poll", "showcase", "vibe_prompt", "devlog"] },
         "title": { "type": "string", "minLength": 3, "maxLength": 200 },
         "body": { "type": "string", "maxLength": 20000 },
@@ -618,6 +623,213 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorUid", "actorUsername", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "UserCollection": {
+      "title": "UserCollection",
+      "description": "Curated bookmark/resource collection owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUsername": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "ownerDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ownerAvatarUrl": { "type": "string", "maxLength": 600 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 400 },
+        "division": { "type": "string", "enum": ["all", "entertainment", "technology"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "itemsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerUid", "ownerUsername", "ownerDisplayName", "ownerAvatarUrl",
+        "title", "description", "division", "visibility", "itemsCount", "createdAt", "updatedAt"
+      ]
+    },
+    "UserCollectionItem": {
+      "title": "UserCollectionItem",
+      "description": "Item saved inside a curated UserCollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "collectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "itemType": { "type": "string", "enum": ["post", "manga", "project", "link"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "coverUrl": { "type": "string", "maxLength": 600 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "collectionId", "ownerUid", "visibility", "itemType", "targetId",
+        "title", "subtitle", "url", "coverUrl", "note", "createdAt"
+      ]
+    },
+    "MangaSeries": {
+      "title": "MangaSeries",
+      "description": "Creator-published manga, manhwa, webtoon, comic, or light novel series.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-z0-9-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "authorDisplayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 600 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "alternativeTitles": { "type": "array" },
+        "format": { "type": "string", "enum": ["Manga", "Manhwa", "Manhua", "Webtoon", "One-Shot", "Light Novel", "Comic"] },
+        "readingMode": { "type": "string", "enum": ["vertical", "rtl", "ltr"] },
+        "status": { "type": "string", "enum": ["Ongoing", "Completed", "Hiatus", "One-Shot"] },
+        "demographic": { "type": "string", "enum": ["Shonen", "Shojo", "Seinen", "Josei", "All Ages", "None"] },
+        "authorCredit": { "type": "string", "maxLength": 80 },
+        "artistCredit": { "type": "string", "maxLength": 80 },
+        "releaseSchedule": { "type": "string", "enum": ["Weekly", "Biweekly", "Monthly", "Irregular", "Completed"] },
+        "publicationImprint": { "type": "string", "maxLength": 80 },
+        "language": { "type": "string", "maxLength": 40 },
+        "licenseType": { "type": "string", "enum": ["All Rights Reserved", "CC BY-NC", "CC BY", "Fan Translation"] },
+        "genres": { "type": "array" },
+        "synopsis": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "coverUrl": { "type": "string", "maxLength": 600 },
+        "isMature": { "type": "boolean" },
+        "viewsCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "chaptersCount": { "type": "integer" },
+        "avgRating": { "type": "number" },
+        "reviewsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "slug", "authorUid", "authorUsername", "authorDisplayName", "authorAvatarUrl",
+        "title", "format", "readingMode", "status", "genres", "synopsis", "coverUrl",
+        "isMature", "viewsCount", "likesCount", "chaptersCount", "avgRating", "reviewsCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MangaChapter": {
+      "title": "MangaChapter",
+      "description": "Chapter belonging to a MangaSeries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "volumeNumber": { "type": "number" },
+        "chapterNumber": { "type": "number" },
+        "title": { "type": "string", "maxLength": 140 },
+        "authorNote": { "type": "string", "maxLength": 1000 },
+        "publishStatus": { "type": "string", "enum": ["published", "draft", "scheduled"] },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "pages": { "type": "array" },
+        "pageCount": { "type": "integer" },
+        "viewsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "seriesId", "authorUid", "chapterNumber", "title", "authorNote",
+        "publishStatus", "pages", "pageCount", "viewsCount", "createdAt", "updatedAt"
+      ]
+    },
+    "MangaSeriesReview": {
+      "title": "MangaSeriesReview",
+      "description": "Reader review and 1-10 rating for a MangaSeries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 600 },
+        "rating": { "type": "integer" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seriesId", "userUid", "username", "displayName", "avatarUrl", "rating", "body", "createdAt", "updatedAt"]
+    },
+    "MangaChapterComment": {
+      "title": "MangaChapterComment",
+      "description": "Reader comment on a MangaChapter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "avatarUrl": { "type": "string", "maxLength": 600 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seriesId", "chapterId", "userUid", "username", "displayName", "avatarUrl", "body", "createdAt"]
+    },
+    "MangaBookmark": {
+      "title": "MangaBookmark",
+      "description": "Private series bookmark owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seriesId", "uid", "createdAt"]
+    },
+    "MangaProgress": {
+      "title": "MangaProgress",
+      "description": "Private chapter and page reading progress owned by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seriesId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pageIndex": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "seriesId", "uid", "chapterId", "pageIndex", "updatedAt"]
+    },
+    "NewsletterSubscription": {
+      "title": "NewsletterSubscription",
+      "description": "Private digest subscription storing user email, topics, and frequency.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 5, "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "topics": { "type": "array" },
+        "frequency": { "type": "string", "enum": ["daily", "weekly", "releases"] },
+        "status": { "type": "string", "enum": ["active", "unsubscribed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "email", "topics", "frequency", "status", "createdAt", "updatedAt"]
+    },
+    "DailyCheckIn": {
+      "title": "DailyCheckIn",
+      "description": "User daily check-in streak and reputation reward tracker keyed by uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentStreak": { "type": "integer" },
+        "longestStreak": { "type": "integer" },
+        "totalCheckIns": { "type": "integer" },
+        "totalBonusRep": { "type": "integer" },
+        "lastCheckInDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "recentDates": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "currentStreak", "longestStreak", "totalCheckIns", "totalBonusRep", "lastCheckInDate", "recentDates", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -712,6 +924,46 @@
     "/modLogs/{logId}": {
       "schema": { "$ref": "#/entities/ModLog" },
       "description": "Moderation and admin audit logs."
+    },
+    "/collections/{collectionId}": {
+      "schema": { "$ref": "#/entities/UserCollection" },
+      "description": "Curated public and private user collections."
+    },
+    "/collectionItems/{itemId}": {
+      "schema": { "$ref": "#/entities/UserCollectionItem" },
+      "description": "Saved links, posts, manga, or projects inside curated collections."
+    },
+    "/mangaSeries/{seriesId}": {
+      "schema": { "$ref": "#/entities/MangaSeries" },
+      "description": "Creator-published manga, webtoon, comic, and light novel series."
+    },
+    "/mangaChapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/MangaChapter" },
+      "description": "Manga chapters with reading pages and publish status."
+    },
+    "/mangaReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/MangaSeriesReview" },
+      "description": "Series ratings and reviews keyed as {seriesId}_{uid}."
+    },
+    "/mangaChapterComments/{commentId}": {
+      "schema": { "$ref": "#/entities/MangaChapterComment" },
+      "description": "Reader discussion comments on manga chapters."
+    },
+    "/mangaBookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/MangaBookmark" },
+      "description": "Private series bookmarks keyed as {seriesId}_{uid}."
+    },
+    "/mangaProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/MangaProgress" },
+      "description": "Private chapter reading progress keyed as {seriesId}_{uid}."
+    },
+    "/newsletterSubscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscription" },
+      "description": "Private newsletter digest preferences keyed as sub_{uid}."
+    },
+    "/dailyCheckIns/{uid}": {
+      "schema": { "$ref": "#/entities/DailyCheckIn" },
+      "description": "Per-user daily check-in streak state and reward ledger."
     }
   }
 }

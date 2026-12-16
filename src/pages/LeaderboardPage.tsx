@@ -17,6 +17,7 @@ import { formatCount, getInitials } from '../lib/format';
 import {
   ACHIEVEMENT_CATALOG,
   COMMUNITY_RANKS,
+  VERIFIED_CREATOR_BENEFITS,
   getUserRank,
   mergeCatalogAchievements,
   type AchievementDefinition,
@@ -25,6 +26,7 @@ import type { LeaderboardResponse } from '../shared/types';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
+import { VerifiedCreatorBadge } from '../components/ui/CreatorBadge';
 
 type LeaderboardTab = 'contributors' | 'communities' | 'ranks';
 type ContributorMetric = 'reputation' | 'posts' | 'followers' | 'projects';
@@ -610,6 +612,59 @@ export function LeaderboardPage() {
       {/* Tab 3: Rank Ladder & Badges */}
       {tab === 'ranks' && (
         <section className="space-y-6">
+          {/* Verified Creator Crest & Benefits */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
+            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
+              <div className="flex items-start gap-3.5">
+                <VerifiedCreatorBadge verified size="lg" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Aqua Verified Creator Program
+                    </h2>
+                    {profile?.isVerifiedCreator && (
+                      <span className="text-xs font-semibold text-sky-700 dark:text-sky-300">
+                        · Active on your account
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Creators recognized for original manga, software builds, or consistent community leadership receive the sculpted Aqua Creator Crest and platform perks.
+                  </p>
+                </div>
+              </div>
+              {profile?.isVerifiedCreator && (
+                <Link
+                  to="/settings"
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  Customize Title
+                </Link>
+              )}
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              {VERIFIED_CREATOR_BENEFITS.map((perk) => (
+                <div
+                  key={perk.id}
+                  className="rounded-lg border border-slate-200 bg-[#f6f8fb] p-3.5 dark:border-slate-800 dark:bg-[#070b12]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {perk.title}
+                    </h3>
+                    <span className="font-mono text-xs font-semibold text-sky-700 dark:text-sky-400">
+                      {perk.highlight}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {perk.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* 7-Tier Rank Progression */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">

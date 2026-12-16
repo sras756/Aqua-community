@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   Settings,
+  Snowflake,
   Sun,
   Trophy,
   Tv,
@@ -29,8 +30,10 @@ import { useRealtime } from '../../contexts/RealtimeContext';
 import { getInitials } from '../../lib/format';
 import { isSafeAssetOrHttpUrl } from '../../shared/validators';
 import { AquaLogo } from '../ui/AquaLogo';
+import { ChristmasLightsStrip, SnowfallOverlay } from '../ui/ChristmasDecor';
 import { CommandPalette } from '../ui/CommandPalette';
 import { OnboardingModal } from '../ui/OnboardingModal';
+import { useAnimatedPresence } from '../ui/Transition';
 import { SidebarNewsletter } from './SidebarNewsletter';
 
 interface SidebarItem {
@@ -43,9 +46,10 @@ interface SidebarItem {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, snowEnabled, toggleSnow } = useTheme();
   const { unreadNotifications } = useRealtime();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobilePresence = useAnimatedPresence(mobileMenuOpen, 200);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -136,9 +140,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f8fb] text-slate-900 dark:bg-[#070b12] dark:text-slate-100">
+    <div className="relative min-h-screen bg-transparent text-slate-900 dark:text-slate-100">
+      <SnowfallOverlay enabled={snowEnabled} />
       {/* Strictly 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0d1420]/85">
+      <header className="sticky top-0 z-40 border-b border-emerald-200/80 bg-white/88 backdrop-blur-md dark:border-emerald-900/50 dark:bg-[#0d1420]/88">
+        <ChristmasLightsStrip />
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
           {/* Zone 1: Single-line Brand Title */}
           <div className="flex items-center gap-3">
@@ -239,12 +245,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-[1440px] gap-6 px-4 py-6 sm:px-6">
+      <div className="relative z-20 mx-auto flex max-w-[1440px] gap-6 px-4 py-6 sm:px-6">
         {/* Left Workspace Sidebar */}
         <aside
           className={`${
-            mobileMenuOpen ? 'fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 dark:bg-[#070b12]' : 'hidden'
-          } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:max-h-[calc(100vh-7rem)] lg:w-60 lg:overflow-y-auto lg:bg-transparent lg:p-0 lg:pr-1`}
+            mobilePresence.mounted
+              ? `fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 transition-all duration-200 ease-out dark:bg-[#070b12] ${
+                  mobilePresence.visible
+                    ? 'translate-y-0 opacity-100'
+                    : '-translate-y-2 opacity-0 pointer-events-none'
+                }`
+              : 'hidden'
+          } w-full shrink-0 lg:sticky lg:top-22 lg:block lg:max-h-[calc(100vh-7rem)] lg:w-60 lg:overflow-y-auto lg:bg-transparent lg:p-0 lg:pr-1 lg:translate-y-0 lg:opacity-100 lg:pointer-events-auto`}
         >
           <div className="flex h-full flex-col justify-between">
             <div className="space-y-3">
@@ -268,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {renderSidebarGroup('Studio & Tools', studioItems)}
               {renderSidebarGroup('Workspace', personalItems)}
 
-              <div className="border-t border-slate-200/80 pt-2 dark:border-slate-800">
+              <div className="space-y-0.5 border-t border-slate-200/80 pt-2 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -280,6 +292,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Moon className="h-4 w-4 text-slate-400" />
                   )}
                   <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleSnow}
+                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Snowflake className={`h-4 w-4 ${snowEnabled ? 'text-sky-500 dark:text-sky-400' : 'text-slate-400'}`} />
+                    <span>Holiday Snow</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    {snowEnabled ? 'On' : 'Off'}
+                  </span>
                 </button>
               </div>
             </div>

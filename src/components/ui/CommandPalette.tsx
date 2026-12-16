@@ -26,6 +26,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { apiFetch } from '../../lib/api';
+import { useAnimatedPresence } from './Transition';
 import type { Community, MangaSeries, Post, ShowcaseProject, UserCollection, UserProfile } from '../../shared/types';
 
 interface PaletteItem {
@@ -261,7 +262,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, items, activeIndex, onClose]);
 
-  if (!open) return null;
+  const { mounted, visible } = useAnimatedPresence(open, 200);
+
+  if (!mounted) return null;
 
   const grouped = new Map<PaletteItem['section'], Array<{ item: PaletteItem; globalIdx: number }>>();
   items.forEach((item, idx) => {
@@ -272,14 +275,18 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/65 px-4 pt-16 sm:pt-20 backdrop-blur-xs"
+      className={`fixed inset-0 z-50 flex items-start justify-center px-4 pt-16 sm:pt-20 backdrop-blur-xs transition-opacity duration-200 ease-out ${
+        visible ? 'bg-slate-950/65 opacity-100' : 'bg-slate-950/0 opacity-0 pointer-events-none'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#0d1420]"
+        className={`w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl transition-all duration-200 ease-out dark:border-slate-800 dark:bg-[#0d1420] ${
+          visible ? 'translate-y-0 scale-100 opacity-100' : '-translate-y-2 scale-95 opacity-0'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">

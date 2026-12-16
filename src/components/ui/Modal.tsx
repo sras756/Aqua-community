@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { ChristmasHollyAccent } from './ChristmasDecor';
+import { useAnimatedPresence } from './Transition';
 
 interface ModalProps {
   open: boolean;
@@ -16,6 +18,8 @@ export function Modal({
   children,
   maxWidth = 'max-w-lg',
 }: ModalProps) {
+  const { mounted, visible } = useAnimatedPresence(open, 200);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -25,23 +29,28 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs transition-opacity duration-200 ease-out ${
+        visible ? 'bg-slate-950/65 opacity-100' : 'bg-slate-950/0 opacity-0 pointer-events-none'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-[#0d1420]`}
+        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 border-t-2 border-t-emerald-600/75 bg-white p-6 shadow-2xl transition-all duration-200 ease-out dark:border-slate-800 dark:border-t-emerald-500/65 dark:bg-[#0d1420] ${
+          visible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-3 scale-95 opacity-0'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-4 border-b border-slate-200 pb-3.5 dark:border-slate-800">
-          <h2 id="modal-title" className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            {title}
+          <h2 id="modal-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            <ChristmasHollyAccent className="h-4 w-4 shrink-0" />
+            <span>{title}</span>
           </h2>
           <button
             type="button"

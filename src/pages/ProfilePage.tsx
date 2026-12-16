@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowBigUp,
   Award,
+  BadgeCheck,
   ExternalLink,
   FileText,
   Flag,
@@ -53,6 +54,8 @@ import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ReportModal } from '../components/ui/ReportModal';
 import { ImportReadingLibraryModal } from '../components/library/ImportReadingLibraryModal';
 import { SeoHead } from '../components/seo/SeoHead';
+import { RoleFlairTag, VERIFIED_CREATOR_LABELS, VerifiedCreatorBadge } from '../components/ui/CreatorBadge';
+import { Select } from '../components/ui/AnimatedSelect';
 
 function watchlistMediaTypeToCategory(mediaType: string): string {
   if (mediaType === 'Pakistani drama') return 'Pakistani dramas';
@@ -124,6 +127,11 @@ export function ProfilePage() {
   const [pDemo, setPDemo] = useState('');
   const [pDrive, setPDrive] = useState<DriveAttachment | null>(null);
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+
+  // Admin Verified Creator Modal
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [verifyBadgeLabel, setVerifyBadgeLabel] = useState<string>('Verified Creator');
+  const [verifySaving, setVerifySaving] = useState(false);
 
   const loadProfile = useCallback(async () => {
     if (!username) return;
@@ -409,6 +417,28 @@ export function ProfilePage() {
     }
   };
 
+  const handleSaveCreatorVerification = async (nextVerified: boolean) => {
+    if (!userProfile) return;
+    setActionError('');
+    setVerifySaving(true);
+    try {
+      await apiFetch(`/api/admin/users/${encodeURIComponent(userProfile.uid)}/verify-creator`, {
+        method: 'POST',
+        body: JSON.stringify({
+          verified: nextVerified,
+          label: nextVerified ? verifyBadgeLabel.trim() || 'Verified Creator' : '',
+        }),
+      });
+      setVerifyModalOpen(false);
+      await refreshProfile();
+      await loadProfile();
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to update creator verification.');
+    } finally {
+      setVerifySaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <>
@@ -512,11 +542,25 @@ export function ProfilePage() {
                 </div>
               )}
               <div>
-                <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-                  {userProfile.displayName}
-                </h1>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+                    {userProfile.displayName}
+                  </h1>
+                  <VerifiedCreatorBadge
+                    verified={userProfile.isVerifiedCreator}
+                    label={userProfile.verifiedCreatorLabel}
+                    showLabel
+                    size="md"
+                  />
+                </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-mono">@{userProfile.username}</span>
+                  {userProfile.roleFlair && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <RoleFlairTag flair={userProfile.roleFlair} />
+                    </>
+                  )}
                   {(isSelf || pubSystem?.showReputation !== false) && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -623,6 +667,23 @@ export function ProfilePage() {
                     </>
                   )}
                 </>
+              )}
+              {selfProfile?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVerifyBadgeLabel(userProfile.verifiedCreatorLabel || 'Verified Creator');
+                    setVerifyModalOpen(true);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap shrink-0 ${
+                    userProfile.isVerifiedCreator
+                      ? 'border-sky-300 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300'
+                      : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <BadgeCheck className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>{userProfile.isVerifiedCreator ? 'Verified Creator' : 'Verify Creator'}</span>
+                </button>
               )}
             </div>
           </div>
@@ -998,7 +1059,7 @@ export function ProfilePage() {
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
-              <select
+              <Select
                 value={wStatusFilter}
                 onChange={(e) => setWStatusFilter(e.target.value as 'all' | WatchlistStatus)}
                 aria-label="Filter by status"
@@ -1010,8 +1071,8 @@ export function ProfilePage() {
                     {WATCHLIST_STATUS_LABELS[s]}
                   </option>
                 ))}
-              </select>
-              <select
+              </Select>
+              <Select
                 value={wTypeFilter}
                 onChange={(e) => setWTypeFilter(e.target.value)}
                 aria-label="Filter by media type"
@@ -1023,7 +1084,7 @@ export function ProfilePage() {
                     {type}
                   </option>
                 ))}
-              </select>
+              </Select>
               {hasWatchlistFilters && (
                 <button
                   type="button"
@@ -1096,7 +1157,7 @@ export function ProfilePage() {
                           <td className="px-4 py-3 text-xs">{w.mediaType}</td>
                           <td className="px-4 py-3 text-xs">
                             {isSelf ? (
-                              <select
+                              <Select
                                 value={w.status}
                                 onChange={(e) =>
                                   handleUpdateWatchlist(w.id, { status: e.target.value as WatchlistStatus })
@@ -1109,7 +1170,7 @@ export function ProfilePage() {
                                     {WATCHLIST_STATUS_LABELS[s]}
                                   </option>
                                 ))}
-                              </select>
+                              </Select>
                             ) : (
                               WATCHLIST_STATUS_LABELS[w.status]
                             )}
@@ -1501,7 +1562,7 @@ export function ProfilePage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Media Type</label>
-              <select
+              <Select
                 value={wMediaType}
                 onChange={(e) => setWMediaType(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -1509,11 +1570,11 @@ export function ProfilePage() {
                 {WATCHLIST_MEDIA_TYPES.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Status</label>
-              <select
+              <Select
                 value={wStatus}
                 onChange={(e) => setWStatus(e.target.value as WatchlistStatus)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -1521,7 +1582,7 @@ export function ProfilePage() {
                 {WATCHLIST_STATUSES.map((s) => (
                   <option key={s} value={s}>{WATCHLIST_STATUS_LABELS[s]}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -1581,14 +1642,14 @@ export function ProfilePage() {
               <input type="checkbox" checked={wFav} onChange={(e) => setWFav(e.target.checked)} />
               Mark as Favourite
             </label>
-            <select
+            <Select
               value={wVisibility}
               onChange={(e) => setWVisibility(e.target.value as any)}
               className="rounded border border-slate-200 bg-white px-2 py-1 text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="public">Public</option>
               <option value="private">Private</option>
-            </select>
+            </Select>
           </div>
 
           <button type="submit" className="w-full rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white">
@@ -1633,26 +1694,26 @@ export function ProfilePage() {
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
           <div className="grid gap-3 sm:grid-cols-2">
-            <select
+            <Select
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option>Vibe Coding</option>
               <option>Web development</option>
               <option>Indie games</option>
               <option>Open-source projects</option>
               <option>AI-assisted programming</option>
-            </select>
-            <select
+            </Select>
+            <Select
               value={pStatus}
               onChange={(e) => setPStatus(e.target.value as ProjectStatus)}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {PROJECT_STATUSES.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <input
@@ -1717,6 +1778,74 @@ export function ProfilePage() {
           existingWatchlist={watchlists}
           onImported={() => loadProfile()}
         />
+      )}
+
+      {userProfile && selfProfile?.role === 'admin' && (
+        <Modal
+          open={verifyModalOpen}
+          onClose={() => setVerifyModalOpen(false)}
+          title={`Creator Verification · @${userProfile.username}`}
+        >
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              Grant or revoke a Verified Creator badge on this member&apos;s profile and post headers. Only platform administrators can update creator verification status.
+            </p>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Verification Badge Label
+              </label>
+              <input
+                type="text"
+                maxLength={32}
+                value={verifyBadgeLabel}
+                onChange={(e) => setVerifyBadgeLabel(e.target.value.replace(/[\r\n\t]+/g, ' '))}
+                placeholder="Verified Creator"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {VERIFIED_CREATOR_LABELS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setVerifyBadgeLabel(preset)}
+                    className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      verifyBadgeLabel.trim() === preset
+                        ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              {userProfile.isVerifiedCreator && (
+                <button
+                  type="button"
+                  disabled={verifySaving}
+                  onClick={() => handleSaveCreatorVerification(false)}
+                  className="rounded-lg border border-red-200 px-3.5 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30"
+                >
+                  Revoke Badge
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={verifySaving}
+                onClick={() => handleSaveCreatorVerification(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+              >
+                <BadgeCheck className="h-3.5 w-3.5" />
+                {verifySaving
+                  ? 'Saving...'
+                  : userProfile.isVerifiedCreator
+                    ? 'Update Badge Label'
+                    : 'Verify Creator'}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

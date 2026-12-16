@@ -26,6 +26,7 @@ import type {
 import { isSafeHttpUrl } from '../../shared/validators';
 import { GoogleSignInButton } from '../ui/GoogleSignInButton';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/AnimatedSelect';
 
 export function MangaConnectorsPanel() {
   const { profile, loginWithGoogle } = useAuth();
@@ -339,7 +340,7 @@ export function MangaConnectorsPanel() {
                 <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                   Default Format
                 </label>
-                <select
+                <Select
                   value={newMediaType}
                   onChange={(e) => setNewMediaType(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -349,7 +350,7 @@ export function MangaConnectorsPanel() {
                       {t}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
 

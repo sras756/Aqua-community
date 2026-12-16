@@ -9,6 +9,7 @@ import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 export function CommunitiesPage() {
   const { profile, isAnonymous, loginWithGoogle, upgradeWithGoogle } = useAuth();
@@ -275,7 +276,7 @@ export function CommunitiesPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Division
               </label>
-              <select
+              <Select
                 value={formDivision}
                 onChange={(e) => {
                   const nextDiv = e.target.value as DivisionId;
@@ -286,14 +287,14 @@ export function CommunitiesPage() {
               >
                 <option value="entertainment">Entertainment</option>
                 <option value="technology">Technology</option>
-              </select>
+              </Select>
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Category
               </label>
-              <select
+              <Select
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -303,7 +304,7 @@ export function CommunitiesPage() {
                     {cat}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 
@@ -369,7 +370,7 @@ export function CommunitiesPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Visibility
               </label>
-              <select
+              <Select
                 value={formVisibility}
                 onChange={(e) => setFormVisibility(e.target.value as any)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -377,20 +378,20 @@ export function CommunitiesPage() {
                 <option value="public">Public (anyone can view)</option>
                 <option value="restricted">Restricted (members post)</option>
                 <option value="private">Private (members only)</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Join Policy
               </label>
-              <select
+              <Select
                 value={formJoinPolicy}
                 onChange={(e) => setFormJoinPolicy(e.target.value as any)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 <option value="open">Open (instant join)</option>
                 <option value="approval_required">Approval Required</option>
-              </select>
+              </Select>
             </div>
           </div>
 

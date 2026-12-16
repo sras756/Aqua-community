@@ -3,6 +3,7 @@ import { CheckCircle2, Mail } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { apiFetch } from '../../lib/api';
 import type { NewsletterSubscription, NewsletterTopic } from '../../shared/types';
+import { Select } from '../ui/AnimatedSelect';
 
 const TOPIC_OPTIONS: Array<{ id: NewsletterTopic; label: string }> = [
   { id: 'community', label: 'Community' },
@@ -200,7 +201,7 @@ export function SidebarNewsletter() {
           />
 
           <div className="flex items-center gap-1.5">
-            <select
+            <Select
               value={frequency}
               onChange={(e) => setFrequency(e.target.value as any)}
               aria-label="Digest frequency"
@@ -209,7 +210,7 @@ export function SidebarNewsletter() {
               <option value="weekly">Weekly</option>
               <option value="daily">Daily</option>
               <option value="releases">Releases</option>
-            </select>
+            </Select>
             <button
               type="submit"
               disabled={submitting}

@@ -54,22 +54,46 @@ import type {
   AchievementBadge,
   AnnouncementItem,
   ChatMessage,
+  CollectionDivision,
+  CollectionItemType,
+  CollectionVisibility,
   CommentItem,
   Community,
   Conversation,
+  DailyCheckInDay,
+  DailyCheckInSummary,
   LeaderboardContributor,
   LeaderboardResponse,
+  MangaChapter,
+  MangaChapterComment,
+  MangaChapterPublishStatus,
+  MangaDemographic,
+  MangaFormat,
+  MangaLicenseType,
+  MangaPublisherAnalytics,
+  MangaReadingMode,
+  MangaReleaseSchedule,
+  MangaScheduleResponse,
+  MangaSeries,
+  MangaSeriesReview,
+  MangaSeriesStatus,
   ModLogItem,
+  NewsletterSubscription,
+  NewsletterTopic,
   NotificationItem,
   Post,
+  PublicCreatorProfile,
   ReportItem,
   ShowcaseProject,
   SupportTicket,
+  UserCollection,
+  UserCollectionItem,
   UserProfile,
   WatchlistEntry,
 } from '../shared/types';
 
 const INITIAL_ADMIN_EMAIL = 'srasmarkhor7289@gmail.com';
+const VERIFIED_CREATOR_UIDS = new Set<string>(['88jWLSO9cJhlfhj9ygKcX98dyLz1']);
 
 const DEFAULT_PUBLIC_SYSTEM = {
   creatorFocus: 'member' as const,
@@ -204,6 +228,13 @@ function mapUserDoc(
     coverUrl: String(pub.coverUrl || ''),
     reputation: Number(pub.reputation || 0),
     role: pub.role === 'admin' ? 'admin' : 'user',
+    isVerifiedCreator: Boolean(pub.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(String(pub.uid || '')),
+    verifiedCreatorLabel: pub.verifiedCreatorLabel
+      ? String(pub.verifiedCreatorLabel)
+      : VERIFIED_CREATOR_UIDS.has(String(pub.uid || ''))
+        ? 'Verified Creator'
+        : '',
+    roleFlair: pub.roleFlair ? String(pub.roleFlair) : '',
     isSuspended: Boolean(pub.isSuspended),
     followersCount: Number(pub.followersCount || 0),
     followingCount: Number(pub.followingCount || 0),
@@ -287,6 +318,30 @@ function mapCommunityDoc(
   };
 }
 
+type AuthorBadgeInfo = {
+  isVerifiedCreator: boolean;
+  roleFlair: string;
+};
+
+async function fetchAuthorBadgeMap(uids: string[]): Promise<Map<string, AuthorBadgeInfo>> {
+  const uniqueUids = Array.from(new Set(uids.map((u) => u.trim()).filter(Boolean))).slice(0, 80);
+  const map = new Map<string, AuthorBadgeInfo>();
+  if (uniqueUids.length === 0) return map;
+  const snaps = await Promise.all(
+    uniqueUids.map((uid) => getDoc(doc(db, 'users', uid)).catch(() => null)),
+  );
+  for (const snap of snaps) {
+    if (snap && snap.exists()) {
+      const u = snap.data();
+      map.set(snap.id, {
+        isVerifiedCreator: Boolean(u.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(snap.id),
+        roleFlair: u.roleFlair ? String(u.roleFlair) : '',
+      });
+    }
+  }
+  return map;
+}
+
 function mapPostDoc(
   data: DocumentData,
   ctx?: {
@@ -294,6 +349,7 @@ function mapPostDoc(
     isBookmarked?: boolean;
     userReaction?: ReactionType | null;
     userPollOptionId?: string | null;
+    authorBadge?: AuthorBadgeInfo | null;
   },
 ): Post {
   const reactions: Record<ReactionType, number> = {
@@ -322,6 +378,14 @@ function mapPostDoc(
     authorUsername: String(data.authorUsername),
     authorDisplayName: String(data.authorDisplayName),
     authorAvatarUrl: String(data.authorAvatarUrl || ''),
+    authorVerifiedCreator:
+      ctx?.authorBadge !== undefined && ctx.authorBadge !== null
+        ? Boolean(ctx.authorBadge.isVerifiedCreator)
+        : Boolean(data.authorVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(String(data.authorUid || '')),
+    authorRoleFlair:
+      ctx?.authorBadge !== undefined && ctx.authorBadge !== null
+        ? String(ctx.authorBadge.roleFlair || '')
+        : String(data.authorRoleFlair || ''),
     postType: data.postType as PostType,
     title: String(data.title),
     body: String(data.body || ''),
@@ -720,6 +784,7 @@ function buildAchievements(params: {
   hasGithubSite?: boolean;
   watchlistsCount?: number;
   communitiesOwned?: number;
+  streakDays?: number;
 }): AchievementBadge[] {
   const map = new Map<string, AchievementBadge>(params.existing.map((a) => [a.id, a]));
   const now = new Date().toISOString();
@@ -739,6 +804,8 @@ function buildAchievements(params: {
   if (params.reputation >= 25) award('rising_voice', 'Rising Voice', 'Reached 25 community reputation.');
   if (params.reputation >= 100) award('pillar', 'Community Pillar', 'Reached 100 community reputation.');
   if (params.reputation >= 250) award('luminary', 'Aqua Luminary', 'Reached 250 community reputation.');
+  if ((params.streakDays || 0) >= 7) award('streak_7', 'Weekly Regular', 'Completed a 7-day daily check-in streak on Aqua Community.');
+  if ((params.streakDays || 0) >= 30) award('streak_30', 'Dedicated Steward', 'Completed a 30-day daily check-in streak on Aqua Community.');
   return Array.from(map.values()).slice(0, 25);
 }
 
@@ -803,6 +870,9 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
         coverUrl: '',
         reputation: 0,
         role: !isAnon && shouldBeAdmin ? 'admin' : 'user',
+        isVerifiedCreator: !isAnon && (shouldBeAdmin || VERIFIED_CREATOR_UIDS.has(u.uid)),
+        verifiedCreatorLabel:
+          !isAnon && (shouldBeAdmin || VERIFIED_CREATOR_UIDS.has(u.uid)) ? 'Verified Creator' : '',
         isSuspended: false,
         achievements: [],
         socialLinks: {},
@@ -855,6 +925,7 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
     const nextUsername = clearGuestHandle ? null : pubData.username;
     const nextUsernameLower = clearGuestHandle ? null : pubData.usernameLower;
 
+    const shouldGrantCreatorBadge = !u.isAnonymous && (shouldBeAdmin || VERIFIED_CREATOR_UIDS.has(u.uid));
     const upgradeBatch = writeBatch(db);
     upgradeBatch.update(userRef, {
       isAnonymous: false,
@@ -863,6 +934,12 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
       username: nextUsername,
       usernameLower: nextUsernameLower,
       ...(shouldBeAdmin ? { role: 'admin' } : {}),
+      ...(shouldGrantCreatorBadge && shouldBeAdmin && !pubData.isVerifiedCreator
+        ? {
+            isVerifiedCreator: true,
+            verifiedCreatorLabel: pubData.verifiedCreatorLabel || 'Verified Creator',
+          }
+        : {}),
       updatedAt: serverTimestamp(),
     });
     upgradeBatch.update(privRef, {
@@ -880,13 +957,27 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
     pubData.username = nextUsername;
     pubData.usernameLower = nextUsernameLower;
     if (shouldBeAdmin) pubData.role = 'admin';
+    if (shouldGrantCreatorBadge && shouldBeAdmin && !pubData.isVerifiedCreator) {
+      pubData.isVerifiedCreator = true;
+      pubData.verifiedCreatorLabel = pubData.verifiedCreatorLabel || 'Verified Creator';
+    }
     privData.email = u.email || '';
     privData.emailVerified = u.emailVerified;
-  } else if (!u.isAnonymous && shouldBeAdmin && pubData.role !== 'admin') {
-    await updateDoc(userRef, { role: 'admin', updatedAt: serverTimestamp() }).catch((e) =>
-      handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`),
-    );
+  } else if (
+    !u.isAnonymous &&
+    shouldBeAdmin &&
+    (pubData.role !== 'admin' || !pubData.isVerifiedCreator)
+  ) {
+    const nextCreatorLabel = pubData.verifiedCreatorLabel || 'Verified Creator';
+    await updateDoc(userRef, {
+      role: 'admin',
+      isVerifiedCreator: true,
+      verifiedCreatorLabel: nextCreatorLabel,
+      updatedAt: serverTimestamp(),
+    }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`));
     pubData.role = 'admin';
+    pubData.isVerifiedCreator = true;
+    pubData.verifiedCreatorLabel = nextCreatorLabel;
   }
 
   if (!u.isAnonymous) {
@@ -968,10 +1059,19 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
   }
 
   const d = parsed.data;
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'users', u.uid), {
+  const cleanRoleFlair = (d.roleFlair || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32);
+  const pubSnap = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+  const existingPub = pubSnap?.exists() ? pubSnap.data() : null;
+  const canEditCreatorLabel = Boolean(existingPub?.isVerifiedCreator);
+  const cleanCreatorLabel =
+    d.verifiedCreatorLabel !== undefined
+      ? d.verifiedCreatorLabel.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32)
+      : undefined;
+
+  const userUpdatePayload: Record<string, unknown> = {
     displayName: d.displayName,
     bio: d.bio,
+    roleFlair: cleanRoleFlair,
     avatarUrl: d.avatarUrl || '',
     coverUrl: d.coverUrl || '',
     socialLinks: stripUndefined({
@@ -980,7 +1080,13 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
       x: d.socialLinks.x || '',
     }),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (canEditCreatorLabel && cleanCreatorLabel !== undefined) {
+    userUpdatePayload.verifiedCreatorLabel = cleanCreatorLabel || 'Verified Creator';
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', u.uid), userUpdatePayload);
   batch.update(doc(db, 'usersPrivate', u.uid), {
     theme: d.theme,
     privacy: stripUndefined({
@@ -2028,6 +2134,13 @@ export async function getFeed(params: URLSearchParams) {
     );
 
   posts = sortPosts(posts, sort).slice(0, 60);
+  const feedAuthorBadges = await fetchAuthorBadgeMap(posts.map((p) => p.authorUid));
+  posts = posts.map((p) => {
+    const ab = feedAuthorBadges.get(p.authorUid);
+    return ab
+      ? { ...p, authorVerifiedCreator: ab.isVerifiedCreator, authorRoleFlair: ab.roleFlair }
+      : p;
+  });
 
   const announcements: AnnouncementItem[] = announcementsSnap.docs
     .map((d) => {
@@ -2079,7 +2192,7 @@ export async function getExplore(params: URLSearchParams) {
     .sort((a, b) => b.memberCount - a.memberCount || b.postCount - a.postCount)
     .slice(0, 12);
 
-  const risingPosts = sortPosts(
+  let risingPosts = sortPosts(
     postsSnap.docs
       .map((d) => d.data())
       .filter((p) => {
@@ -2098,6 +2211,13 @@ export async function getExplore(params: URLSearchParams) {
       ),
     'hot',
   ).slice(0, 20);
+  const exploreAuthorBadges = await fetchAuthorBadgeMap(risingPosts.map((p) => p.authorUid));
+  risingPosts = risingPosts.map((p) => {
+    const ab = exploreAuthorBadges.get(p.authorUid);
+    return ab
+      ? { ...p, authorVerifiedCreator: ab.isVerifiedCreator, authorRoleFlair: ab.roleFlair }
+      : p;
+  });
 
   const showcaseHighlights = projSnap.docs
     .map((d) => mapProjectDoc(d.data(), viewerCtx.voteMap.get(`project:${d.id}`) ?? 0))
@@ -2133,7 +2253,7 @@ export async function unifiedSearch(params: URLSearchParams) {
     getViewerContext(viewerUid),
   ]);
 
-  const posts = postsSnap.docs
+  const matchedPostsRaw = postsSnap.docs
     .map((d) => d.data())
     .filter(
       (p) =>
@@ -2142,15 +2262,21 @@ export async function unifiedSearch(params: URLSearchParams) {
           String(p.body).toLowerCase().includes(qText) ||
           String(p.flair).toLowerCase().includes(qText)),
     )
-    .map((p) =>
-      mapPostDoc(p, {
-        userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
-        isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
-        userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
-        userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
-      }),
-    )
     .slice(0, 30);
+
+  const searchBadgeMap = await fetchAuthorBadgeMap(
+    matchedPostsRaw.map((p) => String(p.authorUid || '')),
+  );
+
+  const posts = matchedPostsRaw.map((p) =>
+    mapPostDoc(p, {
+      userVote: viewerCtx.voteMap.get(`post:${p.id}`) ?? 0,
+      isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
+      userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
+      userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+      authorBadge: searchBadgeMap.get(String(p.authorUid || '')) || null,
+    }),
+  );
 
   const communities = comSnap.docs
     .map((d) => d.data())
@@ -2363,7 +2489,9 @@ export async function createPost(body: unknown) {
   }
 
   const postId = newId('pst');
-  const approvalStatus = com?.postApprovalRequired ? 'pending' : 'approved';
+  const isCreatorVerified =
+    Boolean(userRow.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(String(userRow.uid || ''));
+  const approvalStatus = com?.postApprovalRequired && !isCreatorVerified ? 'pending' : 'approved';
   const postDivision: PostDivision = com
     ? (com.division as DivisionId)
     : d.division || 'general';
@@ -2400,6 +2528,8 @@ export async function createPost(body: unknown) {
     authorUsername: String(userRow.username),
     authorDisplayName: String(userRow.displayName),
     authorAvatarUrl: String(userRow.avatarUrl || ''),
+    authorVerifiedCreator: Boolean(userRow.isVerifiedCreator),
+    authorRoleFlair: userRow.roleFlair ? String(userRow.roleFlair).slice(0, 32) : '',
     postType: d.postType,
     title: d.title,
     body: d.body,
@@ -2527,7 +2657,7 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
 
   const postCategory = String(postData.communityCategory || '');
   const postDivision = String(postData.communityDivision || '');
-  const relatedPosts = (postsSnap?.docs || [])
+  const relatedSlice = (postsSnap?.docs || [])
     .map((d) => d.data())
     .filter((p) => {
       if (String(p.id) === postId) return false;
@@ -2549,15 +2679,22 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
         Number(b.raw.score || 0) - Number(a.raw.score || 0) ||
         toIso(b.raw.createdAt).localeCompare(toIso(a.raw.createdAt)),
     )
-    .slice(0, 4)
-    .map((entry) =>
-      mapPostDoc(entry.raw, {
-        userVote: viewerCtx.voteMap.get(`post:${entry.raw.id}`) ?? 0,
-        isBookmarked: viewerCtx.bookmarkSet.has(String(entry.raw.id)),
-        userReaction: viewerCtx.reactionMap.get(String(entry.raw.id)) ?? null,
-        userPollOptionId: viewerCtx.pollVoteMap.get(String(entry.raw.id)) ?? null,
-      }),
-    );
+    .slice(0, 4);
+
+  const detailBadgeMap = await fetchAuthorBadgeMap([
+    String(postData.authorUid || ''),
+    ...relatedSlice.map((e) => String(e.raw.authorUid || '')),
+  ]);
+
+  const relatedPosts = relatedSlice.map((entry) =>
+    mapPostDoc(entry.raw, {
+      userVote: viewerCtx.voteMap.get(`post:${entry.raw.id}`) ?? 0,
+      isBookmarked: viewerCtx.bookmarkSet.has(String(entry.raw.id)),
+      userReaction: viewerCtx.reactionMap.get(String(entry.raw.id)) ?? null,
+      userPollOptionId: viewerCtx.pollVoteMap.get(String(entry.raw.id)) ?? null,
+      authorBadge: detailBadgeMap.get(String(entry.raw.authorUid || '')) || null,
+    }),
+  );
 
   return {
     post: mapPostDoc(postData, {
@@ -2565,6 +2702,7 @@ export async function getPostDetail(postId: string, params: URLSearchParams) {
       isBookmarked: viewerCtx.bookmarkSet.has(postId),
       userReaction: viewerCtx.reactionMap.get(postId) ?? null,
       userPollOptionId: viewerCtx.pollVoteMap.get(postId) ?? null,
+      authorBadge: detailBadgeMap.get(String(postData.authorUid || '')) || null,
     }),
     community:
       comSnap && comSnap.exists()
@@ -2876,16 +3014,23 @@ export async function listBookmarks() {
     postIds.map((id) => getDoc(doc(db, 'posts', id)).catch(() => null)),
   );
 
-  const posts = postSnaps
-    .filter((s): s is NonNullable<typeof s> => Boolean(s && s.exists() && !s.data()?.isDeleted))
-    .map((s) =>
-      mapPostDoc(s.data()!, {
-        userVote: viewerCtx.voteMap.get(`post:${s.id}`) ?? 0,
-        isBookmarked: true,
-        userReaction: viewerCtx.reactionMap.get(s.id) ?? null,
-        userPollOptionId: viewerCtx.pollVoteMap.get(s.id) ?? null,
-      }),
-    );
+  const bmValidSnaps = postSnaps.filter(
+    (s): s is NonNullable<typeof s> => Boolean(s && s.exists() && !s.data()?.isDeleted),
+  );
+  const bmBadgeMap = await fetchAuthorBadgeMap(
+    bmValidSnaps.map((s) => String(s.data()!.authorUid || '')),
+  );
+
+  const posts = bmValidSnaps.map((s) => {
+    const raw = s.data()!;
+    return mapPostDoc(raw, {
+      userVote: viewerCtx.voteMap.get(`post:${s.id}`) ?? 0,
+      isBookmarked: true,
+      userReaction: viewerCtx.reactionMap.get(s.id) ?? null,
+      userPollOptionId: viewerCtx.pollVoteMap.get(s.id) ?? null,
+      authorBadge: bmBadgeMap.get(String(raw.authorUid || '')) || null,
+    });
+  });
 
   return { posts };
 }
@@ -3491,6 +3636,11 @@ export async function getUserProfileByUsername(username: string) {
     isBlocked: Boolean(isBlockSnap?.exists()),
   });
 
+  const targetAuthorBadge: AuthorBadgeInfo = {
+    isVerifiedCreator: Boolean(pubData.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(targetUid),
+    roleFlair: pubData.roleFlair ? String(pubData.roleFlair) : '',
+  };
+
   const posts = postsSnap.docs
     .map((d) => d.data())
     .filter((p) => p.authorUid === targetUid && p.approvalStatus === 'approved')
@@ -3502,6 +3652,7 @@ export async function getUserProfileByUsername(username: string) {
         isBookmarked: viewerCtx.bookmarkSet.has(String(p.id)),
         userReaction: viewerCtx.reactionMap.get(String(p.id)) ?? null,
         userPollOptionId: viewerCtx.pollVoteMap.get(String(p.id)) ?? null,
+        authorBadge: targetAuthorBadge,
       }),
     );
 
@@ -4627,9 +4778,62 @@ export async function listPublicDirectoryFromFirestore(params: URLSearchParams) 
   return { creators };
 }
 
+export async function updatePublicSystemMeInFirestore(body: unknown) {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const raw = (body || {}) as Record<string, unknown>;
+  const validFocus = ['member', 'developer', 'manga_artist', 'full_stack'].includes(
+    String(raw.creatorFocus || ''),
+  )
+    ? (String(raw.creatorFocus) as PublicCreatorProfile['creatorFocus'])
+    : 'member';
+
+  const nextPublicSystem = {
+    creatorFocus: validFocus,
+    publicHeadline: String(raw.publicHeadline || '').trim().slice(0, 140),
+    showInDirectory: raw.showInDirectory !== false,
+    showWatchlists: raw.showWatchlists !== false,
+    showMangaWorks: raw.showMangaWorks !== false,
+    showShowcaseProjects: raw.showShowcaseProjects !== false,
+    showReputation: raw.showReputation !== false,
+    allowSearchIndexing: raw.allowSearchIndexing !== false,
+  };
+
+  const privRef = doc(db, 'usersPrivate', u.uid);
+  const privSnap = await getDoc(privRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`),
+  );
+  const currentPrivacy = privSnap.exists() ? privSnap.data()?.privacy || {} : DEFAULT_PRIVACY;
+
+  await updateDoc(privRef, {
+    privacy: stripUndefined({
+      ...DEFAULT_PRIVACY,
+      ...currentPrivacy,
+      publicSystem: nextPublicSystem,
+    }),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `usersPrivate/${u.uid}`));
+
+  return getPublicSystemMeFromFirestore();
+}
+
 export async function getPublicUserFeedFromFirestore(uidOrUsername: string) {
   const data = await getUserProfileByUsername(uidOrUsername);
   const ps = data.profile.privacy.publicSystem || DEFAULT_PUBLIC_SYSTEM;
+  let mangaWorks: MangaSeries[] = [];
+  if (ps.showMangaWorks) {
+    try {
+      const mSnap = await getDocs(
+        query(
+          collection(db, 'mangaSeries'),
+          where('authorUid', '==', data.profile.uid),
+          where('status', 'in', ['Ongoing', 'Completed', 'Hiatus', 'One-Shot']),
+        ),
+      );
+      mangaWorks = mSnap.docs.map((d) => mapMangaSeriesDoc(d.data()));
+    } catch {
+      mangaWorks = [];
+    }
+  }
   return {
     profile: {
       uid: data.profile.uid,
@@ -4646,9 +4850,1658 @@ export async function getPublicUserFeedFromFirestore(uidOrUsername: string) {
       allowSearchIndexing: ps.allowSearchIndexing,
       updatedAt: data.profile.createdAt,
     },
-    mangaWorks: [],
+    mangaWorks,
     watchlists: ps.showWatchlists ? data.watchlists : [],
     projects: ps.showShowcaseProjects ? data.projects : [],
   };
 }
+
+// =========================================================================
+// Admin Creator Verification
+// =========================================================================
+
+export async function adminVerifyCreator(targetUid: string, body: unknown) {
+  const adminRow = await getCurrentUserPublicRow();
+  if (!(await isCurrentUserAdmin())) {
+    throw new FirestoreApiError('Admin privileges are required to verify creators.', 403);
+  }
+  const payload = (body || {}) as { verified?: boolean; label?: string };
+  const verified = Boolean(payload.verified);
+  const cleanLabel = verified
+    ? String(payload.label || 'Verified Creator')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, 32) || 'Verified Creator'
+    : '';
+
+  const targetRef = doc(db, 'users', targetUid);
+  const targetSnap = await getDoc(targetRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+  );
+  if (!targetSnap.exists()) throw new FirestoreApiError('User not found', 404);
+  const targetData = targetSnap.data();
+
+  await updateDoc(targetRef, {
+    isVerifiedCreator: verified,
+    verifiedCreatorLabel: cleanLabel,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${targetUid}`));
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: verified ? 'creator_verified' : 'creator_unverified',
+    targetType: 'user',
+    targetId: targetUid,
+    details: verified
+      ? `Granted "${cleanLabel}" badge to @${targetData.username || targetUid}`
+      : `Revoked Verified Creator badge from @${targetData.username || targetUid}`,
+  });
+
+  return { ok: true, isVerifiedCreator: verified, verifiedCreatorLabel: cleanLabel };
+}
+
+// =========================================================================
+// Curated Collections (Firestore-backed)
+// =========================================================================
+
+function mapCollectionDoc(data: DocumentData, items?: UserCollectionItem[]): UserCollection {
+  return {
+    id: String(data.id),
+    ownerUid: String(data.ownerUid),
+    ownerUsername: String(data.ownerUsername || 'member'),
+    ownerDisplayName: String(data.ownerDisplayName || 'Aqua Member'),
+    ownerAvatarUrl: String(data.ownerAvatarUrl || ''),
+    title: String(data.title || 'Untitled Collection'),
+    description: String(data.description || ''),
+    division:
+      data.division === 'entertainment' || data.division === 'technology'
+        ? (data.division as CollectionDivision)
+        : 'all',
+    visibility: data.visibility === 'private' ? 'private' : 'public',
+    itemsCount: Number(data.itemsCount || 0),
+    ...(items ? { items } : {}),
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapCollectionItemDoc(data: DocumentData): UserCollectionItem {
+  return {
+    id: String(data.id),
+    collectionId: String(data.collectionId),
+    itemType: (['post', 'manga', 'project', 'link'].includes(String(data.itemType))
+      ? data.itemType
+      : 'link') as CollectionItemType,
+    targetId: String(data.targetId || ''),
+    title: String(data.title || ''),
+    subtitle: String(data.subtitle || ''),
+    url: String(data.url || ''),
+    coverUrl: String(data.coverUrl || ''),
+    note: String(data.note || ''),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+function isSafeCollectionItemUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export async function listCollections(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid || null;
+  const mine = params.get('mine') === '1';
+  const ownerUidParam = (params.get('ownerUid') || '').trim();
+  const division = (params.get('division') || 'all').trim();
+  const qText = (params.get('q') || '').trim().toLowerCase();
+
+  let snaps;
+  if (mine) {
+    const u = requireSignedInUser({ allowAnonymous: true });
+    snaps = await getDocs(
+      query(collection(db, 'collections'), where('ownerUid', '==', u.uid)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'collections'));
+  } else if (ownerUidParam && viewerUid && ownerUidParam === viewerUid) {
+    snaps = await getDocs(
+      query(collection(db, 'collections'), where('ownerUid', '==', ownerUidParam)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'collections'));
+  } else {
+    snaps = await getDocs(
+      query(collection(db, 'collections'), where('visibility', '==', 'public')),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'collections'));
+  }
+
+  let rows = snaps.docs.map((d) => mapCollectionDoc(d.data()));
+
+  // Also include caller's own private collections when browsing general feed without owner filter
+  if (!mine && !ownerUidParam && viewerUid) {
+    const ownSnap = await getDocs(
+      query(collection(db, 'collections'), where('ownerUid', '==', viewerUid)),
+    ).catch(() => null);
+    if (ownSnap) {
+      const seen = new Set(rows.map((r) => r.id));
+      for (const d of ownSnap.docs) {
+        if (!seen.has(d.id)) {
+          rows.push(mapCollectionDoc(d.data()));
+        }
+      }
+    }
+  }
+
+  rows = rows
+    .filter((c) => {
+      if (ownerUidParam && c.ownerUid !== ownerUidParam) return false;
+      if (division !== 'all' && c.division !== division) return false;
+      if (
+        qText &&
+        !c.title.toLowerCase().includes(qText) &&
+        !c.description.toLowerCase().includes(qText) &&
+        !c.ownerUsername.toLowerCase().includes(qText)
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 60);
+
+  return { collections: rows };
+}
+
+export async function getCollectionDetail(collectionId: string) {
+  const viewerUid = auth.currentUser?.uid || null;
+  const colSnap = await getDoc(doc(db, 'collections', collectionId)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`),
+  );
+  if (!colSnap.exists()) throw new FirestoreApiError('Collection not found', 404);
+  const colData = colSnap.data();
+
+  const isOwner = Boolean(viewerUid && colData.ownerUid === viewerUid);
+  if (colData.visibility === 'private' && !isOwner) {
+    const isAdmin = viewerUid ? await isCurrentUserAdmin() : false;
+    if (!isAdmin) {
+      throw new FirestoreApiError('This collection is private.', 403);
+    }
+  }
+
+  const itemSnap = await getDocs(
+    isOwner
+      ? query(collection(db, 'collectionItems'), where('ownerUid', '==', colData.ownerUid))
+      : query(collection(db, 'collectionItems'), where('visibility', '==', 'public')),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'collectionItems'));
+
+  const items = itemSnap.docs
+    .map((d) => d.data())
+    .filter((it) => String(it.collectionId) === collectionId)
+    .map(mapCollectionItemDoc)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  return { collection: mapCollectionDoc(colData, items) };
+}
+
+export async function createCollection(body: unknown) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const raw = (body || {}) as Record<string, unknown>;
+  const title = String(raw.title || '').trim();
+  if (title.length < 2 || title.length > 100) {
+    throw new FirestoreApiError('Collection title must be 2 to 100 characters.', 400);
+  }
+  const description = String(raw.description || '').trim().slice(0, 400);
+  const division: CollectionDivision =
+    raw.division === 'entertainment' || raw.division === 'technology' ? raw.division : 'all';
+  const visibility: CollectionVisibility = raw.visibility === 'private' ? 'private' : 'public';
+  const id = newId('col');
+
+  const docData = {
+    id,
+    ownerUid: userRow.uid,
+    ownerUsername: String(userRow.username || 'member'),
+    ownerDisplayName: String(userRow.displayName || 'Aqua Member'),
+    ownerAvatarUrl: String(userRow.avatarUrl || ''),
+    title,
+    description,
+    division,
+    visibility,
+    itemsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'collections', id), docData).catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `collections/${id}`),
+  );
+
+  const fresh = await getDoc(doc(db, 'collections', id)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${id}`),
+  );
+  return { collection: mapCollectionDoc(fresh.data() || docData, []) };
+}
+
+export async function updateCollection(collectionId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const colRef = doc(db, 'collections', collectionId);
+  const snap = await getDoc(colRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Collection not found', 404);
+  const existing = snap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.ownerUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the collection owner can update it.', 403);
+  }
+
+  const raw = (body || {}) as Record<string, unknown>;
+  const title = raw.title !== undefined ? String(raw.title).trim() : String(existing.title);
+  if (title.length < 2 || title.length > 100) {
+    throw new FirestoreApiError('Collection title must be 2 to 100 characters.', 400);
+  }
+  const description =
+    raw.description !== undefined ? String(raw.description).trim().slice(0, 400) : String(existing.description || '');
+  const division: CollectionDivision =
+    raw.division === 'entertainment' || raw.division === 'technology' || raw.division === 'all'
+      ? raw.division
+      : (existing.division as CollectionDivision) || 'all';
+  const visibility: CollectionVisibility =
+    raw.visibility === 'private' || raw.visibility === 'public'
+      ? raw.visibility
+      : (existing.visibility as CollectionVisibility) || 'public';
+
+  await updateDoc(colRef, {
+    title,
+    description,
+    division,
+    visibility,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `collections/${collectionId}`));
+
+  // Keep item visibility in sync if visibility changed
+  if (visibility !== existing.visibility) {
+    const itemsSnap = await getDocs(
+      query(collection(db, 'collectionItems'), where('ownerUid', '==', String(existing.ownerUid))),
+    ).catch(() => null);
+    if (itemsSnap) {
+      const batch = writeBatch(db);
+      let count = 0;
+      for (const d of itemsSnap.docs) {
+        if (String(d.data().collectionId) === collectionId) {
+          batch.update(d.ref, { visibility });
+          count += 1;
+        }
+      }
+      if (count > 0) await batch.commit().catch(() => {});
+    }
+  }
+
+  const updated = await getDoc(colRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`),
+  );
+  return { collection: mapCollectionDoc(updated.data()!) };
+}
+
+export async function deleteCollection(collectionId: string) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const colRef = doc(db, 'collections', collectionId);
+  const snap = await getDoc(colRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Collection not found', 404);
+  const existing = snap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.ownerUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the collection owner can delete it.', 403);
+  }
+
+  const itemsSnap = await getDocs(
+    query(collection(db, 'collectionItems'), where('ownerUid', '==', String(existing.ownerUid))),
+  ).catch(() => null);
+  const batch = writeBatch(db);
+  batch.delete(colRef);
+  if (itemsSnap) {
+    for (const d of itemsSnap.docs) {
+      if (String(d.data().collectionId) === collectionId) {
+        batch.delete(d.ref);
+      }
+    }
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `collections/${collectionId}`));
+  return { deleted: true };
+}
+
+export async function addCollectionItem(collectionId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const colRef = doc(db, 'collections', collectionId);
+  const colSnap = await getDoc(colRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`),
+  );
+  if (!colSnap.exists()) throw new FirestoreApiError('Collection not found', 404);
+  const colData = colSnap.data();
+  if (colData.ownerUid !== userRow.uid) {
+    throw new FirestoreApiError('Only the collection owner can add items.', 403);
+  }
+
+  const raw = (body || {}) as Record<string, unknown>;
+  const itemType: CollectionItemType = ['post', 'manga', 'project', 'link'].includes(
+    String(raw.itemType),
+  )
+    ? (String(raw.itemType) as CollectionItemType)
+    : 'link';
+  const title = String(raw.title || '').trim().slice(0, 160);
+  const url = String(raw.url || '').trim().slice(0, 600);
+  if (!title) throw new FirestoreApiError('Item title is required.', 400);
+  if (!isSafeCollectionItemUrl(url)) {
+    throw new FirestoreApiError('Provide a valid http(s) URL or internal path.', 400);
+  }
+
+  const itemId = newId('cit');
+  const itemDoc = {
+    id: itemId,
+    collectionId,
+    ownerUid: userRow.uid,
+    visibility: colData.visibility === 'private' ? 'private' : 'public',
+    itemType,
+    targetId: String(raw.targetId || '').trim().slice(0, 128),
+    title,
+    subtitle: String(raw.subtitle || '').trim().slice(0, 160),
+    url,
+    coverUrl: String(raw.coverUrl || '').trim().slice(0, 600),
+    note: String(raw.note || '').trim().slice(0, 240),
+    createdAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'collectionItems', itemId), itemDoc);
+  batch.update(colRef, {
+    itemsCount: Number(colData.itemsCount || 0) + 1,
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `collectionItems/${itemId}`),
+  );
+
+  const [freshCol, freshItem] = await Promise.all([
+    getDoc(colRef).catch(() => null),
+    getDoc(doc(db, 'collectionItems', itemId)).catch(() => null),
+  ]);
+
+  return {
+    item: mapCollectionItemDoc(freshItem?.data() || { ...itemDoc, createdAt: new Date().toISOString() }),
+    collection: mapCollectionDoc(freshCol?.data() || { ...colData, itemsCount: Number(colData.itemsCount || 0) + 1 }),
+  };
+}
+
+export async function removeCollectionItem(collectionId: string, itemId: string) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const colRef = doc(db, 'collections', collectionId);
+  const itemRef = doc(db, 'collectionItems', itemId);
+  const [colSnap, itemSnap] = await Promise.all([
+    getDoc(colRef).catch((e) => handleFirestoreError(e, OperationType.GET, `collections/${collectionId}`)),
+    getDoc(itemRef).catch((e) => handleFirestoreError(e, OperationType.GET, `collectionItems/${itemId}`)),
+  ]);
+  if (!colSnap.exists()) throw new FirestoreApiError('Collection not found', 404);
+  if (!itemSnap.exists() || itemSnap.data().collectionId !== collectionId) {
+    throw new FirestoreApiError('Collection item not found', 404);
+  }
+  const colData = colSnap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (colData.ownerUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the collection owner can remove items.', 403);
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(itemRef);
+  batch.update(colRef, {
+    itemsCount: Math.max(0, Number(colData.itemsCount || 1) - 1),
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.DELETE, `collectionItems/${itemId}`),
+  );
+
+  return { deleted: true };
+}
+
+// =========================================================================
+// Manga & Read Hub (Firestore-backed)
+// =========================================================================
+
+function slugifyTitle(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return base || 'series';
+}
+
+function mapMangaSeriesDoc(
+  data: DocumentData,
+  extra?: { isBookmarked?: boolean; lastChapterId?: string | null; lastPageIndex?: number },
+): MangaSeries {
+  return {
+    id: String(data.id),
+    slug: String(data.slug),
+    authorUid: String(data.authorUid),
+    authorUsername: String(data.authorUsername || 'creator'),
+    authorDisplayName: String(data.authorDisplayName || 'Creator'),
+    authorAvatarUrl: String(data.authorAvatarUrl || ''),
+    title: String(data.title || 'Untitled Series'),
+    alternativeTitles: Array.isArray(data.alternativeTitles) ? data.alternativeTitles.map(String) : [],
+    format: (data.format || 'Manga') as MangaFormat,
+    readingMode: (data.readingMode || 'vertical') as MangaReadingMode,
+    status: (data.status || 'Ongoing') as MangaSeriesStatus,
+    demographic: (data.demographic || 'None') as MangaDemographic,
+    authorCredit: String(data.authorCredit || ''),
+    artistCredit: String(data.artistCredit || ''),
+    releaseSchedule: (data.releaseSchedule || 'Weekly') as MangaReleaseSchedule,
+    publicationImprint: String(data.publicationImprint || ''),
+    language: String(data.language || 'English'),
+    licenseType: (data.licenseType || 'All Rights Reserved') as MangaLicenseType,
+    genres: Array.isArray(data.genres) ? data.genres.map(String) : [],
+    synopsis: String(data.synopsis || ''),
+    coverUrl: String(data.coverUrl || ''),
+    isMature: Boolean(data.isMature),
+    viewsCount: Number(data.viewsCount || 0),
+    likesCount: Number(data.likesCount || 0),
+    chaptersCount: Number(data.chaptersCount || 0),
+    avgRating: Number(data.avgRating || 0),
+    reviewsCount: Number(data.reviewsCount || 0),
+    isBookmarked: extra?.isBookmarked ?? false,
+    lastChapterId: extra?.lastChapterId ?? null,
+    lastPageIndex: extra?.lastPageIndex ?? 0,
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapMangaChapterDoc(data: DocumentData): MangaChapter {
+  const pages = Array.isArray(data.pages) ? data.pages.map(String) : [];
+  return {
+    id: String(data.id),
+    seriesId: String(data.seriesId),
+    volumeNumber: data.volumeNumber !== undefined && data.volumeNumber !== null ? Number(data.volumeNumber) : null,
+    chapterNumber: Number(data.chapterNumber || 1),
+    title: String(data.title || ''),
+    authorNote: String(data.authorNote || ''),
+    publishStatus: (data.publishStatus || 'published') as MangaChapterPublishStatus,
+    scheduledFor: toIsoOrNull(data.scheduledFor),
+    pages,
+    pageCount: Number(data.pageCount ?? pages.length),
+    viewsCount: Number(data.viewsCount || 0),
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapMangaReviewDoc(data: DocumentData): MangaSeriesReview {
+  return {
+    id: String(data.id),
+    seriesId: String(data.seriesId),
+    userUid: String(data.userUid),
+    username: String(data.username || 'reader'),
+    displayName: String(data.displayName || 'Aqua Reader'),
+    avatarUrl: String(data.avatarUrl || ''),
+    rating: Number(data.rating || 5),
+    body: String(data.body || ''),
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+function mapMangaChapterCommentDoc(data: DocumentData): MangaChapterComment {
+  return {
+    id: String(data.id),
+    seriesId: String(data.seriesId),
+    chapterId: String(data.chapterId),
+    userUid: String(data.userUid),
+    username: String(data.username || 'reader'),
+    displayName: String(data.displayName || 'Aqua Reader'),
+    avatarUrl: String(data.avatarUrl || ''),
+    body: String(data.body || ''),
+    createdAt: toIso(data.createdAt),
+  };
+}
+
+const MANGA_ALLOWED_STATUSES: string[] = ['Ongoing', 'Completed', 'Hiatus', 'One-Shot'];
+
+async function resolveMangaSeriesDoc(idOrSlug: string) {
+  const directRef = doc(db, 'mangaSeries', idOrSlug);
+  const directSnap = await getDoc(directRef).catch(() => null);
+  if (directSnap && directSnap.exists()) return directSnap;
+
+  const slugSnap = await getDocs(
+    query(
+      collection(db, 'mangaSeries'),
+      where('slug', '==', idOrSlug.toLowerCase()),
+      where('status', 'in', MANGA_ALLOWED_STATUSES),
+      limit(1),
+    ),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'mangaSeries'));
+  if (!slugSnap.empty) return slugSnap.docs[0];
+  throw new FirestoreApiError('Manga series not found', 404);
+}
+
+export async function listMangaSeries(params: URLSearchParams) {
+  const viewerUid = auth.currentUser?.uid || null;
+  const format = (params.get('format') || 'all').trim();
+  const status = (params.get('status') || 'all').trim();
+  const demographic = (params.get('demographic') || 'all').trim();
+  const sort = (params.get('sort') || 'recent').trim();
+  const qText = (params.get('q') || '').trim().toLowerCase();
+  const authorUid = (params.get('authorUid') || '').trim();
+  const bookmarkedOnly = params.get('bookmarked') === '1';
+
+  const statusQuery = MANGA_ALLOWED_STATUSES.includes(status)
+    ? query(collection(db, 'mangaSeries'), where('status', '==', status))
+    : query(collection(db, 'mangaSeries'), where('status', 'in', MANGA_ALLOWED_STATUSES));
+
+  const [seriesSnap, bmSnap, progSnap] = await Promise.all([
+    getDocs(statusQuery).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'mangaSeries'),
+    ),
+    viewerUid
+      ? getDocs(query(collection(db, 'mangaBookmarks'), where('uid', '==', viewerUid))).catch(() => null)
+      : Promise.resolve(null),
+    viewerUid
+      ? getDocs(query(collection(db, 'mangaProgress'), where('uid', '==', viewerUid))).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const bmSet = new Set<string>((bmSnap?.docs || []).map((d) => String(d.data().seriesId)));
+  const progMap = new Map<string, { lastChapterId: string | null; lastPageIndex: number }>();
+  for (const d of progSnap?.docs || []) {
+    const p = d.data();
+    progMap.set(String(p.seriesId), {
+      lastChapterId: p.chapterId ? String(p.chapterId) : null,
+      lastPageIndex: Number(p.pageIndex || 0),
+    });
+  }
+
+  let series = seriesSnap.docs
+    .map((d) => {
+      const data = d.data();
+      const sid = String(data.id);
+      const prog = progMap.get(sid);
+      return mapMangaSeriesDoc(data, {
+        isBookmarked: bmSet.has(sid),
+        lastChapterId: prog?.lastChapterId ?? null,
+        lastPageIndex: prog?.lastPageIndex ?? 0,
+      });
+    })
+    .filter((s) => {
+      if (format !== 'all' && s.format !== format) return false;
+      if (status !== 'all' && s.status !== status) return false;
+      if (demographic !== 'all' && (s.demographic || 'None') !== demographic) return false;
+      if (authorUid && s.authorUid !== authorUid) return false;
+      if (bookmarkedOnly && !s.isBookmarked) return false;
+      if (qText) {
+        const hay = [
+          s.title,
+          s.synopsis,
+          s.authorUsername,
+          s.authorDisplayName,
+          s.authorCredit || '',
+          s.artistCredit || '',
+          ...(s.genres || []),
+          ...(s.alternativeTitles || []),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(qText)) return false;
+      }
+      return true;
+    });
+
+  if (sort === 'popular') {
+    series.sort((a, b) => b.viewsCount + b.likesCount * 5 - (a.viewsCount + a.likesCount * 5));
+  } else if (sort === 'rating') {
+    series.sort((a, b) => (b.avgRating || 0) - (a.avgRating || 0) || b.viewsCount - a.viewsCount);
+  } else {
+    series.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  return { series: series.slice(0, 80) };
+}
+
+export async function getMangaSchedule(): Promise<MangaScheduleResponse> {
+  const viewerUid = auth.currentUser?.uid || null;
+  const [seriesSnap, chSnap, bmSnap, progSnap] = await Promise.all([
+    getDocs(
+      query(collection(db, 'mangaSeries'), where('status', 'in', MANGA_ALLOWED_STATUSES)),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'mangaSeries')),
+    getDocs(query(collection(db, 'mangaChapters'), where('publishStatus', '==', 'scheduled'))).catch(
+      () => null,
+    ),
+    viewerUid
+      ? getDocs(query(collection(db, 'mangaBookmarks'), where('uid', '==', viewerUid))).catch(() => null)
+      : Promise.resolve(null),
+    viewerUid
+      ? getDocs(query(collection(db, 'mangaProgress'), where('uid', '==', viewerUid))).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const seriesMap = new Map<string, MangaSeries>();
+  for (const d of seriesSnap?.docs || []) {
+    const s = mapMangaSeriesDoc(d.data());
+    seriesMap.set(s.id, s);
+  }
+
+  const ongoingSeries = Array.from(seriesMap.values())
+    .filter((s) => s.status === 'Ongoing')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 12);
+
+  const scheduledChapters = (chSnap?.docs || [])
+    .map((d) => mapMangaChapterDoc(d.data()))
+    .filter((ch) => ch.scheduledFor && seriesMap.has(ch.seriesId))
+    .map((ch) => {
+      const s = seriesMap.get(ch.seriesId)!;
+      return {
+        chapterId: ch.id,
+        seriesId: s.id,
+        seriesSlug: s.slug,
+        seriesTitle: s.title,
+        seriesCoverUrl: s.coverUrl,
+        seriesFormat: s.format,
+        chapterNumber: ch.chapterNumber,
+        volumeNumber: ch.volumeNumber ?? null,
+        title: ch.title,
+        scheduledFor: ch.scheduledFor!,
+        authorUsername: s.authorUsername,
+      };
+    })
+    .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor))
+    .slice(0, 20);
+
+  let readerProgress: MangaScheduleResponse['readerProgress'] = null;
+  if (viewerUid) {
+    const recentProgress = (progSnap?.docs || [])
+      .map((d) => d.data())
+      .filter((p) => seriesMap.has(String(p.seriesId)))
+      .map((p) => {
+        const s = seriesMap.get(String(p.seriesId))!;
+        return {
+          seriesId: s.id,
+          seriesSlug: s.slug,
+          seriesTitle: s.title,
+          seriesCoverUrl: s.coverUrl,
+          seriesFormat: s.format,
+          lastChapterId: String(p.chapterId || ''),
+          lastPageIndex: Number(p.pageIndex || 0),
+          chaptersCount: s.chaptersCount,
+          updatedAt: toIso(p.updatedAt),
+        };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 12);
+
+    readerProgress = {
+      bookmarkedCount: bmSnap?.size || 0,
+      inProgressCount: progSnap?.size || 0,
+      recentProgress,
+    };
+  }
+
+  return { scheduledChapters, ongoingSeries, readerProgress };
+}
+
+export async function getMangaPublisherAnalytics(): Promise<{ analytics: MangaPublisherAnalytics }> {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const [seriesSnap, chSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'mangaSeries'),
+        where('authorUid', '==', userRow.uid),
+        where('status', 'in', MANGA_ALLOWED_STATUSES),
+      ),
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'mangaSeries')),
+    getDocs(query(collection(db, 'mangaChapters'), where('authorUid', '==', userRow.uid))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'mangaChapters'),
+    ),
+  ]);
+
+  const seriesList = seriesSnap.docs.map((d) => mapMangaSeriesDoc(d.data()));
+  const chaptersBySeries = new Map<string, MangaChapter[]>();
+  for (const d of chSnap.docs) {
+    const ch = mapMangaChapterDoc(d.data());
+    const arr = chaptersBySeries.get(ch.seriesId) || [];
+    arr.push(ch);
+    chaptersBySeries.set(ch.seriesId, arr);
+  }
+
+  let totalChapters = 0;
+  let publishedChapters = 0;
+  let draftChapters = 0;
+  let scheduledChapters = 0;
+  let totalViews = 0;
+  let totalBookmarks = 0;
+  let totalReviews = 0;
+  let weightedRating = 0;
+
+  const seriesBreakdown = seriesList.map((s) => {
+    const chs = chaptersBySeries.get(s.id) || [];
+    const pubCount = chs.filter((c) => (c.publishStatus || 'published') === 'published').length;
+    const draftCount = chs.filter((c) => c.publishStatus === 'draft').length;
+    const schedCount = chs.filter((c) => c.publishStatus === 'scheduled').length;
+    totalChapters += chs.length;
+    publishedChapters += pubCount;
+    draftChapters += draftCount;
+    scheduledChapters += schedCount;
+    totalViews += s.viewsCount;
+    totalBookmarks += s.likesCount;
+    totalReviews += s.reviewsCount || 0;
+    weightedRating += (s.avgRating || 0) * (s.reviewsCount || 0);
+    return {
+      id: s.id,
+      slug: s.slug,
+      title: s.title,
+      format: s.format,
+      status: s.status,
+      releaseSchedule: s.releaseSchedule || 'Weekly',
+      publishedChapters: pubCount,
+      draftChapters: draftCount,
+      scheduledChapters: schedCount,
+      viewsCount: s.viewsCount,
+      likesCount: s.likesCount,
+      avgRating: s.avgRating || 0,
+      reviewsCount: s.reviewsCount || 0,
+      updatedAt: s.updatedAt,
+    };
+  });
+
+  return {
+    analytics: {
+      totalSeries: seriesList.length,
+      totalChapters,
+      publishedChapters,
+      draftChapters,
+      scheduledChapters,
+      totalViews,
+      totalBookmarks,
+      avgRating: totalReviews > 0 ? Number((weightedRating / totalReviews).toFixed(2)) : 0,
+      totalReviews,
+      seriesBreakdown,
+    },
+  };
+}
+
+export async function getMangaDetail(idOrSlug: string) {
+  const viewerUid = auth.currentUser?.uid || null;
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  const seriesId = String(seriesData.id || seriesSnap.id);
+  const isOwner = Boolean(viewerUid && seriesData.authorUid === viewerUid);
+
+  const [pubChSnap, ownChSnap, reviewsSnap, bmSnap, progSnap] = await Promise.all([
+    getDocs(query(collection(db, 'mangaChapters'), where('publishStatus', '==', 'published'))).catch(() => null),
+    isOwner
+      ? getDocs(query(collection(db, 'mangaChapters'), where('authorUid', '==', viewerUid))).catch(() => null)
+      : Promise.resolve(null),
+    getDocs(
+      query(
+        collection(db, 'mangaReviews'),
+        where('seriesId', '==', seriesId),
+        where('rating', '>=', 1),
+        where('rating', '<=', 10),
+      ),
+    ).catch(() => null),
+    viewerUid ? getDoc(doc(db, 'mangaBookmarks', `${seriesId}_${viewerUid}`)).catch(() => null) : Promise.resolve(null),
+    viewerUid ? getDoc(doc(db, 'mangaProgress', `${seriesId}_${viewerUid}`)).catch(() => null) : Promise.resolve(null),
+  ]);
+
+  const chapterMap = new Map<string, MangaChapter>();
+  for (const d of pubChSnap?.docs || []) {
+    const ch = mapMangaChapterDoc(d.data());
+    if (ch.seriesId === seriesId) chapterMap.set(ch.id, ch);
+  }
+  for (const d of ownChSnap?.docs || []) {
+    const ch = mapMangaChapterDoc(d.data());
+    if (ch.seriesId === seriesId) chapterMap.set(ch.id, ch);
+  }
+
+  const chapters = Array.from(chapterMap.values()).sort(
+    (a, b) => a.chapterNumber - b.chapterNumber || a.createdAt.localeCompare(b.createdAt),
+  );
+  const reviews = (reviewsSnap?.docs || [])
+    .map((d) => mapMangaReviewDoc(d.data()))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  const series = mapMangaSeriesDoc(seriesData, {
+    isBookmarked: Boolean(bmSnap?.exists()),
+    lastChapterId: progSnap?.exists() ? String(progSnap.data()?.chapterId || '') || null : null,
+    lastPageIndex: progSnap?.exists() ? Number(progSnap.data()?.pageIndex || 0) : 0,
+  });
+
+  return { series, chapters, reviews };
+}
+
+export async function createMangaSeries(body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const raw = (body || {}) as Record<string, unknown>;
+  const title = String(raw.title || '').trim();
+  const synopsis = String(raw.synopsis || '').trim();
+  if (title.length < 2 || title.length > 120) {
+    throw new FirestoreApiError('Series title must be 2 to 120 characters.', 400);
+  }
+  if (synopsis.length < 10) {
+    throw new FirestoreApiError('Synopsis must be at least 10 characters.', 400);
+  }
+
+  const id = newId('mng');
+  const baseSlug = slugifyTitle(title);
+  const existingSlugSnap = await getDocs(
+    query(
+      collection(db, 'mangaSeries'),
+      where('slug', '==', baseSlug),
+      where('status', 'in', MANGA_ALLOWED_STATUSES),
+      limit(1),
+    ),
+  ).catch(() => null);
+  const slug = existingSlugSnap && !existingSlugSnap.empty ? `${baseSlug}-${id.slice(-4)}` : baseSlug;
+
+  const seriesDoc = {
+    id,
+    slug,
+    authorUid: userRow.uid,
+    authorUsername: String(userRow.username || 'creator'),
+    authorDisplayName: String(userRow.displayName || 'Creator'),
+    authorAvatarUrl: String(userRow.avatarUrl || ''),
+    title,
+    alternativeTitles: Array.isArray(raw.alternativeTitles)
+      ? raw.alternativeTitles.map((t) => String(t).trim()).filter(Boolean).slice(0, 8)
+      : [],
+    format: String(raw.format || 'Manga'),
+    readingMode: String(raw.readingMode || 'vertical'),
+    status: String(raw.status || 'Ongoing'),
+    demographic: String(raw.demographic || 'None'),
+    authorCredit: String(raw.authorCredit || '').trim().slice(0, 80),
+    artistCredit: String(raw.artistCredit || '').trim().slice(0, 80),
+    releaseSchedule: String(raw.releaseSchedule || 'Weekly'),
+    publicationImprint: String(raw.publicationImprint || '').trim().slice(0, 80),
+    language: String(raw.language || 'English').trim().slice(0, 40),
+    licenseType: String(raw.licenseType || 'All Rights Reserved'),
+    genres: Array.isArray(raw.genres)
+      ? raw.genres.map((g) => String(g).trim()).filter(Boolean).slice(0, 10)
+      : [],
+    synopsis: synopsis.slice(0, 4000),
+    coverUrl: String(raw.coverUrl || '').trim().slice(0, 600),
+    isMature: Boolean(raw.isMature),
+    viewsCount: 0,
+    likesCount: 0,
+    chaptersCount: 0,
+    avgRating: 0,
+    reviewsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'mangaSeries', id), seriesDoc).catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `mangaSeries/${id}`),
+  );
+  const fresh = await getDoc(doc(db, 'mangaSeries', id)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaSeries/${id}`),
+  );
+  return { series: mapMangaSeriesDoc(fresh.data() || seriesDoc) };
+}
+
+export async function updateMangaSeries(idOrSlug: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const snap = await resolveMangaSeriesDoc(idOrSlug);
+  const existing = snap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.authorUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the series creator can edit this series.', 403);
+  }
+
+  const raw = (body || {}) as Record<string, unknown>;
+  const patch: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (raw.title !== undefined) {
+    const t = String(raw.title).trim();
+    if (t.length < 2 || t.length > 120) throw new FirestoreApiError('Invalid series title.', 400);
+    patch.title = t;
+  }
+  if (raw.synopsis !== undefined) patch.synopsis = String(raw.synopsis).trim().slice(0, 4000);
+  if (raw.format !== undefined) patch.format = String(raw.format);
+  if (raw.readingMode !== undefined) patch.readingMode = String(raw.readingMode);
+  if (raw.status !== undefined) patch.status = String(raw.status);
+  if (raw.demographic !== undefined) patch.demographic = String(raw.demographic);
+  if (raw.authorCredit !== undefined) patch.authorCredit = String(raw.authorCredit).trim().slice(0, 80);
+  if (raw.artistCredit !== undefined) patch.artistCredit = String(raw.artistCredit).trim().slice(0, 80);
+  if (raw.releaseSchedule !== undefined) patch.releaseSchedule = String(raw.releaseSchedule);
+  if (raw.publicationImprint !== undefined) patch.publicationImprint = String(raw.publicationImprint).trim().slice(0, 80);
+  if (raw.language !== undefined) patch.language = String(raw.language).trim().slice(0, 40);
+  if (raw.licenseType !== undefined) patch.licenseType = String(raw.licenseType);
+  if (raw.coverUrl !== undefined) patch.coverUrl = String(raw.coverUrl).trim().slice(0, 600);
+  if (raw.isMature !== undefined) patch.isMature = Boolean(raw.isMature);
+  if (Array.isArray(raw.genres)) {
+    patch.genres = raw.genres.map((g) => String(g).trim()).filter(Boolean).slice(0, 10);
+  }
+  if (Array.isArray(raw.alternativeTitles)) {
+    patch.alternativeTitles = raw.alternativeTitles.map((t) => String(t).trim()).filter(Boolean).slice(0, 8);
+  }
+
+  await updateDoc(snap.ref, patch).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `mangaSeries/${snap.id}`),
+  );
+  const fresh = await getDoc(snap.ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaSeries/${snap.id}`),
+  );
+  return { series: mapMangaSeriesDoc(fresh.data()!) };
+}
+
+export async function deleteMangaSeries(idOrSlug: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const snap = await resolveMangaSeriesDoc(idOrSlug);
+  const existing = snap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.authorUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the series creator can delete this series.', 403);
+  }
+
+  const chSnap = await getDocs(
+    query(collection(db, 'mangaChapters'), where('authorUid', '==', String(existing.authorUid))),
+  ).catch(() => null);
+  const batch = writeBatch(db);
+  batch.delete(snap.ref);
+  for (const d of chSnap?.docs || []) {
+    if (String(d.data().seriesId) === String(existing.id || snap.id)) {
+      batch.delete(d.ref);
+    }
+  }
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.DELETE, `mangaSeries/${snap.id}`),
+  );
+  return { deleted: true };
+}
+
+export async function createMangaChapter(idOrSlug: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  if (seriesData.authorUid !== userRow.uid) {
+    const isAdmin = await isCurrentUserAdmin();
+    if (!isAdmin) throw new FirestoreApiError('Only the series creator can upload chapters.', 403);
+  }
+
+  const raw = (body || {}) as Record<string, unknown>;
+  const pages = Array.isArray(raw.pages) ? raw.pages.map((p) => String(p).trim()).filter(Boolean) : [];
+  if (pages.length === 0) {
+    throw new FirestoreApiError('At least one chapter page image is required.', 400);
+  }
+  const chapterNumber = Number(raw.chapterNumber || 1);
+  const volumeNumber = raw.volumeNumber !== undefined && raw.volumeNumber !== null && raw.volumeNumber !== '' ? Number(raw.volumeNumber) : null;
+  const publishStatus: MangaChapterPublishStatus =
+    raw.publishStatus === 'draft' || raw.publishStatus === 'scheduled' ? raw.publishStatus : 'published';
+  const chId = newId('chp');
+
+  const chDoc = {
+    id: chId,
+    seriesId: String(seriesData.id || seriesSnap.id),
+    authorUid: String(seriesData.authorUid),
+    volumeNumber,
+    chapterNumber,
+    title: String(raw.title || `Chapter ${chapterNumber}`).trim().slice(0, 140),
+    authorNote: String(raw.authorNote || '').trim().slice(0, 1000),
+    publishStatus,
+    scheduledFor: raw.scheduledFor ? String(raw.scheduledFor) : null,
+    pages: pages.slice(0, 120),
+    pageCount: Math.min(120, pages.length),
+    viewsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'mangaChapters', chId), chDoc);
+  batch.update(seriesSnap.ref, {
+    chaptersCount: Number(seriesData.chaptersCount || 0) + (publishStatus === 'published' ? 1 : 0),
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `mangaChapters/${chId}`),
+  );
+  const fresh = await getDoc(doc(db, 'mangaChapters', chId)).catch(() => null);
+  return { chapter: mapMangaChapterDoc(fresh?.data() || chDoc) };
+}
+
+export async function getMangaChapter(idOrSlug: string, chapterId: string) {
+  const viewerUid = auth.currentUser?.uid || null;
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  const chRef = doc(db, 'mangaChapters', chapterId);
+  const chSnap = await getDoc(chRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaChapters/${chapterId}`),
+  );
+  if (!chSnap.exists() || String(chSnap.data().seriesId) !== String(seriesData.id || seriesSnap.id)) {
+    throw new FirestoreApiError('Chapter not found', 404);
+  }
+  const chData = chSnap.data();
+  if (chData.publishStatus !== 'published' && chData.authorUid !== viewerUid) {
+    const isAdmin = viewerUid ? await isCurrentUserAdmin() : false;
+    if (!isAdmin) throw new FirestoreApiError('This chapter is not published yet.', 403);
+  }
+
+  // Increment views best-effort
+  const nextChViews = Number(chData.viewsCount || 0) + 1;
+  const nextSeriesViews = Number(seriesData.viewsCount || 0) + 1;
+  void updateDoc(chRef, { viewsCount: nextChViews, updatedAt: serverTimestamp() }).catch(() => {});
+  void updateDoc(seriesSnap.ref, { viewsCount: nextSeriesViews, updatedAt: serverTimestamp() }).catch(() => {});
+
+  return {
+    series: mapMangaSeriesDoc(seriesData),
+    chapter: mapMangaChapterDoc({ ...chData, viewsCount: nextChViews }),
+  };
+}
+
+export async function updateMangaChapter(idOrSlug: string, chapterId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  const chRef = doc(db, 'mangaChapters', chapterId);
+  const chSnap = await getDoc(chRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaChapters/${chapterId}`),
+  );
+  if (!chSnap.exists()) throw new FirestoreApiError('Chapter not found', 404);
+  const existing = chSnap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.authorUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the series creator can update chapters.', 403);
+  }
+
+  const raw = (body || {}) as Record<string, unknown>;
+  const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (raw.title !== undefined) patch.title = String(raw.title).trim().slice(0, 140);
+  if (raw.authorNote !== undefined) patch.authorNote = String(raw.authorNote).trim().slice(0, 1000);
+  if (raw.chapterNumber !== undefined) patch.chapterNumber = Number(raw.chapterNumber);
+  if (raw.volumeNumber !== undefined) {
+    patch.volumeNumber = raw.volumeNumber === null || raw.volumeNumber === '' ? null : Number(raw.volumeNumber);
+  }
+  if (raw.publishStatus !== undefined) {
+    patch.publishStatus =
+      raw.publishStatus === 'draft' || raw.publishStatus === 'scheduled' ? raw.publishStatus : 'published';
+  }
+  if (raw.scheduledFor !== undefined) {
+    patch.scheduledFor = raw.scheduledFor ? String(raw.scheduledFor) : null;
+  }
+  if (Array.isArray(raw.pages) && raw.pages.length > 0) {
+    const cleanPages = raw.pages.map((p) => String(p).trim()).filter(Boolean).slice(0, 120);
+    patch.pages = cleanPages;
+    patch.pageCount = cleanPages.length;
+  }
+
+  const batch = writeBatch(db);
+  batch.update(chRef, patch);
+  if (patch.publishStatus && patch.publishStatus !== existing.publishStatus) {
+    const delta =
+      patch.publishStatus === 'published' && existing.publishStatus !== 'published'
+        ? 1
+        : patch.publishStatus !== 'published' && existing.publishStatus === 'published'
+          ? -1
+          : 0;
+    if (delta !== 0) {
+      batch.update(seriesSnap.ref, {
+        chaptersCount: Math.max(0, Number(seriesData.chaptersCount || 0) + delta),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `mangaChapters/${chapterId}`));
+  const fresh = await getDoc(chRef).catch(() => null);
+  return { chapter: mapMangaChapterDoc(fresh?.data() || { ...existing, ...patch }) };
+}
+
+export async function deleteMangaChapter(idOrSlug: string, chapterId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  const chRef = doc(db, 'mangaChapters', chapterId);
+  const chSnap = await getDoc(chRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaChapters/${chapterId}`),
+  );
+  if (!chSnap.exists()) throw new FirestoreApiError('Chapter not found', 404);
+  const existing = chSnap.data();
+  const isAdmin = await isCurrentUserAdmin();
+  if (existing.authorUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Only the series creator can delete chapters.', 403);
+  }
+
+  const batch = writeBatch(db);
+  batch.delete(chRef);
+  if ((existing.publishStatus || 'published') === 'published') {
+    batch.update(seriesSnap.ref, {
+      chaptersCount: Math.max(0, Number(seriesData.chaptersCount || 1) - 1),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, `mangaChapters/${chapterId}`));
+  return { deleted: true };
+}
+
+async function recalculateMangaRating(seriesRef: ReturnType<typeof doc>, seriesId: string) {
+  const revSnap = await getDocs(
+    query(
+      collection(db, 'mangaReviews'),
+      where('seriesId', '==', seriesId),
+      where('rating', '>=', 1),
+      where('rating', '<=', 10),
+    ),
+  ).catch(() => null);
+  if (!revSnap) return;
+  const ratings = revSnap.docs.map((d) => Number(d.data().rating || 0)).filter((r) => r >= 1 && r <= 10);
+  const reviewsCount = ratings.length;
+  const avgRating =
+    reviewsCount > 0 ? Number((ratings.reduce((a, b) => a + b, 0) / reviewsCount).toFixed(2)) : 0;
+  await updateDoc(seriesRef, {
+    reviewsCount,
+    avgRating,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+}
+
+export async function upsertMangaReview(idOrSlug: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesId = String(seriesSnap.data().id || seriesSnap.id);
+  const raw = (body || {}) as Record<string, unknown>;
+  const rating = Math.min(10, Math.max(1, Math.round(Number(raw.rating || 5))));
+  const reviewBody = String(raw.body || '').trim().slice(0, 2000);
+  if (!reviewBody) throw new FirestoreApiError('Review text is required.', 400);
+
+  const revId = `${seriesId}_${userRow.uid}`;
+  const revRef = doc(db, 'mangaReviews', revId);
+  const existing = await getDoc(revRef).catch(() => null);
+
+  const revDoc = {
+    id: revId,
+    seriesId,
+    userUid: userRow.uid,
+    username: String(userRow.username || 'reader'),
+    displayName: String(userRow.displayName || 'Aqua Reader'),
+    avatarUrl: String(userRow.avatarUrl || ''),
+    rating,
+    body: reviewBody,
+    createdAt: existing?.exists() ? existing.data()!.createdAt : serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(revRef, revDoc).catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `mangaReviews/${revId}`),
+  );
+  await recalculateMangaRating(seriesSnap.ref, seriesId);
+  const fresh = await getDoc(revRef).catch(() => null);
+  return { review: mapMangaReviewDoc(fresh?.data() || revDoc) };
+}
+
+export async function deleteMangaReview(idOrSlug: string, reviewId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesId = String(seriesSnap.data().id || seriesSnap.id);
+  const revRef = doc(db, 'mangaReviews', reviewId);
+  const revSnap = await getDoc(revRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaReviews/${reviewId}`),
+  );
+  if (!revSnap.exists()) throw new FirestoreApiError('Review not found', 404);
+  const isAdmin = await isCurrentUserAdmin();
+  if (revSnap.data().userUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Not allowed to delete this review.', 403);
+  }
+  await deleteDoc(revRef).catch((e) =>
+    handleFirestoreError(e, OperationType.DELETE, `mangaReviews/${reviewId}`),
+  );
+  await recalculateMangaRating(seriesSnap.ref, seriesId);
+  return { deleted: true };
+}
+
+export async function listMangaChapterComments(idOrSlug: string, chapterId: string) {
+  await resolveMangaSeriesDoc(idOrSlug);
+  const snap = await getDocs(
+    query(collection(db, 'mangaChapterComments'), where('chapterId', '==', chapterId)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'mangaChapterComments'));
+  const comments = snap.docs
+    .map((d) => mapMangaChapterCommentDoc(d.data()))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { comments };
+}
+
+export async function createMangaChapterComment(idOrSlug: string, chapterId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesId = String(seriesSnap.data().id || seriesSnap.id);
+  const text = String((body as any)?.body || '').trim().slice(0, 2000);
+  if (!text) throw new FirestoreApiError('Comment cannot be empty.', 400);
+
+  const commentId = newId('mcc');
+  const commentDoc = {
+    id: commentId,
+    seriesId,
+    chapterId,
+    userUid: userRow.uid,
+    username: String(userRow.username || 'reader'),
+    displayName: String(userRow.displayName || 'Aqua Reader'),
+    avatarUrl: String(userRow.avatarUrl || ''),
+    body: text,
+    createdAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'mangaChapterComments', commentId), commentDoc).catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `mangaChapterComments/${commentId}`),
+  );
+  const fresh = await getDoc(doc(db, 'mangaChapterComments', commentId)).catch(() => null);
+  return { comment: mapMangaChapterCommentDoc(fresh?.data() || commentDoc) };
+}
+
+export async function deleteMangaChapterComment(_idOrSlug: string, _chapterId: string, commentId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const ref = doc(db, 'mangaChapterComments', commentId);
+  const snap = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaChapterComments/${commentId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Comment not found', 404);
+  const isAdmin = await isCurrentUserAdmin();
+  if (snap.data().userUid !== userRow.uid && !isAdmin) {
+    throw new FirestoreApiError('Not allowed to delete this comment.', 403);
+  }
+  await deleteDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.DELETE, `mangaChapterComments/${commentId}`),
+  );
+  return { deleted: true };
+}
+
+export async function toggleMangaBookmark(idOrSlug: string) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesData = seriesSnap.data();
+  const seriesId = String(seriesData.id || seriesSnap.id);
+  const bmId = `${seriesId}_${userRow.uid}`;
+  const bmRef = doc(db, 'mangaBookmarks', bmId);
+  const bmSnap = await getDoc(bmRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `mangaBookmarks/${bmId}`),
+  );
+
+  const batch = writeBatch(db);
+  if (bmSnap.exists()) {
+    const nextLikes = Math.max(0, Number(seriesData.likesCount || 1) - 1);
+    batch.delete(bmRef);
+    batch.update(seriesSnap.ref, { likesCount: nextLikes, updatedAt: serverTimestamp() });
+    await batch.commit().catch((e) =>
+      handleFirestoreError(e, OperationType.DELETE, `mangaBookmarks/${bmId}`),
+    );
+    return { bookmarked: false, likesCount: nextLikes };
+  }
+
+  const nextLikes = Number(seriesData.likesCount || 0) + 1;
+  batch.set(bmRef, {
+    id: bmId,
+    seriesId,
+    uid: userRow.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.update(seriesSnap.ref, { likesCount: nextLikes, updatedAt: serverTimestamp() });
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.CREATE, `mangaBookmarks/${bmId}`),
+  );
+  return { bookmarked: true, likesCount: nextLikes };
+}
+
+export async function saveMangaProgress(idOrSlug: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  const seriesSnap = await resolveMangaSeriesDoc(idOrSlug);
+  const seriesId = String(seriesSnap.data().id || seriesSnap.id);
+  const raw = (body || {}) as { chapterId?: string; pageIndex?: number };
+  const chapterId = String(raw.chapterId || '').trim();
+  const pageIndex = Math.max(0, Math.round(Number(raw.pageIndex || 0)));
+  if (!chapterId) throw new FirestoreApiError('chapterId is required.', 400);
+
+  const progId = `${seriesId}_${userRow.uid}`;
+  await setDoc(doc(db, 'mangaProgress', progId), {
+    id: progId,
+    seriesId,
+    uid: userRow.uid,
+    chapterId,
+    pageIndex,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.WRITE, `mangaProgress/${progId}`));
+
+  return { ok: true, chapterId, pageIndex };
+}
+
+// =========================================================================
+// Newsletter Subscriptions (Firestore-backed)
+// =========================================================================
+
+function mapNewsletterDoc(data: DocumentData): NewsletterSubscription {
+  const topicsRaw = Array.isArray(data.topics) ? data.topics.map(String) : ['community', 'developer', 'manga'];
+  const validTopics = topicsRaw.filter((t): t is NewsletterTopic =>
+    t === 'community' || t === 'developer' || t === 'manga',
+  );
+  return {
+    id: String(data.id),
+    email: String(data.email),
+    topics: validTopics.length > 0 ? validTopics : ['community'],
+    frequency:
+      data.frequency === 'daily' || data.frequency === 'releases' ? data.frequency : 'weekly',
+    status: data.status === 'unsubscribed' ? 'unsubscribed' : 'active',
+    createdAt: toIso(data.createdAt),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+export async function getNewsletterStatus(): Promise<{ subscription: NewsletterSubscription | null }> {
+  const u = auth.currentUser;
+  if (!u) return { subscription: null };
+  const subId = `sub_${u.uid}`;
+  const snap = await getDoc(doc(db, 'newsletterSubscriptions', subId)).catch(() => null);
+  if (!snap || !snap.exists()) return { subscription: null };
+  return { subscription: mapNewsletterDoc(snap.data()) };
+}
+
+export async function subscribeNewsletter(body: unknown) {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const raw = (body || {}) as { email?: string; topics?: unknown[]; frequency?: string };
+  const email = String(raw.email || u.email || '').trim().toLowerCase().slice(0, 254);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new FirestoreApiError('Please enter a valid email address.', 400);
+  }
+  const topics = Array.isArray(raw.topics)
+    ? raw.topics
+        .map(String)
+        .filter((t): t is NewsletterTopic => t === 'community' || t === 'developer' || t === 'manga')
+    : (['community', 'developer', 'manga'] as NewsletterTopic[]);
+  const frequency =
+    raw.frequency === 'daily' || raw.frequency === 'releases' ? raw.frequency : 'weekly';
+
+  const subId = `sub_${u.uid}`;
+  const ref = doc(db, 'newsletterSubscriptions', subId);
+  const existing = await getDoc(ref).catch(() => null);
+  const reactivated = Boolean(existing?.exists() && existing.data()?.status === 'unsubscribed');
+
+  const payload = {
+    id: subId,
+    uid: u.uid,
+    email,
+    topics: topics.length > 0 ? topics : ['community'],
+    frequency,
+    status: 'active',
+    createdAt: existing?.exists() ? existing.data()!.createdAt : serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(ref, payload).catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `newsletterSubscriptions/${subId}`),
+  );
+  const fresh = await getDoc(ref).catch(() => null);
+  return {
+    subscription: mapNewsletterDoc(fresh?.data() || payload),
+    reactivated,
+  };
+}
+
+export async function unsubscribeNewsletter() {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const subId = `sub_${u.uid}`;
+  const ref = doc(db, 'newsletterSubscriptions', subId);
+  const existing = await getDoc(ref).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `newsletterSubscriptions/${subId}`),
+  );
+  if (!existing.exists()) {
+    throw new FirestoreApiError('Subscription not found.', 404);
+  }
+  await updateDoc(ref, {
+    status: 'unsubscribed',
+    updatedAt: serverTimestamp(),
+  }).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `newsletterSubscriptions/${subId}`),
+  );
+  const fresh = await getDoc(ref).catch(() => null);
+  return {
+    subscription: mapNewsletterDoc(fresh?.data() || { ...existing.data(), status: 'unsubscribed' }),
+  };
+}
+
+// =========================================================================
+// Daily Check-In Streak & Creator Bonus Rewards
+// =========================================================================
+
+function getUtcDateKey(date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function shiftUtcDateKey(dateKey: string, deltaDays: number): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatUtcShortDay(dateKey: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  return dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).slice(0, 2);
+}
+
+function computeCheckInReward(nextStreak: number, isVerifiedCreator: boolean): {
+  baseRewardRep: number;
+  streakBonusRep: number;
+  creatorBonusRep: number;
+  totalRep: number;
+} {
+  const baseRewardRep = 5;
+  let streakBonusRep = 0;
+  if (nextStreak > 0 && nextStreak % 7 === 0) {
+    streakBonusRep = 10;
+  } else if (nextStreak >= 7) {
+    streakBonusRep = 5;
+  } else if (nextStreak >= 3) {
+    streakBonusRep = 3;
+  }
+  const creatorBonusRep = isVerifiedCreator ? 5 : 0;
+  const totalRep = Math.min(20, baseRewardRep + streakBonusRep + creatorBonusRep);
+  return {
+    baseRewardRep,
+    streakBonusRep,
+    creatorBonusRep,
+    totalRep,
+  };
+}
+
+function buildDailyCheckInSummary(params: {
+  uid: string;
+  isVerifiedCreator: boolean;
+  data: DocumentData | null;
+  todayKey: string;
+}): DailyCheckInSummary {
+  const yesterdayKey = shiftUtcDateKey(params.todayKey, -1);
+  const rawLastDate = params.data?.lastCheckInDate ? String(params.data.lastCheckInDate) : null;
+  const checkedInToday = rawLastDate === params.todayKey;
+  const isStreakAlive = checkedInToday || rawLastDate === yesterdayKey;
+
+  const storedStreak = Math.max(0, Number(params.data?.currentStreak || 0));
+  const currentStreak = isStreakAlive ? storedStreak : 0;
+  const longestStreak = Math.max(currentStreak, Number(params.data?.longestStreak || 0));
+  const totalCheckIns = Math.max(0, Number(params.data?.totalCheckIns || 0));
+  const totalBonusRep = Math.max(0, Number(params.data?.totalBonusRep || 0));
+  const recentDates = Array.isArray(params.data?.recentDates)
+    ? params.data!.recentDates.map(String)
+    : [];
+
+  const targetStreak = checkedInToday ? currentStreak + 1 : currentStreak + 1;
+  const reward = computeCheckInReward(targetStreak, params.isVerifiedCreator);
+  const recentSet = new Set(recentDates);
+
+  const weekDays: DailyCheckInDay[] = [];
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const key = shiftUtcDateKey(params.todayKey, offset);
+    weekDays.push({
+      date: key,
+      label: formatUtcShortDay(key),
+      completed: recentSet.has(key),
+      isToday: offset === 0,
+    });
+  }
+
+  return {
+    uid: params.uid,
+    currentStreak,
+    longestStreak,
+    totalCheckIns,
+    totalBonusRep,
+    lastCheckInDate: rawLastDate,
+    recentDates,
+    checkedInToday,
+    baseRewardRep: reward.baseRewardRep,
+    streakBonusRep: reward.streakBonusRep,
+    creatorBonusRep: reward.creatorBonusRep,
+    nextRewardRep: reward.totalRep,
+    weekDays,
+  };
+}
+
+export async function getDailyCheckInStatus(): Promise<{ checkIn: DailyCheckInSummary }> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const todayKey = getUtcDateKey();
+
+  const [userSnap, checkInSnap] = await Promise.all([
+    getDoc(doc(db, 'users', u.uid)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
+    ),
+    getDoc(doc(db, 'dailyCheckIns', u.uid)).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `dailyCheckIns/${u.uid}`),
+    ),
+  ]);
+
+  const userData = userSnap.exists() ? userSnap.data() : {};
+  const isVerifiedCreator =
+    Boolean(userData?.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(u.uid);
+
+  return {
+    checkIn: buildDailyCheckInSummary({
+      uid: u.uid,
+      isVerifiedCreator,
+      data: checkInSnap.exists() ? checkInSnap.data() : null,
+      todayKey,
+    }),
+  };
+}
+
+export async function claimDailyCheckIn(): Promise<{
+  checkIn: DailyCheckInSummary;
+  earnedRep: number;
+  newReputation: number;
+}> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const todayKey = getUtcDateKey();
+  const yesterdayKey = shiftUtcDateKey(todayKey, -1);
+
+  const userRef = doc(db, 'users', u.uid);
+  const checkInRef = doc(db, 'dailyCheckIns', u.uid);
+
+  const [userSnap, checkInSnap] = await Promise.all([
+    getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
+    getDoc(checkInRef).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `dailyCheckIns/${u.uid}`),
+    ),
+  ]);
+
+  if (!userSnap.exists()) {
+    throw new FirestoreApiError('Account profile not initialized.', 401);
+  }
+  const userData = userSnap.data();
+  if (userData.isSuspended) {
+    throw new FirestoreApiError('Your account is currently suspended.', 403);
+  }
+
+  const existing = checkInSnap.exists() ? checkInSnap.data() : null;
+  if (existing && String(existing.lastCheckInDate) === todayKey) {
+    throw new FirestoreApiError("You have already claimed today's daily check-in reward.", 409);
+  }
+
+  const prevStreak = Math.max(0, Number(existing?.currentStreak || 0));
+  const continued = existing && String(existing.lastCheckInDate) === yesterdayKey;
+  const nextStreak = continued ? prevStreak + 1 : 1;
+  const longestStreak = Math.max(nextStreak, Number(existing?.longestStreak || 0));
+  const totalCheckIns = Number(existing?.totalCheckIns || 0) + 1;
+
+  const isVerifiedCreator =
+    Boolean(userData.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(u.uid);
+  const reward = computeCheckInReward(nextStreak, isVerifiedCreator);
+
+  const prevRecent = Array.isArray(existing?.recentDates)
+    ? existing!.recentDates.map(String).filter((d) => d !== todayKey)
+    : [];
+  const recentDates = [...prevRecent, todayKey].slice(-7);
+  const totalBonusRep = Number(existing?.totalBonusRep || 0) + reward.totalRep;
+
+  const currentRep = Number(userData.reputation || 0);
+  const newReputation = currentRep + reward.totalRep;
+  const nextAchievements = buildAchievements({
+    existing: Array.isArray(userData.achievements) ? userData.achievements : [],
+    reputation: newReputation,
+    postCount: Number(userData.postCount || 0),
+    followersCount: Number(userData.followersCount || 0),
+    streakDays: nextStreak,
+  });
+
+  const batch = writeBatch(db);
+  if (!existing) {
+    batch.set(checkInRef, {
+      uid: u.uid,
+      currentStreak: nextStreak,
+      longestStreak,
+      totalCheckIns,
+      totalBonusRep,
+      lastCheckInDate: todayKey,
+      recentDates,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.update(checkInRef, {
+      currentStreak: nextStreak,
+      longestStreak,
+      totalCheckIns,
+      totalBonusRep,
+      lastCheckInDate: todayKey,
+      recentDates,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(userRef, {
+    reputation: newReputation,
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `dailyCheckIns/${u.uid}`),
+  );
+
+  return {
+    earnedRep: reward.totalRep,
+    newReputation,
+    checkIn: buildDailyCheckInSummary({
+      uid: u.uid,
+      isVerifiedCreator,
+      data: {
+        uid: u.uid,
+        currentStreak: nextStreak,
+        longestStreak,
+        totalCheckIns,
+        totalBonusRep,
+        lastCheckInDate: todayKey,
+        recentDates,
+      },
+      todayKey,
+    }),
+  };
+}
+
 

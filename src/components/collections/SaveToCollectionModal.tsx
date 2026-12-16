@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { apiFetch } from '../../lib/api';
 import type { CollectionDivision, CollectionItemType, UserCollection } from '../../shared/types';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/AnimatedSelect';
 import { GoogleSignInButton } from '../ui/GoogleSignInButton';
 
 interface SaveToCollectionModalProps {
@@ -225,23 +226,23 @@ export function SaveToCollectionModal({ open, onClose, item }: SaveToCollectionM
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
               <div className="grid grid-cols-2 gap-2">
-                <select
+                <Select
                   value={newDivision}
                   onChange={(e) => setNewDivision(e.target.value as CollectionDivision)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="all">All Divisions</option>
                   <option value="entertainment">Entertainment</option>
                   <option value="technology">Technology</option>
-                </select>
-                <select
+                </Select>
+                <Select
                   value={newVisibility}
                   onChange={(e) => setNewVisibility(e.target.value as 'public' | 'private')}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="public">Public</option>
                   <option value="private">Private</option>
-                </select>
+                </Select>
               </div>
               <div className="flex justify-end gap-2">
                 {collections.length > 0 && (

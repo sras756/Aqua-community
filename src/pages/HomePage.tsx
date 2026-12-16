@@ -21,10 +21,12 @@ import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import type { AnnouncementItem, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
+import { DailyCheckInWidget } from '../components/feed/DailyCheckInWidget';
 import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
 import { AquaLogo } from '../components/ui/AquaLogo';
+import { ChristmasHollyAccent } from '../components/ui/ChristmasDecor';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -128,14 +130,15 @@ export function HomePage() {
 
         {/* Split Editorial Hero (Signed Out) OR Quick Post Composer Bar (Signed In) */}
         {!profile ? (
-              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]">
+              <section className="overflow-hidden rounded-xl border border-emerald-200/80 bg-white dark:border-emerald-900/50 dark:bg-[#0d1420]">
                 <div className="grid md:grid-cols-[1.2fr_1fr]">
                   <div className="flex flex-col justify-between p-5 sm:p-6">
                     <div>
-                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                        <ChristmasHollyAccent className="h-4 w-4 shrink-0" />
                         <span>Aqua Studio</span>
                         <span aria-hidden="true">·</span>
-                        <span>Entertainment &amp; Technology</span>
+                        <span className="text-red-700 dark:text-red-400">Winter Holiday Edition</span>
                       </div>
                       <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
                         Discussions, manga drops, and shipped builds in one workspace
@@ -147,7 +150,7 @@ export function HomePage() {
                     <div className="mt-5 flex flex-wrap items-center gap-2.5">
                       <Link
                         to="/explore"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                       >
                         Explore Communities
                       </Link>
@@ -162,12 +165,12 @@ export function HomePage() {
                         to="/collections"
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        <FolderHeart className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                        <FolderHeart className="h-4 w-4 text-red-600 dark:text-red-400" />
                         Collections
                       </Link>
                     </div>
                   </div>
-                  <div className="relative min-h-[190px] bg-gradient-to-br from-sky-700 via-cyan-700 to-slate-900">
+                  <div className="relative min-h-[190px] bg-gradient-to-br from-emerald-800 via-sky-800 to-slate-900">
                     <img
                       src={`${import.meta.env.BASE_URL}src/assets/images/aqua_hero_banner_1795875406970.jpg`}
                       alt="Aqua Community architectural workspace"
@@ -182,7 +185,13 @@ export function HomePage() {
                 </div>
               </section>
             ) : (
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0d1420]">
+              <div className="rounded-xl border border-emerald-200/80 bg-white p-3.5 dark:border-emerald-900/50 dark:bg-[#0d1420]">
+                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ChristmasHollyAccent className="h-3.5 w-3.5 shrink-0" />
+                    <span>Happy Holidays, {profile.displayName}</span>
+                  </span>
+                </div>
                 <div className="flex items-center gap-3">
                   {profile.avatarUrl && isSafeAssetOrHttpUrl(profile.avatarUrl) ? (
                     <img
@@ -512,6 +521,8 @@ export function HomePage() {
             </div>
           </div>
         </div>
+
+        <DailyCheckInWidget />
 
         <HomeCompanionWidget />
 

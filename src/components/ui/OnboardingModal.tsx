@@ -12,10 +12,10 @@ export function OnboardingModal() {
   const [submitting, setSubmitting] = useState(false);
 
   const needsOnboarding = Boolean(profile && !profile.isAnonymous && !profile.username);
-  if (!needsOnboarding || !profile) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!profile) return;
     setError('');
     setSubmitting(true);
     try {
@@ -41,6 +41,7 @@ export function OnboardingModal() {
       title="Choose your Aqua Community handle"
       maxWidth="max-w-md"
     >
+      {profile && (
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="text-sm text-slate-600 dark:text-slate-300">
           Pick a unique handle before posting, joining communities, or messaging members.
@@ -95,6 +96,7 @@ export function OnboardingModal() {
           {submitting ? 'Reserving handle...' : 'Complete Setup'}
         </button>
       </form>
+      )}
     </Modal>
   );
 }

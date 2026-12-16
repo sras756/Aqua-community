@@ -28,6 +28,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 function isSafeCollectionLink(url: string): boolean {
   if (!url) return false;
@@ -559,7 +560,7 @@ export function CollectionsPage() {
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Division
               </label>
-              <select
+              <Select
                 value={formDivision}
                 onChange={(e) => setFormDivision(e.target.value as CollectionDivision)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -567,20 +568,20 @@ export function CollectionsPage() {
                 <option value="all">All Divisions</option>
                 <option value="entertainment">Entertainment</option>
                 <option value="technology">Technology</option>
-              </select>
+              </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Visibility
               </label>
-              <select
+              <Select
                 value={formVisibility}
                 onChange={(e) => setFormVisibility(e.target.value as 'public' | 'private')}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
               >
                 <option value="public">Public</option>
                 <option value="private">Private</option>
-              </select>
+              </Select>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">

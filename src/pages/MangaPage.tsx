@@ -52,6 +52,7 @@ import { ImportReadingLibraryModal } from '../components/library/ImportReadingLi
 import { MangaConnectorsPanel } from '../components/manga/MangaConnectorsPanel';
 import { SaveToCollectionModal } from '../components/collections/SaveToCollectionModal';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 const FORMAT_TABS: Array<'All' | MangaFormat> = ['All', 'Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot'];
 const FORMAT_OPTIONS: MangaFormat[] = ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot'];
@@ -615,7 +616,7 @@ export function MangaPage() {
           className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <select
+          <Select
             value={sFormat}
             onChange={(e) => {
               const fmt = e.target.value as MangaFormat;
@@ -624,46 +625,46 @@ export function MangaPage() {
                 setSReadingMode(fmt === 'Manhwa' || fmt === 'Webtoon' || fmt === 'Manhua' ? 'vertical' : 'rtl');
               }
             }}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {FORMAT_OPTIONS.map((f) => (
               <option key={f} value={f}>
                 {f}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={sDemographic}
             onChange={(e) => setSDemographic(e.target.value as MangaDemographic)}
             aria-label="Target demographic"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {DEMOGRAPHIC_OPTIONS.map((dem) => (
               <option key={dem} value={dem}>
                 {dem === 'None' ? 'Demographic: Any' : dem}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             value={sReadingMode}
             onChange={(e) => setSReadingMode(e.target.value as MangaReadingMode)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             <option value="vertical">Vertical Scroll</option>
             <option value="rtl">Manga (RTL)</option>
             <option value="ltr">Page (LTR)</option>
-          </select>
-          <select
+          </Select>
+          <Select
             value={sStatus}
             onChange={(e) => setSStatus(e.target.value as MangaSeriesStatus)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {STATUS_OPTIONS.map((st) => (
               <option key={st} value={st}>
                 {st}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <input
@@ -684,18 +685,18 @@ export function MangaPage() {
           />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <select
+          <Select
             value={sReleaseSchedule}
             onChange={(e) => setSReleaseSchedule(e.target.value as MangaReleaseSchedule)}
             aria-label="Release schedule"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {SCHEDULE_OPTIONS.map((sch) => (
               <option key={sch} value={sch}>
                 Schedule: {sch}
               </option>
             ))}
-          </select>
+          </Select>
           <input
             type="text"
             maxLength={80}
@@ -704,18 +705,18 @@ export function MangaPage() {
             onChange={(e) => setSImprint(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
-          <select
+          <Select
             value={sLicenseType}
             onChange={(e) => setSLicenseType(e.target.value as MangaLicenseType)}
             aria-label="License type"
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           >
             {LICENSE_OPTIONS.map((lic) => (
               <option key={lic} value={lic}>
                 {lic}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1061,7 +1062,7 @@ export function MangaPage() {
                         {volumeFilter !== 'all' ? ` / ${chapters.length}` : ''})
                       </h2>
                       {availableVolumes.length > 0 && (
-                        <select
+                        <Select
                           value={volumeFilter}
                           onChange={(e) => setVolumeFilter(e.target.value)}
                           aria-label="Filter by volume"
@@ -1076,7 +1077,7 @@ export function MangaPage() {
                           {chapters.some((c) => !c.volumeNumber) && (
                             <option value="unassigned">Single / Uncollected</option>
                           )}
-                        </select>
+                        </Select>
                       )}
                     </div>
                     {canManage && (
@@ -1372,7 +1373,7 @@ export function MangaPage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Release Workflow
                 </label>
-                <select
+                <Select
                   value={cPublishStatus}
                   onChange={(e) => setCPublishStatus(e.target.value as MangaChapterPublishStatus)}
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -1380,7 +1381,7 @@ export function MangaPage() {
                   <option value="published">Publish Immediately</option>
                   <option value="draft">Save as Draft (Publisher only)</option>
                   <option value="scheduled">Schedule Release Date &amp; Time</option>
-                </select>
+                </Select>
               </div>
               {cPublishStatus === 'scheduled' && (
                 <div>
@@ -1709,11 +1710,11 @@ export function MangaPage() {
               />
             </div>
 
-            <select
+            <Select
               value={demographicFilter}
               onChange={(e) => setDemographicFilter(e.target.value as 'All' | MangaDemographic)}
               aria-label="Filter by demographic"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="All">All Demographics</option>
               {DEMOGRAPHIC_OPTIONS.filter((d) => d !== 'None').map((dem) => (
@@ -1721,13 +1722,13 @@ export function MangaPage() {
                   {dem}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by series status"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="All">All Statuses</option>
               {STATUS_OPTIONS.map((st) => (
@@ -1735,18 +1736,18 @@ export function MangaPage() {
                   {st}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={sort}
               onChange={(e) => setSort(e.target.value as any)}
               aria-label="Sort series"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="recent">Recently Updated</option>
               <option value="views">Most Read</option>
               <option value="bookmarks">Most Bookmarked</option>
-            </select>
+            </Select>
           </div>
         )}
       </section>

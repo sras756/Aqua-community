@@ -3,18 +3,30 @@ import {
   getFreshIdToken,
 } from './firebase';
 import {
+  addCollectionItem,
+  adminVerifyCreator,
   castVote,
+  claimDailyCheckIn,
   completeOnboarding,
+  createCollection,
   createComment,
   createCommunity,
   createConversation,
+  createMangaChapter,
+  createMangaChapterComment,
+  createMangaSeries,
   createPost,
   createProject,
   createReport,
   createSupportTicket,
   createWatchlistItem,
+  deleteCollection,
   deleteComment,
   deleteCommunity,
+  deleteMangaChapter,
+  deleteMangaChapterComment,
+  deleteMangaReview,
+  deleteMangaSeries,
   deleteMessage,
   deleteOwnAccount,
   deletePost,
@@ -22,51 +34,88 @@ import {
   deleteWatchlistItem,
   editMessage,
   FirestoreApiError,
+  getCollectionDetail,
   getCommunityDetail,
   getCommunityManage,
+  getDailyCheckInStatus,
   getExplore,
   getFeed,
   getLeaderboard,
+  getMangaChapter,
+  getMangaDetail,
+  getMangaPublisherAnalytics,
+  getMangaSchedule,
+  getNewsletterStatus,
   getOrCreateCurrentUser,
   getPlatformStats,
   getPostDetail,
+  getPublicSystemMeFromFirestore,
+  getPublicUserFeedFromFirestore,
   getSemanticSearchCorpus,
   getUserConnections,
   getUserProfileByUsername,
   joinCommunity,
   leaveCommunity,
   leaveConversation,
+  listAnnouncements,
   listBookmarks,
+  listCollections,
   listCommunities,
   listConversations,
+  listMangaChapterComments,
+  listMangaSeries,
   listMessages,
   listMyReports,
   listMyWatchlists,
   listNotifications,
-  listAnnouncements,
   listProjects,
+  listPublicDirectoryFromFirestore,
   markAllNotificationsRead,
   markNotificationRead,
   moderateCommunityMember,
   moderateCommunityPost,
   reactPost,
+  removeCollectionItem,
   resolveCommunityReport,
+  saveMangaProgress,
   searchUsers,
   sendMessage,
   setPinnedProfilePost,
+  subscribeNewsletter,
   toggleBlock,
   toggleBookmark,
   toggleFollow,
+  toggleMangaBookmark,
   unifiedSearch,
+  unsubscribeNewsletter,
+  updateCollection,
   updateComment,
   updateCommunity,
+  updateMangaChapter,
+  updateMangaSeries,
   updatePost,
   updateProject,
+  updatePublicSystemMeInFirestore,
   updateUserSettings,
   updateUserTheme,
   updateWatchlistItem,
+  upsertMangaReview,
   votePoll,
 } from './firestoreDb';
+import {
+  fallbackAiCodeReview,
+  fallbackAiDraftAssist,
+  fallbackAiThreadDigest,
+  fallbackConnectorBrowse,
+  fallbackConnectorSeries,
+  fallbackConnectorsList,
+  fallbackNewspaper,
+  fallbackOsvQuery,
+  fallbackPageSpeed,
+  fallbackSemanticIndex,
+  fallbackSemanticSearch,
+  fallbackTrendingTopics,
+} from './staticFallbacks';
 
 export class ApiError extends Error {
   status: number;
@@ -104,12 +153,29 @@ async function dispatchFirestoreRoute(
   if (path === '/api/settings' && method === 'PATCH') return updateUserSettings(body);
   if (path === '/api/settings/theme' && method === 'PATCH') return updateUserTheme(body);
   if (path === '/api/settings/account' && method === 'DELETE') return deleteOwnAccount();
+  if (path === '/api/check-in' && method === 'GET') return getDailyCheckInStatus();
+  if (path === '/api/check-in' && method === 'POST') return claimDailyCheckIn();
+
+  // Admin Creator Verification
+  let m = path.match(/^\/api\/admin\/users\/([^/]+)\/verify-creator$/);
+  if (m && method === 'POST') {
+    return adminVerifyCreator(decodeURIComponent(m[1]), body);
+  }
+
+  // Public System Profiles & Directory
+  if (path === '/api/public-system/me' && method === 'GET') return getPublicSystemMeFromFirestore();
+  if (path === '/api/public-system/me' && method === 'PATCH') return updatePublicSystemMeInFirestore(body);
+  if (path === '/api/public-system/directory' && method === 'GET') {
+    return listPublicDirectoryFromFirestore(params);
+  }
+  m = path.match(/^\/api\/public-system\/users\/([^/]+)$/);
+  if (m && method === 'GET') return getPublicUserFeedFromFirestore(decodeURIComponent(m[1]));
 
   // Communities
   if (path === '/api/communities' && method === 'GET') return listCommunities(params);
   if (path === '/api/communities' && method === 'POST') return createCommunity(body);
 
-  let m = path.match(/^\/api\/communities\/([^/]+)$/);
+  m = path.match(/^\/api\/communities\/([^/]+)$/);
   if (m && method === 'GET') return getCommunityDetail(decodeURIComponent(m[1]));
   if (m && method === 'PATCH') return updateCommunity(decodeURIComponent(m[1]), body);
   if (m && method === 'DELETE') return deleteCommunity(decodeURIComponent(m[1]));
@@ -171,6 +237,85 @@ async function dispatchFirestoreRoute(
   m = path.match(/^\/api\/comments\/([^/]+)$/);
   if (m && method === 'PATCH') return updateComment(decodeURIComponent(m[1]), body);
   if (m && method === 'DELETE') return deleteComment(decodeURIComponent(m[1]));
+
+  // Curated Collections
+  if (path === '/api/collections' && method === 'GET') return listCollections(params);
+  if (path === '/api/collections' && method === 'POST') return createCollection(body);
+  m = path.match(/^\/api\/collections\/([^/]+)$/);
+  if (m && method === 'GET') return getCollectionDetail(decodeURIComponent(m[1]));
+  if (m && method === 'PATCH') return updateCollection(decodeURIComponent(m[1]), body);
+  if (m && method === 'DELETE') return deleteCollection(decodeURIComponent(m[1]));
+
+  m = path.match(/^\/api\/collections\/([^/]+)\/items$/);
+  if (m && method === 'POST') return addCollectionItem(decodeURIComponent(m[1]), body);
+
+  m = path.match(/^\/api\/collections\/([^/]+)\/items\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    return removeCollectionItem(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  }
+
+  // Manga & Read Hub
+  if (path === '/api/manga' && method === 'GET') return listMangaSeries(params);
+  if (path === '/api/manga' && method === 'POST') return createMangaSeries(body);
+  if (path === '/api/manga/schedule' && method === 'GET') return getMangaSchedule();
+  if (path === '/api/manga/publisher/analytics' && method === 'GET') {
+    return getMangaPublisherAnalytics();
+  }
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/chapters\/([^/]+)\/comments$/);
+  if (m && method === 'GET') {
+    return listMangaChapterComments(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  }
+  if (m && method === 'POST') {
+    return createMangaChapterComment(decodeURIComponent(m[1]), decodeURIComponent(m[2]), body);
+  }
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/chapters\/([^/]+)\/comments\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    return deleteMangaChapterComment(
+      decodeURIComponent(m[1]),
+      decodeURIComponent(m[2]),
+      decodeURIComponent(m[3]),
+    );
+  }
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/chapters$/);
+  if (m && method === 'POST') return createMangaChapter(decodeURIComponent(m[1]), body);
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/chapters\/([^/]+)$/);
+  if (m && method === 'GET') {
+    return getMangaChapter(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  }
+  if (m && method === 'PATCH') {
+    return updateMangaChapter(decodeURIComponent(m[1]), decodeURIComponent(m[2]), body);
+  }
+  if (m && method === 'DELETE') {
+    return deleteMangaChapter(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  }
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/reviews$/);
+  if (m && method === 'POST') return upsertMangaReview(decodeURIComponent(m[1]), body);
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/reviews\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    return deleteMangaReview(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  }
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/bookmark$/);
+  if (m && method === 'POST') return toggleMangaBookmark(decodeURIComponent(m[1]));
+
+  m = path.match(/^\/api\/manga\/([^/]+)\/progress$/);
+  if (m && method === 'POST') return saveMangaProgress(decodeURIComponent(m[1]), body);
+
+  m = path.match(/^\/api\/manga\/([^/]+)$/);
+  if (m && method === 'GET') return getMangaDetail(decodeURIComponent(m[1]));
+  if (m && method === 'PATCH') return updateMangaSeries(decodeURIComponent(m[1]), body);
+  if (m && method === 'DELETE') return deleteMangaSeries(decodeURIComponent(m[1]));
+
+  // Newsletter Subscriptions
+  if (path === '/api/newsletter/status' && method === 'GET') return getNewsletterStatus();
+  if (path === '/api/newsletter/subscribe' && method === 'POST') return subscribeNewsletter(body);
+  if (path === '/api/newsletter/unsubscribe' && method === 'POST') return unsubscribeNewsletter();
 
   // Watchlists & Projects
   if (path === '/api/watchlists/mine' && method === 'GET') return listMyWatchlists();
@@ -234,6 +379,83 @@ async function dispatchFirestoreRoute(
   return undefined;
 }
 
+async function dispatchStaticHostFallback(
+  pathWithQuery: string,
+  options: RequestInit,
+): Promise<unknown | undefined> {
+  const method = (options.method || 'GET').toUpperCase();
+  const [rawPath, queryStr = ''] = pathWithQuery.split('?');
+  const path = rawPath.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(queryStr);
+  const body = parseJsonBody(options.body);
+
+  // Feed & Discovery widgets
+  if (path === '/api/ai/trending-topics' && method === 'POST') return fallbackTrendingTopics(body);
+  if (path === '/api/newspaper' && method === 'GET') return fallbackNewspaper(params);
+
+  // Semantic Search & AI helpers
+  if (path === '/api/ai/semantic-search' && method === 'POST') return fallbackSemanticSearch(body);
+  if (path === '/api/ai/semantic-search/index' && method === 'POST') {
+    return fallbackSemanticIndex(body);
+  }
+  if (path === '/api/ai/draft-assist' && method === 'POST') return fallbackAiDraftAssist(body);
+  if (path === '/api/ai/thread-digest' && method === 'POST') return fallbackAiThreadDigest(body);
+  if (path === '/api/ai/code-review' && method === 'POST') return fallbackAiCodeReview(body);
+
+  // Google PageSpeed & OSV Security (CORS-compatible public Google APIs)
+  if (path === '/api/dev-tools/pagespeed' && method === 'POST') return fallbackPageSpeed(body);
+  if (path === '/api/dev-tools/osv' && method === 'POST') return fallbackOsvQuery(body);
+
+  // Manga Website Connectors
+  if (path === '/api/connectors' && method === 'GET') return fallbackConnectorsList();
+  let m = path.match(/^\/api\/connectors\/([^/]+)\/browse$/);
+  if (m && method === 'POST') return fallbackConnectorBrowse(decodeURIComponent(m[1]), body);
+  m = path.match(/^\/api\/connectors\/([^/]+)\/series$/);
+  if (m && method === 'POST') return fallbackConnectorSeries(decodeURIComponent(m[1]), body);
+
+  // GitHub status probe on ShowcasePage (must not throw 404 on static hosting)
+  if (path === '/api/github/status' && method === 'GET') {
+    return { configured: false, connected: false, user: null, callbackUrl: '' };
+  }
+  if (path === '/api/github/repos' && method === 'GET') {
+    return { repos: [] };
+  }
+
+  // Informative errors for server-only integrations when deployed on static hosting
+  if (path === '/api/library/import/url') {
+    throw new ApiError(
+      'External URL scraping requires a running backend server. Use manual watchlist entry or CSV/JSON import.',
+      501,
+    );
+  }
+  if (path.startsWith('/api/github/')) {
+    throw new ApiError(
+      'GitHub OAuth integration requires a running backend server. Add project links manually in the Showcase form.',
+      501,
+    );
+  }
+  if (path.startsWith('/api/drive/')) {
+    throw new ApiError(
+      'Google Drive backup requires a running backend server. Your account data remains safely persisted in Cloud Firestore.',
+      501,
+    );
+  }
+  if (path.startsWith('/api/dev-tools/')) {
+    throw new ApiError(
+      'This server-side developer probe requires the Node.js backend; PageSpeed Insights and OSV Security work directly in browser mode.',
+      501,
+    );
+  }
+  if (path.startsWith('/api/admin/api-keys') || path.startsWith('/api/v1')) {
+    throw new ApiError(
+      'External API key management requires the Node.js backend server.',
+      501,
+    );
+  }
+
+  return undefined;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { requireDriveToken?: boolean } = {},
@@ -278,12 +500,31 @@ export async function apiFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, {
-    ...rest,
-    headers,
-  });
+  let res: Response | null = null;
+  try {
+    res = await fetch(path, {
+      ...rest,
+      headers,
+    });
+  } catch {
+    const fallback = await dispatchStaticHostFallback(path, options);
+    if (fallback !== undefined) {
+      return fallback as T;
+    }
+    throw new ApiError('Unable to reach server endpoint.', 503);
+  }
 
-  const contentType = res.headers.get('content-type') || '';
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isSpaHtmlRewrite = contentType.includes('text/html');
+
+  // Firebase Hosting & static hosts return 404, 405, or index.html (200 text/html) for /api/* routes
+  if (res.status === 404 || res.status === 405 || isSpaHtmlRewrite) {
+    const fallback = await dispatchStaticHostFallback(path, options);
+    if (fallback !== undefined) {
+      return fallback as T;
+    }
+  }
+
   if (!res.ok) {
     let errMsg = `Request failed (${res.status})`;
     if (contentType.includes('application/json')) {
@@ -308,6 +549,10 @@ export async function apiFetch<T>(
   try {
     return JSON.parse(text) as T;
   } catch {
+    const fallback = await dispatchStaticHostFallback(path, options);
+    if (fallback !== undefined) {
+      return fallback as T;
+    }
     throw new ApiError('Unexpected non-JSON response from server.', 502);
   }
 }
@@ -354,9 +599,15 @@ export async function uploadMediaFile(file: File): Promise<{
     },
     body: buffer,
   });
-  const contentType = res.headers.get('content-type') || '';
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (res.status === 404 || res.status === 405 || contentType.includes('text/html')) {
+    throw new ApiError(
+      'Direct media upload requires a running backend server; paste an image URL instead.',
+      res.status || 404,
+    );
+  }
   const data = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
-  if (!res.ok) {
+  if (!res.ok || !data) {
     throw new ApiError(data?.error || `Upload failed (${res.status})`, res.status);
   }
   return data;

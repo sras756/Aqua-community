@@ -25,6 +25,7 @@ import type { Post } from '../../shared/types';
 import { CodeSnippetBlock, MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ReportModal } from '../ui/ReportModal';
 import { SaveToCollectionModal } from '../collections/SaveToCollectionModal';
+import { RoleFlairTag, VerifiedCreatorBadge } from '../ui/CreatorBadge';
 
 interface PostCardProps {
   post: Post;
@@ -215,9 +216,18 @@ export function PostCard({
               </>
             )}
             <span aria-hidden="true">·</span>
-            <Link to={`/u/${post.authorUsername}`} className="hover:underline">
-              @{post.authorUsername}
-            </Link>
+            <span className="inline-flex items-center gap-1">
+              <Link to={`/u/${post.authorUsername}`} className="hover:underline">
+                @{post.authorUsername}
+              </Link>
+              <VerifiedCreatorBadge verified={post.authorVerifiedCreator} />
+            </span>
+            {post.authorRoleFlair && (
+              <>
+                <span aria-hidden="true">·</span>
+                <RoleFlairTag flair={post.authorRoleFlair} />
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span>{timeAgo(post.createdAt)}</span>
             {post.editedAt && (

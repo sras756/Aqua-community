@@ -6,6 +6,8 @@ import { apiFetch } from '../../lib/api';
 import { getUserRank } from '../../shared/ranks';
 import { WATCHLIST_MEDIA_TYPES } from '../../shared/taxonomy';
 import type { WatchlistEntry } from '../../shared/types';
+import { Select } from '../ui/AnimatedSelect';
+import { AnimatedDisclosure } from '../ui/Transition';
 
 export function HomeCompanionWidget() {
   const { profile } = useAuth();
@@ -205,7 +207,7 @@ export function HomeCompanionWidget() {
           </div>
         </div>
 
-        {addingOpen && (
+        <AnimatedDisclosure open={addingOpen}>
           <form
             onSubmit={handleQuickAdd}
             className="mt-2.5 space-y-2 rounded-lg bg-slate-50 p-2.5 dark:bg-slate-900/70"
@@ -220,7 +222,7 @@ export function HomeCompanionWidget() {
               className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
             />
             <div className="flex gap-2">
-              <select
+              <Select
                 value={newType}
                 onChange={(e) => setNewType(e.target.value)}
                 className="flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
@@ -230,7 +232,7 @@ export function HomeCompanionWidget() {
                     {mt}
                   </option>
                 ))}
-              </select>
+              </Select>
               <input
                 type="number"
                 min={1}
@@ -249,7 +251,7 @@ export function HomeCompanionWidget() {
               {savingNew ? 'Saving...' : 'Add to Watching'}
             </button>
           </form>
-        )}
+        </AnimatedDisclosure>
 
         {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
 

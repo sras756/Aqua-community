@@ -41,10 +41,22 @@
   body {
     font-family: var(--font-sans);
     background-color: var(--aqua-canvas);
+    background-image:
+      radial-gradient(circle at 12% 0%, rgba(220, 38, 38, 0.045), transparent 36%),
+      radial-gradient(circle at 88% 4%, rgba(22, 163, 74, 0.055), transparent 38%),
+      radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.045), transparent 44%);
+    background-attachment: fixed;
     color: var(--aqua-ink);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(circle at 14% 0%, rgba(220, 38, 38, 0.08), transparent 38%),
+      radial-gradient(circle at 86% 2%, rgba(22, 163, 74, 0.09), transparent 40%),
+      radial-gradient(circle at 50% 100%, rgba(56, 189, 248, 0.06), transparent 45%);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -58,13 +70,59 @@
   }
 
   ::selection {
-    background-color: rgba(14, 165, 233, 0.22);
+    background-color: rgba(22, 163, 74, 0.22);
   }
 
   :focus-visible {
     outline: 2px solid rgb(2 132 199);
     outline-offset: 2px;
   }
+}
+
+/* Christmas Snowfall & Fairy-Light Animations (GPU-composited transform & opacity only) */
+@keyframes xmas-snowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--flake-opacity, 0.65);
+  }
+  85% {
+    opacity: var(--flake-opacity, 0.65);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 24px), 108vh, 0) rotate(220deg);
+    opacity: 0;
+  }
+}
+
+@keyframes xmas-twinkle {
+  0%, 100% {
+    opacity: 0.48;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.xmas-snowflake {
+  will-change: transform, opacity;
+  animation-name: xmas-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.xmas-bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation-name: xmas-twinkle;
+  animation-duration: 2.8s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
 
 .aqua-panel {
@@ -173,5 +231,9 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .xmas-snowflake {
+    display: none !important;
   }
 }

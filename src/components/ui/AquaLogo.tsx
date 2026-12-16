@@ -63,6 +63,27 @@ export function AquaLogo({ className = 'w-6 h-6' }: { className?: string }) {
 
       {/* Apex shimmer */}
       <circle cx="18" cy="14.2" r="1.65" fill="white" fillOpacity="0.95" />
+
+      {/* Festive Christmas Santa Hat crest */}
+      <path
+        d="M19.5 6.8C22 3.2 27.2 2.4 30.8 5.2C28.4 5.5 27.6 6.8 28.4 8.4L19.5 6.8Z"
+        fill="#DC2626"
+        stroke="#991B1B"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      <rect
+        x="18.2"
+        y="6.1"
+        width="10.8"
+        height="2.9"
+        rx="1.45"
+        transform="rotate(9 18.2 6.1)"
+        fill="#FFFFFF"
+        stroke="#E2E8F0"
+        strokeWidth="0.6"
+      />
+      <circle cx="31.2" cy="5.7" r="1.8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.6" />
     </svg>
   );
 }

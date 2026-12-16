@@ -50,6 +50,7 @@ import type {
 import { EmptyState } from '../components/ui/EmptyState';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 interface MemberRow {
   uid: string;
@@ -538,7 +539,7 @@ export function CommunityManagePage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Visibility
                 </label>
-                <select
+                <Select
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as any)}
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -546,7 +547,7 @@ export function CommunityManagePage() {
                   <option value="public">Public</option>
                   <option value="restricted">Restricted</option>
                   <option value="private">Private</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -824,7 +825,7 @@ export function CommunityManagePage() {
                   <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Default Feed Sort
                   </label>
-                  <select
+                  <Select
                     value={defaultSort}
                     onChange={(e) => setDefaultSort(e.target.value as 'hot' | 'new' | 'top')}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -832,7 +833,7 @@ export function CommunityManagePage() {
                     <option value="hot">Hot (most active)</option>
                     <option value="new">New (latest first)</option>
                     <option value="top">Top (highest score)</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div>
@@ -840,14 +841,14 @@ export function CommunityManagePage() {
                     <LayoutGrid className="h-3.5 w-3.5 text-slate-400" />
                     Default Post Density
                   </label>
-                  <select
+                  <Select
                     value={layoutDensity}
                     onChange={(e) => setLayoutDensity(e.target.value as 'comfortable' | 'compact')}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="comfortable">Comfortable cards</option>
                     <option value="compact">Compact stream</option>
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -946,14 +947,14 @@ export function CommunityManagePage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Join Policy
                 </label>
-                <select
+                <Select
                   value={joinPolicy}
                   onChange={(e) => setJoinPolicy(e.target.value as any)}
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="open">Open</option>
                   <option value="approval_required">Approval Required</option>
-                </select>
+                </Select>
               </div>
               <div className="space-y-2 pt-1">
                 <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
@@ -1269,7 +1270,7 @@ export function CommunityManagePage() {
                     className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   {flairs.length > 0 && (
-                    <select
+                    <Select
                       value=""
                       onChange={(e) => {
                         if (!e.target.value) return;
@@ -1283,7 +1284,7 @@ export function CommunityManagePage() {
                           {fl}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                   <button
                     type="button"
@@ -1313,7 +1314,7 @@ export function CommunityManagePage() {
                 className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pr-3 pl-9 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
-            <select
+            <Select
               value={memberStatusFilter}
               onChange={(e) => setMemberStatusFilter(e.target.value as any)}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -1323,7 +1324,7 @@ export function CommunityManagePage() {
               <option value="pending">Pending</option>
               <option value="muted">Muted</option>
               <option value="banned">Banned</option>
-            </select>
+            </Select>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -1477,7 +1478,7 @@ export function CommunityManagePage() {
               />
             </div>
 
-            <select
+            <Select
               value={reportStatusFilter}
               onChange={(e) => setReportStatusFilter(e.target.value as 'all' | ReportStatus)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -1488,9 +1489,9 @@ export function CommunityManagePage() {
                   {st === 'in_review' ? 'In Review' : st.charAt(0).toUpperCase() + st.slice(1)}
                 </option>
               ))}
-            </select>
+            </Select>
 
-            <select
+            <Select
               value={reportPriorityFilter}
               onChange={(e) => setReportPriorityFilter(e.target.value as 'all' | ReportPriority)}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium capitalize text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -1501,7 +1502,7 @@ export function CommunityManagePage() {
                   {p}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           {filteredReports.length === 0 ? (
@@ -1718,50 +1719,42 @@ export function CommunityManagePage() {
       />
 
       {/* Delete Community Modal with Slug Confirmation */}
-      {deleteCommunityOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-          onClick={() => setDeleteCommunityOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900"
-            onClick={(e) => e.stopPropagation()}
+      <Modal
+        open={deleteCommunityOpen}
+        onClose={() => setDeleteCommunityOpen(false)}
+        title={`Delete c/${community.slug}?`}
+        maxWidth="max-w-md"
+      >
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Type <span className="font-mono font-semibold">{community.slug}</span> below to permanently delete this community.
+        </p>
+        <input
+          type="text"
+          value={deleteConfirmText}
+          onChange={(e) => setDeleteConfirmText(e.target.value)}
+          placeholder={community.slug}
+          className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+        />
+        <div className="mt-5 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => setDeleteCommunityOpen(false)}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <h2 className="text-lg font-semibold text-red-700 dark:text-red-400">
-              Delete c/{community.slug}?
-            </h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              Type <span className="font-mono font-semibold">{community.slug}</span> below to permanently delete this community.
-            </p>
-            <input
-              type="text"
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder={community.slug}
-              className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-            />
-            <div className="mt-5 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setDeleteCommunityOpen(false)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={
-                  actionBusy || deleteConfirmText.trim().toLowerCase() !== community.slug
-                }
-                onClick={handleDeleteCommunity}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                {actionBusy ? 'Deleting...' : 'Delete Forever'}
-              </button>
-            </div>
-          </div>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={
+              actionBusy || deleteConfirmText.trim().toLowerCase() !== community.slug
+            }
+            onClick={handleDeleteCommunity}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {actionBusy ? 'Deleting...' : 'Delete Forever'}
+          </button>
         </div>
-      )}
+      </Modal>
       {/* Resolve Report & Content Moderation Modal */}
       <Modal
         open={Boolean(triageReport)}
@@ -1798,14 +1791,14 @@ export function CommunityManagePage() {
                 <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Decision Status
                 </label>
-                <select
+                <Select
                   value={triageStatus}
                   onChange={(e) => setTriageStatus(e.target.value as 'resolved' | 'dismissed')}
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   <option value="resolved">Resolved (Action Taken / Confirmed)</option>
                   <option value="dismissed">Dismissed (No Violation)</option>
-                </select>
+                </Select>
               </div>
 
               {triageStatus === 'resolved' && (
@@ -1813,7 +1806,7 @@ export function CommunityManagePage() {
                   <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                     Content Enforcement
                   </label>
-                  <select
+                  <Select
                     value={triageAction}
                     onChange={(e) => setTriageAction(e.target.value as ReportResolutionAction)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -1829,7 +1822,7 @@ export function CommunityManagePage() {
                     {triageReport.targetType === 'post' && (
                       <option value="thread_locked">Lock post comments</option>
                     )}
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>

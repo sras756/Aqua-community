@@ -31,6 +31,7 @@ import type {
   WatchlistEntry,
 } from '../../shared/types';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/AnimatedSelect';
 
 interface ImportReadingLibraryModalProps {
   open: boolean;
@@ -417,7 +418,7 @@ export function ImportReadingLibraryModal({
                 placeholder="https://mangafire.to/filter?sort=most_viewed or https://anilist.co/user/..."
                 className="min-w-[240px] flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
-              <select
+              <Select
                 value={listType}
                 onChange={(e) => setListType(e.target.value as 'MANGA' | 'ANIME' | 'BOTH')}
                 aria-label="List media focus"
@@ -426,7 +427,7 @@ export function ImportReadingLibraryModal({
                 <option value="MANGA">Manga / Manhwa</option>
                 <option value="ANIME">Anime</option>
                 <option value="BOTH">Both</option>
-              </select>
+              </Select>
               <button
                 type="submit"
                 disabled={fetching || !websiteUrl.trim()}
@@ -448,15 +449,15 @@ export function ImportReadingLibraryModal({
               Sync a public reading or watch list directly from AniList or MyAnimeList using your account username.
             </p>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[150px_1fr_140px_auto]">
-              <select
+              <Select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as 'anilist' | 'myanimelist')}
                 aria-label="External platform"
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="anilist">AniList</option>
                 <option value="myanimelist">MyAnimeList</option>
-              </select>
+              </Select>
               <input
                 type="text"
                 required
@@ -465,16 +466,16 @@ export function ImportReadingLibraryModal({
                 placeholder="Public username"
                 className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
-              <select
+              <Select
                 value={listType}
                 onChange={(e) => setListType(e.target.value as 'MANGA' | 'ANIME' | 'BOTH')}
                 aria-label="List type"
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="MANGA">Manga / Manhwa</option>
                 <option value="ANIME">Anime</option>
                 <option value="BOTH">Both</option>
-              </select>
+              </Select>
               <button
                 type="submit"
                 disabled={fetching || !extUsername.trim()}
@@ -560,7 +561,7 @@ export function ImportReadingLibraryModal({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
+                <Select
                   value={duplicatePolicy}
                   onChange={(e) => {
                     const next = e.target.value as 'skip' | 'update';
@@ -576,8 +577,8 @@ export function ImportReadingLibraryModal({
                 >
                   <option value="skip">Skip existing titles</option>
                   <option value="update">Update existing titles</option>
-                </select>
-                <select
+                </Select>
+                <Select
                   value={visibility}
                   onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
                   aria-label="Imported visibility"
@@ -585,7 +586,7 @@ export function ImportReadingLibraryModal({
                 >
                   <option value="public">Public library</option>
                   <option value="private">Private to me</option>
-                </select>
+                </Select>
               </div>
             </div>
 
@@ -692,7 +693,7 @@ export function ImportReadingLibraryModal({
                         </div>
                       </td>
                       <td className="px-3 py-2">
-                        <select
+                        <Select
                           value={row.mediaType}
                           onChange={(e) =>
                             setRows((prev) =>
@@ -709,10 +710,10 @@ export function ImportReadingLibraryModal({
                               {t}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </td>
                       <td className="px-3 py-2">
-                        <select
+                        <Select
                           value={row.status}
                           onChange={(e) =>
                             setRows((prev) =>
@@ -731,7 +732,7 @@ export function ImportReadingLibraryModal({
                               {WATCHLIST_STATUS_LABELS[s]}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
                         {row.progress}

@@ -25,6 +25,7 @@ import { isSafeHttpUrl } from '../../shared/validators';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Modal } from './Modal';
+import { Select } from './AnimatedSelect';
 
 export type GoogleDevToolTab =
   | 'pagespeed'
@@ -876,7 +877,7 @@ export function GoogleDevToolsModal({
               </p>
 
               <form onSubmit={handleRunEndpointTest} className="flex flex-col gap-2 sm:flex-row">
-                <select
+                <Select
                   value={epMethod}
                   onChange={(e) => setEpMethod(e.target.value as any)}
                   aria-label="HTTP Method"
@@ -885,7 +886,7 @@ export function GoogleDevToolsModal({
                   <option value="GET">GET</option>
                   <option value="HEAD">HEAD</option>
                   <option value="OPTIONS">OPTIONS</option>
-                </select>
+                </Select>
                 <input
                   type="url"
                   required
@@ -969,18 +970,18 @@ export function GoogleDevToolsModal({
               </p>
 
               <form onSubmit={handleRunOsv} className="grid gap-2 sm:grid-cols-[140px_1fr_140px_auto]">
-                <select
+                <Select
                   value={osvEcosystem}
                   onChange={(e) => setOsvEcosystem(e.target.value)}
                   aria-label="Package ecosystem"
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 >
                   {ECOSYSTEMS.map((eco) => (
                     <option key={eco} value={eco}>
                       {eco}
                     </option>
                   ))}
-                </select>
+                </Select>
                 <input
                   type="text"
                   required

@@ -12,6 +12,9 @@
 5. **Messaging Confidentiality**: Conversations and `/conversations/{conversationId}/messages/{messageId}` are strictly restricted to UIDs listed in the conversation's bounded `participantUids` (`size() <= 50`).
 6. **Temporal & Schema Integrity**: All `createdAt` / `updatedAt` fields MUST equal `request.time` on write, `createdAt` and owner/parent IDs are immutable after creation, all strings/arrays enforce explicit `.size()` bounds, and all document IDs match `^[a-zA-Z0-9_\-]+$`.
 7. **Automated Policy & Post-Ban Enforcement**: Users flagged by the automated policy system receive temporary (`postBanUntil`) or permanent (`postBanPermanent`) restrictions on `/posts/{postId}` creation (`isAllowedToPost()`), cannot monotonically downgrade strikes or prematurely clear active bans on `/users/{uid}`, and retain full read/comment/vote/DM access across the platform.
+8. **Verified Creator Badge & Role Flair Integrity**: Users may edit their own `roleFlair` (`<= 32` chars) on `/users/{uid}`, but ONLY verified platform admins may set or revoke `isVerifiedCreator` and `verifiedCreatorLabel`. Creating a `/posts/{postId}` document with `authorVerifiedCreator: true` MUST verify that `/users/{request.auth.uid}` already holds `isVerifiedCreator == true`.
+9. **Curated Collections & Manga Publishing Isolation**: Private `/collections/{collectionId}` and `/collectionItems/{itemId}`, draft `/mangaChapters/{chapterId}`, and private `/mangaBookmarks/{bookmarkId}` / `/mangaProgress/{progressId}` are strictly scoped to their owners (`ownerUid` / `authorUid` / `uid`). Chapter creation requires verified creator status on the parent `/mangaSeries/{seriesId}`.
+10. **Newsletter PII Isolation**: `/newsletterSubscriptions/{subscriptionId}` stores user email addresses and MUST be strictly keyed as `sub_{uid}` and readable/writable only by the owning user (`uid == request.auth.uid`) or a verified platform admin.
 
 ---
 
@@ -32,3 +35,6 @@
 | 11 | Orphaned post referencing non-existent community | `/posts/post_orphan` | `PERMISSION_DENIED` |
 | 12 | Immutable field mutation (`authorUid` changed on post update) | `/posts/post_1` | `PERMISSION_DENIED` |
 | 13 | Post-banned user attempting `/posts/{postId}` create or clearing active `postBanUntil` | `/posts/post_banned` | `PERMISSION_DENIED` |
+| 14 | Non-admin self-assigning `isVerifiedCreator: true` or spoofing `authorVerifiedCreator: true` | `/users/attacker_uid`, `/posts/post_spoof` | `PERMISSION_DENIED` |
+| 15 | Cross-user PII read or hijack on `/newsletterSubscriptions/sub_{victimUid}` | `/newsletterSubscriptions/sub_victim` | `PERMISSION_DENIED` |
+| 16 | Unauthorized chapter injection onto another creator's `/mangaSeries/{seriesId}` | `/mangaChapters/chp_hijack` | `PERMISSION_DENIED` |

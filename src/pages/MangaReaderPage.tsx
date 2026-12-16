@@ -18,6 +18,7 @@ import { timeAgo } from '../lib/format';
 import type { MangaChapter, MangaChapterComment, MangaReadingMode, MangaSeries } from '../shared/types';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
+import { Select } from '../components/ui/AnimatedSelect';
 
 interface ChapterSummary {
   id: string;
@@ -327,7 +328,7 @@ export function MangaReaderPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
               value={chapter.id}
               aria-label="Select chapter"
               onChange={(e) => navigate(`/manga/${series.slug}/chapter/${e.target.value}`)}
@@ -338,7 +339,7 @@ export function MangaReaderPage() {
                   Ch. {c.chapterNumber} — {c.title}
                 </option>
               ))}
-            </select>
+            </Select>
 
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
               <button
@@ -396,7 +397,7 @@ export function MangaReaderPage() {
                   {autoScroll ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                   Auto
                 </button>
-                <select
+                <Select
                   value={scrollSpeed}
                   onChange={(e) => setScrollSpeed(e.target.value as AutoScrollSpeed)}
                   aria-label="Auto-scroll speed"
@@ -405,11 +406,11 @@ export function MangaReaderPage() {
                   <option value="slow">Slow</option>
                   <option value="normal">Normal</option>
                   <option value="fast">Fast</option>
-                </select>
+                </Select>
               </div>
             )}
 
-            <select
+            <Select
               value={readerTheme}
               onChange={(e) => setReaderTheme(e.target.value as ReaderTheme)}
               aria-label="Reader theme"
@@ -418,11 +419,11 @@ export function MangaReaderPage() {
               <option value="dark">Dark Ink</option>
               <option value="sepia">Sepia Paper</option>
               <option value="light">Bright White</option>
-            </select>
+            </Select>
 
             <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-800">
               <Maximize2 className="h-3 w-3 text-slate-400" />
-              <select
+              <Select
                 value={pageWidth}
                 onChange={(e) => setPageWidth(e.target.value as any)}
                 aria-label="Reader width"
@@ -432,7 +433,7 @@ export function MangaReaderPage() {
                 <option value="md">Standard</option>
                 <option value="lg">Wide</option>
                 <option value="full">Full Width</option>
-              </select>
+              </Select>
             </div>
           </div>
         </div>

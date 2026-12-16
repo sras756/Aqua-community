@@ -9,6 +9,7 @@ import {
   type ReportTargetType,
 } from '../../shared/taxonomy';
 import { Modal } from './Modal';
+import { Select } from './AnimatedSelect';
 
 export interface ReportModalProps {
   open: boolean;
@@ -205,7 +206,7 @@ export function ReportModal({
                 <ShieldAlert className="h-3.5 w-3.5 text-slate-500" />
                 Urgency Priority
               </label>
-              <select
+              <Select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as ReportPriority)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm capitalize text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
@@ -215,7 +216,7 @@ export function ReportModal({
                     {p}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="flex items-end text-[11px] text-slate-500 dark:text-slate-400">
               Duplicate open reports for the same item are blocked to keep triage fast and noise-free.

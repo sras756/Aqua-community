@@ -42,6 +42,14 @@ import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
 import { ConfirmModal } from '../components/ui/Modal';
 import { AdminApiKeysSection } from '../components/ui/AdminApiKeysSection';
 import { SeoHead } from '../components/seo/SeoHead';
+import {
+  ROLE_FLAIR_PRESETS,
+  RoleFlairTag,
+  VERIFIED_CREATOR_LABELS,
+  VerifiedCreatorBadge,
+} from '../components/ui/CreatorBadge';
+import { VERIFIED_CREATOR_BENEFITS } from '../shared/ranks';
+import { Select } from '../components/ui/AnimatedSelect';
 
 type SettingsSection = 'overview' | 'profile' | 'privacy' | 'discovery' | 'notifications' | 'data';
 
@@ -88,6 +96,8 @@ export function SettingsPage() {
 
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
+  const [roleFlair, setRoleFlair] = useState('');
+  const [verifiedCreatorLabel, setVerifiedCreatorLabel] = useState('Verified Creator');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [themePref, setThemePref] = useState<'light' | 'dark'>('light');
@@ -178,6 +188,8 @@ export function SettingsPage() {
     if (!profile) return;
     setDisplayName(profile.displayName);
     setBio(profile.bio);
+    setRoleFlair(profile.roleFlair || '');
+    setVerifiedCreatorLabel(profile.verifiedCreatorLabel || 'Verified Creator');
     setAvatarUrl(profile.avatarUrl);
     setCoverUrl(profile.coverUrl);
     setAvatarImgFailed(false);
@@ -227,6 +239,9 @@ export function SettingsPage() {
     return (
       displayName !== profile.displayName ||
       bio !== profile.bio ||
+      roleFlair !== (profile.roleFlair || '') ||
+      (Boolean(profile.isVerifiedCreator) &&
+        verifiedCreatorLabel !== (profile.verifiedCreatorLabel || 'Verified Creator')) ||
       avatarUrl !== profile.avatarUrl ||
       coverUrl !== profile.coverUrl ||
       themePref !== profile.theme ||
@@ -249,6 +264,8 @@ export function SettingsPage() {
     profile,
     displayName,
     bio,
+    roleFlair,
+    verifiedCreatorLabel,
     avatarUrl,
     coverUrl,
     themePref,
@@ -303,6 +320,14 @@ export function SettingsPage() {
         body: JSON.stringify({
           displayName: displayName.trim(),
           bio: bio.trim(),
+          roleFlair: roleFlair.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32),
+          ...(profile.isVerifiedCreator
+            ? {
+                verifiedCreatorLabel:
+                  verifiedCreatorLabel.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32) ||
+                  'Verified Creator',
+              }
+            : {}),
           avatarUrl: avatarUrl.trim(),
           coverUrl: coverUrl.trim(),
           theme: themePref,
@@ -634,15 +659,27 @@ export function SettingsPage() {
                           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                             {previewName}
                           </h2>
+                          <VerifiedCreatorBadge
+                            verified={profile.isVerifiedCreator}
+                            label={verifiedCreatorLabel || profile.verifiedCreatorLabel}
+                            showLabel
+                            size="md"
+                          />
                           {profile.role === 'admin' && (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400">
                               <ShieldCheck className="h-3.5 w-3.5" /> Admin
                             </span>
                           )}
                         </div>
-                        <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                          @{profile.username}
-                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-mono">@{profile.username}</span>
+                          {roleFlair.trim() && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <RoleFlairTag flair={roleFlair} />
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -781,6 +818,54 @@ export function SettingsPage() {
                     ))}
                   </div>
                 </div>
+
+                {profile.isVerifiedCreator && (
+                  <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <VerifiedCreatorBadge
+                          verified
+                          label={profile.verifiedCreatorLabel}
+                          size="md"
+                        />
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            Verified Creator Perks Active
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Your account carries the Aqua Creator Crest across all community feeds.
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to="/leaderboard?tab=ranks"
+                        className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+                      >
+                        Program Details
+                      </Link>
+                    </div>
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                      {VERIFIED_CREATOR_BENEFITS.map((perk) => (
+                        <div
+                          key={perk.id}
+                          className="rounded-lg border border-slate-200 bg-[#f6f8fb] p-3 text-xs dark:border-slate-800 dark:bg-[#070b12]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
+                              {perk.title}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+                              {perk.highlight}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                            {perk.description}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             </>
           )}
@@ -870,6 +955,104 @@ export function SettingsPage() {
                       className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
                     />
                   </div>
+
+                  <div className="space-y-2.5 rounded-lg border border-slate-200 bg-[#f6f8fb] p-4 dark:border-slate-800 dark:bg-[#070b12]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          Custom Role Flair
+                        </label>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Appears next to @username on your profile and post headers.
+                        </p>
+                      </div>
+                      <span className="font-mono text-xs tabular-nums text-slate-400">
+                        {roleFlair.length} / 32
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={roleFlair}
+                        onChange={(e) => setRoleFlair(e.target.value.replace(/[\r\n\t]+/g, ' '))}
+                        placeholder="e.g. Indie Developer, Manga Artist, Anime Critic"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
+                      />
+                      {roleFlair && (
+                        <button
+                          type="button"
+                          onClick={() => setRoleFlair('')}
+                          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {ROLE_FLAIR_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setRoleFlair(preset)}
+                          className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            roleFlair.trim() === preset
+                              ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-300'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {profile.isVerifiedCreator && (
+                    <div className="space-y-2.5 rounded-lg border border-sky-200 bg-sky-50/40 p-4 dark:border-sky-900/50 dark:bg-sky-950/20">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <VerifiedCreatorBadge verified size="md" />
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              Verified Creator Title
+                            </label>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Exclusive Verified Creator perk: customize the title shown on your Aqua Creator Seal.
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs tabular-nums text-slate-400">
+                          {verifiedCreatorLabel.length} / 32
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={verifiedCreatorLabel}
+                        onChange={(e) =>
+                          setVerifiedCreatorLabel(e.target.value.replace(/[\r\n\t]+/g, ' '))
+                        }
+                        placeholder="Verified Creator"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-100"
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {VERIFIED_CREATOR_LABELS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setVerifiedCreatorLabel(preset)}
+                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                              verifiedCreatorLabel.trim() === preset
+                                ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-600 dark:bg-sky-950/60 dark:text-sky-300'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-300'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
@@ -994,29 +1177,29 @@ export function SettingsPage() {
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Profile Visibility</label>
-                      <select
+                      <Select
                         value={profileVisibility}
                         onChange={(e) => setProfileVisibility(e.target.value as any)}
                         className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
                       >
                         <option value="public">Public</option>
                         <option value="members_only">Signed-in Members Only</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Watchlist Visibility</label>
-                      <select
+                      <Select
                         value={watchlistVisibility}
                         onChange={(e) => setWatchlistVisibility(e.target.value as any)}
                         className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
                       >
                         <option value="public">Public</option>
                         <option value="private">Private</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Who Can DM Me</label>
-                      <select
+                      <Select
                         value={dmPermission}
                         onChange={(e) => setDmPermission(e.target.value as any)}
                         className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -1025,7 +1208,7 @@ export function SettingsPage() {
                         <option value="followers">People I Follow</option>
                         <option value="mutuals">Mutual Followers</option>
                         <option value="nobody">Nobody</option>
-                      </select>
+                      </Select>
                     </div>
                   </div>
 
@@ -1099,7 +1282,7 @@ export function SettingsPage() {
                       <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Public Creator Focus
                       </label>
-                      <select
+                      <Select
                         value={creatorFocus}
                         onChange={(e) => setCreatorFocus(e.target.value as CreatorFocus)}
                         className="w-full rounded-lg border border-slate-200 bg-[#f6f8fb] px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-100"
@@ -1108,7 +1291,7 @@ export function SettingsPage() {
                         <option value="developer">Software Developer</option>
                         <option value="manga_artist">Manga &amp; Manhwa Artist</option>
                         <option value="full_stack">Full-Stack Creator (Code + Art)</option>
-                      </select>
+                      </Select>
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">

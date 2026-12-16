@@ -66,6 +66,9 @@ export interface UserProfile {
   coverUrl: string;
   reputation: number;
   role: 'user' | 'admin';
+  isVerifiedCreator?: boolean;
+  verifiedCreatorLabel?: string;
+  roleFlair?: string;
   isSuspended: boolean;
   followersCount: number;
   followingCount: number;
@@ -195,6 +198,8 @@ export interface Post {
   authorUsername: string;
   authorDisplayName: string;
   authorAvatarUrl: string;
+  authorVerifiedCreator?: boolean;
+  authorRoleFlair?: string;
   postType: PostType;
   title: string;
   body: string;
@@ -841,5 +846,28 @@ export interface MangaScheduleResponse {
       updatedAt: string;
     }>;
   } | null;
+}
+
+export interface DailyCheckInDay {
+  date: string;
+  label: string;
+  completed: boolean;
+  isToday: boolean;
+}
+
+export interface DailyCheckInSummary {
+  uid: string;
+  currentStreak: number;
+  longestStreak: number;
+  totalCheckIns: number;
+  totalBonusRep: number;
+  lastCheckInDate: string | null;
+  recentDates: string[];
+  checkedInToday: boolean;
+  baseRewardRep: number;
+  streakBonusRep: number;
+  creatorBonusRep: number;
+  nextRewardRep: number;
+  weekDays: DailyCheckInDay[];
 }
 

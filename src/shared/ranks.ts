@@ -182,6 +182,58 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     category: 'Reputation',
     milestoneHint: 'Earn 250 reputation',
   },
+  {
+    id: 'streak_7',
+    label: 'Weekly Regular',
+    description: 'Completed a 7-day daily check-in streak on Aqua Community.',
+    category: 'Community',
+    milestoneHint: '7-day check-in streak',
+  },
+  {
+    id: 'streak_30',
+    label: 'Dedicated Steward',
+    description: 'Completed a 30-day daily check-in streak on Aqua Community.',
+    category: 'Community',
+    milestoneHint: '30-day check-in streak',
+  },
+];
+
+export interface VerifiedCreatorBenefit {
+  id: string;
+  title: string;
+  highlight: string;
+  description: string;
+}
+
+export const VERIFIED_CREATOR_BENEFITS: VerifiedCreatorBenefit[] = [
+  {
+    id: 'daily_checkin_bonus',
+    title: 'Daily Check-In Multiplier',
+    highlight: '+5 rep/day',
+    description:
+      'Earn +5 bonus reputation on every daily check-in on top of base and streak rewards (up to +20 rep per day).',
+  },
+  {
+    id: 'priority_auto_approval',
+    title: 'Priority Auto-Approval',
+    highlight: 'Instant publish',
+    description:
+      'Posts submitted to moderated communities with approval queues publish immediately without waiting for queue review.',
+  },
+  {
+    id: 'custom_verified_seal',
+    title: 'Sculpted Creator Crest & Custom Title',
+    highlight: 'Identity perk',
+    description:
+      'Display the signature Aqua Creator Seal beside your name and customize your verified creator title in Settings.',
+  },
+  {
+    id: 'directory_recognition',
+    title: 'Elevated Creator Recognition',
+    highlight: 'Cross-feed trust',
+    description:
+      'Stand out across posts, comment threads, Manga Series headers, Developer Showcases, and the Creator Directory.',
+  },
 ];
 
 export function mergeCatalogAchievements(earned: AchievementBadge[] = []): {
