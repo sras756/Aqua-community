@@ -1,10 +1,19 @@
 import { useId } from 'react';
+import { useTheme } from '../../contexts/ThemeContext';
 
 export function AquaLogo({ className = 'w-6 h-6' }: { className?: string }) {
+  const { activeSeason } = useTheme();
   const uid = useId().replace(/:/g, '');
   const bgId = `aqua-bg-${uid}`;
   const dropId = `aqua-drop-${uid}`;
   const waveId = `aqua-wave-${uid}`;
+
+  const gradientColors =
+    activeSeason === 'newyear'
+      ? ['#1E1B4B', '#3730A3', '#0284C7']
+      : activeSeason === 'ramadan'
+        ? ['#064E3B', '#047857', '#0D9488']
+        : ['#0369A1', '#0284C7', '#06B6D4'];
 
   return (
     <svg
@@ -16,9 +25,9 @@ export function AquaLogo({ className = 'w-6 h-6' }: { className?: string }) {
     >
       <defs>
         <linearGradient id={bgId} x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0369A1" />
-          <stop offset="52%" stopColor="#0284C7" />
-          <stop offset="100%" stopColor="#06B6D4" />
+          <stop offset="0%" stopColor={gradientColors[0]} />
+          <stop offset="52%" stopColor={gradientColors[1]} />
+          <stop offset="100%" stopColor={gradientColors[2]} />
         </linearGradient>
         <linearGradient id={dropId} x1="18" y1="6.5" x2="18" y2="28" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
@@ -64,26 +73,55 @@ export function AquaLogo({ className = 'w-6 h-6' }: { className?: string }) {
       {/* Apex shimmer */}
       <circle cx="18" cy="14.2" r="1.65" fill="white" fillOpacity="0.95" />
 
-      {/* Festive Christmas Santa Hat crest */}
-      <path
-        d="M19.5 6.8C22 3.2 27.2 2.4 30.8 5.2C28.4 5.5 27.6 6.8 28.4 8.4L19.5 6.8Z"
-        fill="#DC2626"
-        stroke="#991B1B"
-        strokeWidth="0.9"
-        strokeLinejoin="round"
-      />
-      <rect
-        x="18.2"
-        y="6.1"
-        width="10.8"
-        height="2.9"
-        rx="1.45"
-        transform="rotate(9 18.2 6.1)"
-        fill="#FFFFFF"
-        stroke="#E2E8F0"
-        strokeWidth="0.6"
-      />
-      <circle cx="31.2" cy="5.7" r="1.8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.6" />
+      {/* Seasonal Crest */}
+      {activeSeason === 'christmas' && (
+        <>
+          <path
+            d="M19.5 6.8C22 3.2 27.2 2.4 30.8 5.2C28.4 5.5 27.6 6.8 28.4 8.4L19.5 6.8Z"
+            fill="#DC2626"
+            stroke="#991B1B"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="18.2"
+            y="6.1"
+            width="10.8"
+            height="2.9"
+            rx="1.45"
+            transform="rotate(9 18.2 6.1)"
+            fill="#FFFFFF"
+            stroke="#E2E8F0"
+            strokeWidth="0.6"
+          />
+          <circle cx="31.2" cy="5.7" r="1.8" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.6" />
+        </>
+      )}
+
+      {activeSeason === 'newyear' && (
+        <>
+          <path
+            d="M27.5 3.2L28.8 6.5L32.1 7.8L28.8 9.1L27.5 12.4L26.2 9.1L22.9 7.8L26.2 6.5L27.5 3.2Z"
+            fill="#FBBF24"
+            stroke="#F59E0B"
+            strokeWidth="0.6"
+          />
+          <circle cx="8" cy="7.5" r="1.4" fill="#FDE68A" />
+          <circle cx="30.5" cy="27.5" r="1.2" fill="#7DD3FC" />
+        </>
+      )}
+
+      {activeSeason === 'ramadan' && (
+        <>
+          <path
+            d="M28.2 4.2A4.8 4.8 0 1 0 31.6 11.8A4 4 0 0 1 28.2 4.2Z"
+            fill="#FBBF24"
+            stroke="#D97706"
+            strokeWidth="0.5"
+          />
+          <circle cx="30.5" cy="6.8" r="1.05" fill="#FEF3C7" />
+        </>
+      )}
     </svg>
   );
 }

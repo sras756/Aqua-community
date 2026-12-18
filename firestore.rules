@@ -457,7 +457,9 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'type', 'title', 'creatorUid', 'participantUids', 'participants',
-          'lastReadBy', 'typingBy', 'lastMessageAt', 'lastMessagePreview', 'createdAt', 'updatedAt'
+          'lastReadBy', 'typingBy', 'lastMessageAt', 'lastMessagePreview',
+          'pinnedMessageId', 'pinnedMessagePreview', 'mutedBy',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.type in ['direct', 'group'] &&
@@ -470,6 +472,9 @@ service cloud.firestore {
         data.typingBy is map &&
         (!('lastMessageAt' in data) || data.lastMessageAt == null || data.lastMessageAt is timestamp) &&
         data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200 &&
+        (!('pinnedMessageId' in data) || data.pinnedMessageId == null || isValidId(data.pinnedMessageId)) &&
+        (!('pinnedMessagePreview' in data) || data.pinnedMessagePreview == null || (data.pinnedMessagePreview is string && data.pinnedMessagePreview.size() <= 160)) &&
+        (!('mutedBy' in data) || data.mutedBy is map) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -482,7 +487,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'conversationId', 'senderUid', 'senderUsername', 'senderDisplayName',
           'senderAvatarUrl', 'participantUids', 'body', 'attachmentUrl', 'attachmentName',
-          'driveAttachment', 'replyToId', 'replyToPreview', 'isDeleted', 'createdAt', 'updatedAt', 'editedAt'
+          'driveAttachment', 'replyToId', 'replyToPreview', 'reactions',
+          'isDeleted', 'createdAt', 'updatedAt', 'editedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.conversationId) &&
@@ -498,6 +504,7 @@ service cloud.firestore {
         (!('driveAttachment' in data) || data.driveAttachment == null || data.driveAttachment is map) &&
         (!('replyToId' in data) || data.replyToId == null || isValidId(data.replyToId)) &&
         (!('replyToPreview' in data) || data.replyToPreview == null || (data.replyToPreview is string && data.replyToPreview.size() <= 140)) &&
+        (!('reactions' in data) || (data.reactions is map && data.reactions.size() <= 12)) &&
         data.isDeleted is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
@@ -663,7 +670,7 @@ service cloud.firestore {
           'id', 'slug', 'authorUid', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl',
           'title', 'alternativeTitles', 'format', 'readingMode', 'status', 'demographic',
           'authorCredit', 'artistCredit', 'releaseSchedule', 'publicationImprint', 'language',
-          'licenseType', 'genres', 'synopsis', 'coverUrl', 'isMature',
+          'licenseType', 'genres', 'synopsis', 'coverUrl', 'supportUrl', 'isMature',
           'viewsCount', 'likesCount', 'chaptersCount', 'avgRating', 'reviewsCount',
           'createdAt', 'updatedAt'
         ]) &&
@@ -678,16 +685,17 @@ service cloud.firestore {
         data.format in ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'One-Shot', 'Light Novel', 'Comic'] &&
         data.readingMode in ['vertical', 'rtl', 'ltr'] &&
         data.status in ['Ongoing', 'Completed', 'Hiatus', 'One-Shot'] &&
-        (!('demographic' in data) || data.demographic in ['Shonen', 'Shojo', 'Seinen', 'Josei', 'All Ages', 'None']) &&
+        (!('demographic' in data) || data.demographic in ['Shounen', 'Shonen', 'Shoujo', 'Shojo', 'Seinen', 'Josei', 'Kodomo', 'All Ages', 'None']) &&
         (!('authorCredit' in data) || (data.authorCredit is string && data.authorCredit.size() <= 80)) &&
         (!('artistCredit' in data) || (data.artistCredit is string && data.artistCredit.size() <= 80)) &&
         (!('releaseSchedule' in data) || data.releaseSchedule in ['Weekly', 'Biweekly', 'Monthly', 'Irregular', 'Completed']) &&
         (!('publicationImprint' in data) || (data.publicationImprint is string && data.publicationImprint.size() <= 80)) &&
         (!('language' in data) || (data.language is string && data.language.size() <= 40)) &&
-        (!('licenseType' in data) || data.licenseType in ['All Rights Reserved', 'CC BY-NC', 'CC BY', 'Fan Translation']) &&
+        (!('licenseType' in data) || data.licenseType in ['All Rights Reserved', 'Aqua Exclusive', 'CC-BY', 'Open Indie', 'CC BY-NC', 'CC BY', 'Fan Translation']) &&
         data.genres is list && data.genres.size() <= 10 && (data.genres.size() == 0 || data.genres[0] is string) &&
         data.synopsis is string && data.synopsis.size() >= 10 && data.synopsis.size() <= 4000 &&
         data.coverUrl is string && data.coverUrl.size() <= 600 &&
+        (!('supportUrl' in data) || (data.supportUrl is string && data.supportUrl.size() <= 500)) &&
         data.isMature is bool &&
         data.viewsCount is int && data.viewsCount >= 0 &&
         data.likesCount is int && data.likesCount >= 0 &&
@@ -820,6 +828,25 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidChristmasGift(data) {
+      return data.keys().hasAll([
+          'uid', 'year', 'claimedGiftIds', 'giftsSentCount', 'giftsReceivedCount',
+          'totalGiftBonusRep', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'year', 'claimedGiftIds', 'giftsSentCount', 'giftsReceivedCount',
+          'totalGiftBonusRep', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.year is int && data.year >= 2025 && data.year <= 2030 &&
+        data.claimedGiftIds is list && data.claimedGiftIds.size() <= 6 &&
+        data.giftsSentCount is int && data.giftsSentCount >= 0 &&
+        data.giftsReceivedCount is int && data.giftsReceivedCount >= 0 &&
+        data.totalGiftBonusRep is int && data.totalGiftBonusRep >= 0 && data.totalGiftBonusRep <= 15 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Collection Match Blocks
 
     match /users/{uid} {
@@ -888,6 +915,14 @@ service cloud.firestore {
             incoming().reputation <= existing().reputation + 20 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['reputation', 'achievements', 'updatedAt']) &&
             getAfter(/databases/$(database)/documents/dailyCheckIns/$(uid)).data.updatedAt == request.time) ||
+          (isOwner(uid) &&
+            incoming().role == existing().role &&
+            (!('isAnonymous' in existing()) || incoming().isAnonymous == existing().isAnonymous) &&
+            incoming().isSuspended == existing().isSuspended &&
+            incoming().reputation >= existing().reputation &&
+            incoming().reputation <= existing().reputation + 15 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reputation', 'achievements', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/christmasGifts/$(uid)).data.updatedAt == request.time) ||
           (incoming().role == existing().role &&
             incoming().isSuspended == existing().isSuspended &&
             incoming().followersCount >= existing().followersCount - 1 &&
@@ -1349,6 +1384,12 @@ service cloud.firestore {
             'lastMessageAt', 'lastMessagePreview', 'lastReadBy', 'typingBy', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
+            'pinnedMessageId', 'pinnedMessagePreview', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'mutedBy', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
             'participantUids', 'participants', 'updatedAt'
           ])
         );
@@ -1370,16 +1411,19 @@ service cloud.firestore {
           incoming().updatedAt == request.time;
         allow update: if isVerified() && isNotSuspended() && isValidId(conversationId) && isValidId(messageId) &&
           isValidChatMessage(incoming()) &&
-          existing().senderUid == request.auth.uid &&
           incoming().id == existing().id &&
           incoming().conversationId == existing().conversationId &&
           incoming().senderUid == existing().senderUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time && (
-            (incoming().diff(existing()).affectedKeys().hasOnly(['body', 'editedAt', 'updatedAt']) &&
-              incoming().editedAt == request.time) ||
-            (incoming().isDeleted == true &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['body', 'attachmentUrl', 'attachmentName', 'driveAttachment', 'isDeleted', 'updatedAt']))
+            (request.auth.uid in existing().participantUids &&
+              existing().isDeleted == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt'])) ||
+            (existing().senderUid == request.auth.uid &&
+              ((incoming().diff(existing()).affectedKeys().hasOnly(['body', 'editedAt', 'updatedAt']) &&
+                incoming().editedAt == request.time) ||
+              (incoming().isDeleted == true &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['body', 'attachmentUrl', 'attachmentName', 'driveAttachment', 'isDeleted', 'updatedAt']))))
           );
         allow delete: if isAdmin() && isValidId(conversationId) && isValidId(messageId);
       }
@@ -1598,7 +1642,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'alternativeTitles', 'format', 'readingMode', 'status', 'demographic',
               'authorCredit', 'artistCredit', 'releaseSchedule', 'publicationImprint', 'language',
-              'licenseType', 'genres', 'synopsis', 'coverUrl', 'isMature', 'chaptersCount', 'updatedAt'
+              'licenseType', 'genres', 'synopsis', 'coverUrl', 'supportUrl', 'isMature', 'chaptersCount', 'updatedAt'
             ])) ||
           (incoming().viewsCount >= existing().viewsCount &&
             incoming().viewsCount <= existing().viewsCount + 1 &&
@@ -1783,6 +1827,27 @@ service cloud.firestore {
         incoming().longestStreak >= existing().longestStreak &&
         incoming().currentStreak >= 1 &&
         incoming().currentStreak <= existing().currentStreak + 1;
+      allow delete: if isParticipant() && isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    match /christmasGifts/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isParticipant() && isOwner(uid) && isValidId(uid) && isNotSuspended() &&
+        isValidChristmasGift(incoming()) &&
+        incoming().uid == uid &&
+        incoming().totalGiftBonusRep <= 15 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isOwner(uid) && isValidId(uid) && isNotSuspended() &&
+        isValidChristmasGift(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().year == existing().year &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().totalGiftBonusRep >= existing().totalGiftBonusRep &&
+        incoming().totalGiftBonusRep <= 15 &&
+        incoming().claimedGiftIds.size() >= existing().claimedGiftIds.size();
       allow delete: if isParticipant() && isValidId(uid) && (isOwner(uid) || isAdmin());
     }
   }

@@ -98,6 +98,14 @@ export const updateProfileSchema = z.object({
         allowSearchIndexing: z.boolean(),
       })
       .optional(),
+    ageVerification: z
+      .object({
+        isMinimumAgeConfirmed: z.boolean(),
+        isAdultVerified: z.boolean(),
+        allowMatureContent: z.boolean(),
+        verifiedAt: z.string().nullable().optional(),
+      })
+      .optional(),
   }),
   notificationPrefs: z.object({
     replies: z.boolean(),
@@ -350,3 +358,18 @@ export const supportTicketSchema = z.object({
   category: z.string().trim().min(2).max(60),
   message: z.string().trim().min(10).max(4000),
 });
+
+export const verifyAgeSchema = z.object({
+  birthYear: z.number().int().min(1900).max(new Date().getFullYear()),
+  birthMonth: z.number().int().min(1).max(12),
+  allowMatureContent: z.boolean().optional().default(false),
+});
+
+export const ALLOWED_CHAT_REACTIONS = ['👍', '❤️', '😂', '😮', '🎉', '🙏'] as const;
+
+export const sendChristmasCardSchema = z.object({
+  recipientUsername: z.string().trim().min(2).max(24),
+  message: z.string().trim().min(3).max(220),
+  cardTheme: z.enum(['snowfall', 'starlight', 'cocoa']).default('snowfall'),
+});
+

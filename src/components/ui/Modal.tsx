@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { ChristmasHollyAccent } from './ChristmasDecor';
+import { useTheme } from '../../contexts/ThemeContext';
+import { SeasonalAccentIcon } from './SeasonalDecor';
 import { useAnimatedPresence } from './Transition';
 
 interface ModalProps {
@@ -18,6 +19,7 @@ export function Modal({
   children,
   maxWidth = 'max-w-lg',
 }: ModalProps) {
+  const { activeSeason } = useTheme();
   const { mounted, visible } = useAnimatedPresence(open, 200);
 
   useEffect(() => {
@@ -31,6 +33,15 @@ export function Modal({
 
   if (!mounted) return null;
 
+  const topAccentClass =
+    activeSeason === 'newyear'
+      ? 'border-t-amber-500/80 dark:border-t-amber-400/75'
+      : activeSeason === 'ramadan'
+        ? 'border-t-amber-600/80 dark:border-t-emerald-500/70'
+        : activeSeason === 'christmas'
+          ? 'border-t-emerald-600/75 dark:border-t-emerald-500/65'
+          : 'border-t-sky-600/75 dark:border-t-sky-500/65';
+
   return (
     <div
       className={`fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs transition-opacity duration-200 ease-out ${
@@ -42,14 +53,14 @@ export function Modal({
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 border-t-2 border-t-emerald-600/75 bg-white p-6 shadow-2xl transition-all duration-200 ease-out dark:border-slate-800 dark:border-t-emerald-500/65 dark:bg-[#0d1420] ${
+        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-xl border border-slate-200 border-t-2 ${topAccentClass} bg-white p-6 shadow-2xl transition-all duration-200 ease-out dark:border-slate-800 dark:bg-[#0d1420] ${
           visible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-3 scale-95 opacity-0'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-4 border-b border-slate-200 pb-3.5 dark:border-slate-800">
           <h2 id="modal-title" className="flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            <ChristmasHollyAccent className="h-4 w-4 shrink-0" />
+            <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
             <span>{title}</span>
           </h2>
           <button

@@ -16,7 +16,7 @@ interface DrivePickerModalProps {
 }
 
 export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalProps) {
-  const { isAnonymous, driveConnected, loginWithGoogle, upgradeWithGoogle } = useAuth();
+  const { driveConnected, connectGoogleDrive } = useAuth();
   const [query, setQuery] = useState('');
   const [files, setFiles] = useState<DriveFileItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -84,11 +84,7 @@ export function DrivePickerModal({ open, onClose, onSelect }: DrivePickerModalPr
   const handleConnectAndOpenPicker = async () => {
     setError('');
     try {
-      if (isAnonymous) {
-        await upgradeWithGoogle();
-      } else {
-        await loginWithGoogle();
-      }
+      await connectGoogleDrive();
       if (getDriveAccessToken()) {
         autoLaunchedRef.current = true;
         await launchPicker();

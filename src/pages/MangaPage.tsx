@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUpDown,
+  Award,
   BarChart3,
   Bookmark,
   BookOpen,
@@ -11,18 +12,22 @@ import {
   ChevronUp,
   Clock,
   Download,
+  ExternalLink,
   Eye,
   FolderPlus,
   Globe,
   Heart,
+  HeartHandshake,
   Layers,
   Link2,
+  Lock,
   MessageSquarePlus,
   Palette,
   Pencil,
   Plus,
   Search,
   Send,
+  ShieldAlert,
   Star,
   Trash2,
   Upload,
@@ -30,7 +35,8 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { formatCount, getInitials, timeAgo } from '../lib/format';
-import { isSafeAssetOrHttpUrl } from '../shared/validators';
+import { MANGA_ARTIST_BENEFITS } from '../shared/ranks';
+import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type {
   MangaChapter,
   MangaChapterPublishStatus,
@@ -45,6 +51,8 @@ import type {
   MangaSeriesReview,
   MangaSeriesStatus,
 } from '../shared/types';
+import { AgeVerificationModal, canViewMatureContent } from '../components/ui/AgeVerificationModal';
+import { VerifiedCreatorBadge } from '../components/ui/CreatorBadge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
@@ -107,6 +115,7 @@ export function MangaPage() {
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [collectSeriesTarget, setCollectSeriesTarget] = useState<MangaSeries | null>(null);
   const [importLibraryOpen, setImportLibraryOpen] = useState(false);
+  const [ageModalOpen, setAgeModalOpen] = useState(false);
 
   // Detail view state (when :slug is present)
   const [detailSeries, setDetailSeries] = useState<MangaSeries | null>(null);
@@ -140,6 +149,7 @@ export function MangaPage() {
   const [sGenres, setSGenres] = useState('');
   const [sSynopsis, setSSynopsis] = useState('');
   const [sCoverUrl, setSCoverUrl] = useState('');
+  const [sSupportUrl, setSSupportUrl] = useState('');
   const [sMature, setSMature] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [savingSeries, setSavingSeries] = useState(false);
@@ -267,6 +277,7 @@ export function MangaPage() {
       setSGenres(existing.genres.join(', '));
       setSSynopsis(existing.synopsis);
       setSCoverUrl(existing.coverUrl);
+      setSSupportUrl(existing.supportUrl || '');
       setSMature(existing.isMature);
     } else {
       setEditingSeries(null);
@@ -285,6 +296,7 @@ export function MangaPage() {
       setSGenres('');
       setSSynopsis('');
       setSCoverUrl('');
+      setSSupportUrl('');
       setSMature(false);
     }
     setSeriesModalOpen(true);
@@ -338,6 +350,7 @@ export function MangaPage() {
         genres,
         synopsis: sSynopsis.trim(),
         coverUrl: sCoverUrl.trim(),
+        supportUrl: sSupportUrl.trim(),
         isMature: sMature,
         ...(profile
           ? {
@@ -399,7 +412,11 @@ export function MangaPage() {
   };
 
   const handleUploadChapterPages = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
+    const files = e.currentTarget.files
+      ? Array.from(e.currentTarget.files).sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+        )
+      : [];
     e.currentTarget.value = '';
     if (files.length === 0) return;
     setUploadingPages(true);
@@ -765,6 +782,14 @@ export function MangaPage() {
               />
             </label>
           </div>
+          <input
+            type="url"
+            maxLength={500}
+            placeholder="Creator Support / Tip URL (Ko-fi, Patreon, BuyMeACoffee — optional)"
+            value={sSupportUrl}
+            onChange={(e) => setSSupportUrl(e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          />
           <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
             <input
               type="checkbox"
@@ -791,6 +816,9 @@ export function MangaPage() {
   if (slug) {
     const canManage =
       profile && detailSeries && (profile.uid === detailSeries.authorUid || profile.role === 'admin');
+    const isMatureLocked = Boolean(
+      detailSeries?.isMature && !canManage && !canViewMatureContent(profile),
+    );
     const firstChapter = chapters[0] || null;
     const resumeChapter =
       detailSeries?.lastChapterId && chapters.find((c) => c.id === detailSeries.lastChapterId);
@@ -825,12 +853,20 @@ export function MangaPage() {
           <>
             <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
               <div className="grid gap-6 md:grid-cols-[190px_minmax(0,1fr)]">
-                <div className="aspect-[3/4] w-48 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-                  <SeriesCover
-                    title={detailSeries.title}
-                    coverUrl={detailSeries.coverUrl}
-                    format={detailSeries.format}
-                  />
+                <div className="relative aspect-[3/4] w-48 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+                  <div className={isMatureLocked ? 'h-full w-full blur-md scale-105' : 'h-full w-full'}>
+                    <SeriesCover
+                      title={detailSeries.title}
+                      coverUrl={detailSeries.coverUrl}
+                      format={detailSeries.format}
+                    />
+                  </div>
+                  {isMatureLocked && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/60 p-3 text-center text-white">
+                      <Lock className="h-5 w-5 text-amber-400" />
+                      <span className="mt-1 text-xs font-semibold">Mature (18+)</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col justify-between space-y-4">
@@ -887,6 +923,7 @@ export function MangaPage() {
                           {getInitials(detailSeries.authorDisplayName)}
                         </span>
                         @{detailSeries.authorUsername}
+                        {detailSeries.authorVerifiedCreator && <VerifiedCreatorBadge verified size="sm" />}
                       </Link>
                       {detailSeries.authorCredit && (
                         <span>
@@ -934,7 +971,16 @@ export function MangaPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                    {resumeChapter ? (
+                    {isMatureLocked ? (
+                      <button
+                        type="button"
+                        onClick={() => setAgeModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 dark:bg-amber-500"
+                      >
+                        <ShieldAlert className="h-4 w-4" />
+                        Verify 18+ to Read
+                      </button>
+                    ) : resumeChapter ? (
                       <Link
                         to={`/manga/${detailSeries.slug}/chapter/${resumeChapter.id}`}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-700 dark:bg-sky-500"
@@ -973,6 +1019,19 @@ export function MangaPage() {
                       <FolderPlus className="h-4 w-4" />
                       Collect
                     </button>
+
+                    {detailSeries.supportUrl && isSafeHttpUrl(detailSeries.supportUrl) && (
+                      <a
+                        href={detailSeries.supportUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100 whitespace-nowrap shrink-0 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
+                      >
+                        <HeartHandshake className="h-4 w-4" />
+                        <span>Support Artist</span>
+                        <ExternalLink className="h-3 w-3 opacity-80" />
+                      </a>
+                    )}
 
                     {canManage && (
                       <>
@@ -1091,7 +1150,32 @@ export function MangaPage() {
                     )}
                   </div>
 
-                  {chapters.length === 0 ? (
+                  {isMatureLocked ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-5 text-center dark:border-amber-900/50 dark:bg-amber-950/25">
+                      <ShieldAlert className="mx-auto h-7 w-7 text-amber-600 dark:text-amber-400" />
+                      <h3 className="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        Mature Content (18+) Age Gate
+                      </h3>
+                      <p className="mx-auto mt-1 max-w-md text-xs text-slate-600 dark:text-slate-300">
+                        This series is marked Mature (18+) by its creator. Verify that you are 18 or older and enable Mature Content in your privacy settings to read chapters.
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAgeModalOpen(true)}
+                          className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 dark:bg-amber-500"
+                        >
+                          Verify Age (18+)
+                        </button>
+                        <Link
+                          to="/settings"
+                          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200"
+                        >
+                          Privacy Settings
+                        </Link>
+                      </div>
+                    </div>
+                  ) : chapters.length === 0 ? (
                     <EmptyState
                       title="No chapters published yet"
                       description={
@@ -1402,7 +1486,7 @@ export function MangaPage() {
             <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Chapter Pages ({cPages.length} / 120)
+                  Chapter Pages ({cPages.length} / 120) · Auto-sorted by filename
                 </p>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 dark:bg-sky-500">
                   <Upload className="h-3.5 w-3.5" />
@@ -1534,6 +1618,12 @@ export function MangaPage() {
           confirmLabel="Delete Chapter"
           danger
           loading={deleting}
+        />
+
+        <AgeVerificationModal
+          open={ageModalOpen}
+          onClose={() => setAgeModalOpen(false)}
+          contextTitle={detailSeries?.title}
         />
       </div>
     );
@@ -1825,33 +1915,91 @@ export function MangaPage() {
                     <th className="py-2 pr-3 font-medium">Schedule</th>
                     <th className="py-2 pr-3 font-medium">Chapters</th>
                     <th className="py-2 pr-3 text-right font-medium">Reads</th>
-                    <th className="py-2 text-right font-medium">Rating</th>
+                    <th className="py-2 pr-3 text-right font-medium">Reads / Ch</th>
+                    <th className="py-2 pr-3 text-right font-medium">Bookmarks</th>
+                    <th className="py-2 pr-3 text-right font-medium">Rating</th>
+                    <th className="py-2 text-right font-medium">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {studioStats.seriesBreakdown.map((row) => (
-                    <tr key={row.id}>
-                      <td className="py-2 pr-3 font-medium">
-                        <Link to={`/manga/${row.slug}`} className="text-sky-600 hover:underline dark:text-sky-400">
-                          {row.title}
-                        </Link>
-                      </td>
-                      <td className="py-2 pr-3 text-slate-500 dark:text-slate-400">{row.releaseSchedule}</td>
-                      <td className="py-2 pr-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                        {row.publishedChapters} live
-                        {row.draftChapters ? ` · ${row.draftChapters} draft` : ''}
-                        {row.scheduledChapters ? ` · ${row.scheduledChapters} sched` : ''}
-                      </td>
-                      <td className="py-2 pr-3 text-right font-mono tabular-nums">{formatCount(row.viewsCount)}</td>
-                      <td className="py-2 text-right font-mono tabular-nums">
-                        {row.reviewsCount > 0 ? `${row.avgRating} (${row.reviewsCount})` : '—'}
-                      </td>
-                    </tr>
-                  ))}
+                  {studioStats.seriesBreakdown.map((row) => {
+                    const readsPerCh =
+                      row.publishedChapters > 0
+                        ? Math.round(row.viewsCount / row.publishedChapters)
+                        : 0;
+                    return (
+                      <tr key={row.id}>
+                        <td className="py-2 pr-3 font-medium">
+                          <Link to={`/manga/${row.slug}`} className="text-sky-600 hover:underline dark:text-sky-400">
+                            {row.title}
+                          </Link>
+                        </td>
+                        <td className="py-2 pr-3 text-slate-500 dark:text-slate-400">{row.releaseSchedule}</td>
+                        <td className="py-2 pr-3 font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          {row.publishedChapters} live
+                          {row.draftChapters ? ` · ${row.draftChapters} draft` : ''}
+                          {row.scheduledChapters ? ` · ${row.scheduledChapters} sched` : ''}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono tabular-nums">{formatCount(row.viewsCount)}</td>
+                        <td className="py-2 pr-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                          {row.publishedChapters > 0 ? formatCount(readsPerCh) : '—'}
+                        </td>
+                        <td className="py-2 pr-3 text-right font-mono tabular-nums">{formatCount(row.likesCount)}</td>
+                        <td className="py-2 pr-3 text-right font-mono tabular-nums">
+                          {row.reviewsCount > 0 ? `${row.avgRating} (${row.reviewsCount})` : '—'}
+                        </td>
+                        <td className="py-2 text-right">
+                          <Link
+                            to={`/manga/${row.slug}`}
+                            className="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline whitespace-nowrap dark:text-sky-400"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Manage
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
+
+          {/* Manga Artist Benefits & Perks Overview */}
+          <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <Award className="h-4 w-4 text-amber-500" />
+                <span>Manga Artist Benefits &amp; Creator Perks</span>
+              </div>
+              <Link
+                to="/leaderboard?tab=ranks"
+                className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                View Creator Badges
+              </Link>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {MANGA_ARTIST_BENEFITS.map((perk) => (
+                <div
+                  key={perk.id}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {perk.title}
+                    </h3>
+                    <span className="font-mono text-[11px] font-semibold tabular-nums text-sky-700 whitespace-nowrap shrink-0 dark:text-sky-400">
+                      {perk.highlight}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {perk.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
         </section>
       )}
 
@@ -2092,8 +2240,12 @@ export function MangaPage() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                    <Link to={`/u/${item.authorUsername}`} className="font-medium text-slate-700 hover:underline dark:text-slate-300">
-                      @{item.authorUsername}
+                    <Link
+                      to={`/u/${item.authorUsername}`}
+                      className="inline-flex items-center gap-1 font-medium text-slate-700 hover:underline dark:text-slate-300"
+                    >
+                      <span>@{item.authorUsername}</span>
+                      {item.authorVerifiedCreator && <VerifiedCreatorBadge verified size="sm" />}
                     </Link>
                     <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
                       <span>{item.chaptersCount} ch</span>

@@ -91,7 +91,7 @@ function LegalDocumentShell({
           </h1>
           <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">{subtitle}</p>
           <p className="mt-2 font-mono text-xs text-slate-500 dark:text-slate-400">
-            Effective Date: December 14, 2026 · Operated by Aqua Studio
+            Effective Date: December 16, 2026 · Operated by Aqua Studio
           </p>
         </header>
 
@@ -151,7 +151,7 @@ export function AboutPage() {
             </h1>
           </div>
           <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-slate-300">
-            Built by <strong>Aqua Studio</strong> under the Aqua ecosystem, Aqua Community brings together passionate entertainment fans across anime, manga, manhwa, donghua, and global dramas alongside software engineers, vibe coders, and indie game creators.
+            Built by <strong>Aqua Studio</strong> under the Aqua ecosystem, Aqua Community brings together passionate entertainment fans across anime, manga, manhwa, donghua, and global dramas alongside software engineers, vibe coders, independent manga artists, and indie game creators—powered by real-time messaging, daily creator streaks, seasonal community events, and transparent safety controls.
           </p>
         </div>
       </div>
@@ -182,10 +182,10 @@ export function AboutPage() {
 
 const GUIDELINES_TOC: TocSection[] = [
   { id: 'dialogue', label: '1. Respectful Dialogue' },
-  { id: 'spoilers', label: '2. Spoiler & Content Labels' },
-  { id: 'manga-rights', label: '3. Manga & Creator Rights' },
+  { id: 'spoilers', label: '2. Spoilers & 18+ Labels' },
+  { id: 'manga-rights', label: '3. Manga, Tips & Events' },
   { id: 'safe-code', label: '4. Safe Code & Attribution' },
-  { id: 'messaging-enforcement', label: '5. DMs, Connectors & Strikes' },
+  { id: 'messaging-enforcement', label: '5. Messages & Strikes' },
 ];
 
 export function GuidelinesPage() {
@@ -193,11 +193,11 @@ export function GuidelinesPage() {
     <>
       <SeoHead
         title="Community Guidelines"
-        description="Read Aqua Community rules covering respectful dialogue, spoilers, manga creator rights, safe code, and direct messaging."
+        description="Read Aqua Community rules covering respectful dialogue, 18+ content labels, manga creator rights, seasonal events, safe code, and direct messaging."
       />
       <LegalDocumentShell
         title="Aqua Community Guidelines"
-        subtitle="Shared standards keeping fandom discussions, engineering showcases, manga publishing, and direct messaging constructive and safe."
+        subtitle="Shared standards keeping fandom discussions, engineering showcases, manga publishing, seasonal events, and direct messaging constructive and safe."
         activePage="guidelines"
         sections={GUIDELINES_TOC}
       >
@@ -206,25 +206,25 @@ export function GuidelinesPage() {
             1. Respectful Dialogue &amp; Community Conduct
           </h2>
           <p>
-            Engage constructively across anime, manga, drama, software engineering, and indie game communities. Critique artwork, architectures, and stories thoughtfully without attacking individuals. Harassment, hate speech, targeted brigading, doxxing, and impersonation of creators or moderators are strictly prohibited.
+            Engage constructively across anime, manga, drama, software engineering, and indie game communities. Critique artwork, architectures, and stories thoughtfully without attacking individuals. Harassment, hate speech, targeted brigading, doxxing, and impersonation of creators, verified badges, or moderators are strictly prohibited.
           </p>
         </section>
 
         <section id="spoilers" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            2. Spoiler Protection &amp; Content Labeling
+            2. Spoiler Protection &amp; Mature (18+) Content Labeling
           </h2>
           <p>
-            Always enable post-level spoiler protection when discussing recent anime episodes, finale chapters, or plot twists, and wrap inline spoiler text using <code>||spoiler||</code> syntax. Use clear flairs and appropriate divisions so members can browse Technology and Entertainment feeds cleanly.
+            Always enable post-level spoiler protection when discussing recent anime episodes, finale chapters, or plot twists, and wrap inline spoiler text using <code>||spoiler||</code> syntax. Creators publishing mature-themed fiction or graphic novels inside the Manga Studio must accurately enable the <strong>Mature (18+)</strong> flag so underage members remain protected by our Age Verification Gate. Sexually explicit illegal material, non-consensual content, and any sexualization of minors result in immediate permanent bans.
           </p>
         </section>
 
         <section id="manga-rights" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            3. Original Manga, Licensing &amp; Creator Rights
+            3. Original Manga, Creator Tip Links &amp; Seasonal Fair Play
           </h2>
           <p>
-            In the Manga Artist Studio, publish only original illustrations, comic chapters, or works you have explicit legal authority to distribute for free community reading. Re-uploading commercial scanlations, pirated chapters, or uncredited artwork results in immediate removal and enforcement action.
+            In the Manga Artist Studio, publish only original illustrations, comic chapters, or works you have explicit legal authority to distribute for free community reading. Re-uploading commercial scanlations or pirated chapters results in immediate removal. Verified creators and artists sharing external Reader Tip / Support links (e.g., Ko-fi, Patreon) must ensure URLs lead solely to legitimate creator pages. Multi-account farming of Daily Check-In streaks, votes, or seasonal Christmas/New Year/Ramadan gift rewards is prohibited.
           </p>
         </section>
 
@@ -233,7 +233,7 @@ export function GuidelinesPage() {
             4. Safe Code, Vibe Prompts &amp; Honest Attribution
           </h2>
           <p>
-            Credit open-source libraries, collaborators, artists, and AI-assisted coding workflows transparently. Never publish live API keys, private tokens, OAuth client secrets, phishing URLs, IP grabbers, obfuscated droppers, or malicious executables in posts, showcase entries, or comments.
+            Credit open-source libraries, collaborators, artists, and AI-assisted coding workflows transparently. Never publish live API keys, private tokens, OAuth client secrets, phishing URLs, IP grabbers, obfuscated droppers, or malicious executables in posts, showcase entries, direct messages, or comments.
           </p>
         </section>
 
@@ -246,7 +246,7 @@ export function GuidelinesPage() {
             <Link to="/settings" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Settings
             </Link>
-            . Unsolicited bulk messaging, scam solicitations, or abusive external links inside private chats are grounds for messaging and account restrictions. Use Reading Library Connectors solely to organize your own reading progress and bookmarks. Violations follow our 3-strike escalation policy (3-day ban, 7-day ban, then permanent restriction), with appeals handled via{' '}
+            . Unsolicited bulk messaging, abusive reactions, holiday card spam, scam solicitations, or harmful links inside private or group chats are grounds for immediate messaging and account restrictions. Use Reading Library Connectors solely to organize your own reading progress. Violations follow our 3-strike escalation policy (3-day ban, 7-day ban, then permanent restriction), with appeals handled via{' '}
             <Link to="/support" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Contact &amp; Support
             </Link>
@@ -259,12 +259,12 @@ export function GuidelinesPage() {
 }
 
 const TERMS_TOC: TocSection[] = [
-  { id: 'accounts', label: '1. Accounts & Eligibility' },
-  { id: 'content', label: '2. Content & Manga Rights' },
+  { id: 'accounts', label: '1. Age & Account Modes' },
+  { id: 'content', label: '2. Content, Manga & Tips' },
   { id: 'connectors', label: '3. Imports & Connectors' },
   { id: 'enforcement', label: '4. Policy & 3-Strike Bans' },
   { id: 'moderation', label: '5. Reporting & Appeals' },
-  { id: 'ai-ranks', label: '6. Ranks & AI Disclaimers' },
+  { id: 'ai-ranks', label: '6. Ranks, Gifts & AI' },
   { id: 'termination', label: '7. Third Parties & Closure' },
 ];
 
@@ -273,20 +273,20 @@ export function TermsPage() {
     <>
       <SeoHead
         title="Terms & Conditions"
-        description="Review Aqua Community Terms and Conditions covering accounts, manga studio rights, library imports, and safety enforcement."
+        description="Review Aqua Community Terms and Conditions covering age verification, accounts, manga studio rights, external tip links, seasonal rewards, and safety enforcement."
       />
       <LegalDocumentShell
         title="Aqua Community Terms &amp; Conditions"
-        subtitle="Binding terms governing your participation, creator publishing, library connectors, and automated safety controls."
+        subtitle="Binding terms governing age eligibility, creator publishing, direct messaging, seasonal rewards, and automated safety controls."
         activePage="terms"
         sections={TERMS_TOC}
       >
         <section id="accounts" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            1. Acceptance of Terms &amp; Account Modes
+            1. Acceptance, Age Eligibility (13+ / 18+) &amp; Account Modes
           </h2>
           <p>
-            By accessing or using Aqua Community, you agree to these Terms &amp; Conditions, our{' '}
+            By accessing or using Aqua Community, you confirm that you are at least <strong>13 years old</strong> (or the minimum digital consent age required in your jurisdiction) and agree to these Terms &amp; Conditions, our{' '}
             <Link to="/guidelines" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Community Guidelines
             </Link>
@@ -294,11 +294,11 @@ export function TermsPage() {
             <Link to="/privacy" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Privacy Policy
             </Link>
-            . Aqua Community offers two participation modes:
+            . Access to content flagged as <strong>Mature (18+)</strong> requires completing in-app Age Verification confirming you are 18 or older and opting in under Settings &rarr; Privacy &amp; Safety.
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong>Verified Google Members:</strong> Full access to publish posts, create or moderate communities, publish free series in the Manga Artist Studio, send direct messages, and appear on the Leaderboard.
+              <strong>Verified Google Members:</strong> Full access to publish posts, create or moderate communities, publish free series in the Manga Artist Studio, send direct/group messages, unwrap seasonal gifts, and appear on the Leaderboard.
             </li>
             <li>
               <strong>Anonymous Guest Sessions:</strong> Temporary browser-scoped access to browse public feeds, comment, vote, bookmark discussions, maintain personal watchlists, and submit safety reports. Clearing browser storage or signing out permanently ends access to an unlinked guest session.
@@ -308,10 +308,10 @@ export function TermsPage() {
 
         <section id="content" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            2. User Content, Manga Studio &amp; Licensing
+            2. User Content, Manga Studio &amp; Direct Creator Support Links
           </h2>
           <p>
-            You retain full ownership of all posts, comments, vibe prompts, code snippets, developer showcase entries, watchlists, and original manga/manhwa chapters you upload. By publishing content on Aqua Community, you grant Aqua Studio a non-exclusive, worldwide, royalty-free license to host, format, cache, and display your content in accordance with your chosen visibility settings. You represent and warrant that you hold all rights necessary to publish any uploaded media or manga pages.
+            You retain full ownership of all posts, comments, vibe prompts, code snippets, developer showcase entries, watchlists, direct messages, and original manga/manhwa chapters you upload. By publishing public content on Aqua Community, you grant Aqua Studio a non-exclusive, worldwide, royalty-free license to host, format, cache, and display your content in accordance with your chosen visibility settings. Creators who attach external tip or storefront links (such as Ko-fi, Patreon, or personal websites) do so independently: Aqua Community charges 0% commission, processes no payment transactions, and is not a party to any external creator transaction.
           </p>
         </section>
 
@@ -329,7 +329,7 @@ export function TermsPage() {
             4. Prohibited Conduct &amp; Automated 3-Strike Policy
           </h2>
           <p>
-            You may not publish leaked credentials, phishing or malware URLs, scams, rapid automated spam floods, non-consensual private information, or violent threats. Our automated policy system enforces the following escalation alongside human review:
+            You may not publish leaked credentials, phishing or malware URLs, scams, rapid automated spam floods, non-consensual private information, misrepresentation of age verification, or violent threats. Our automated policy system enforces the following escalation alongside human review:
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>First violation: temporary 3-day posting restriction.</li>
@@ -357,10 +357,10 @@ export function TermsPage() {
 
         <section id="ai-ranks" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            6. Ranks, Leaderboards &amp; Optional AI Utilities
+            6. Reputation, Streaks, Seasonal Gifts &amp; AI Disclaimers
           </h2>
           <p>
-            Leaderboard standings and reputation levels are computed from real platform activity. Vote manipulation or multi-account farming is prohibited. Optional AI-assisted utilities—such as semantic search, thread digests, draft polish, and code breakdowns—are convenience aids whose outputs you must independently verify before use.
+            Leaderboard standings, reputation scores, daily check-in streaks, Verified Creator seals, seasonal holiday gifts/cards, and achievement badges are virtual community recognition features with zero monetary or redeemable cash value. Aqua Studio may adjust or revoke seasonal perks or badges obtained through manipulation. Optional AI-assisted utilities—such as semantic search, thread digests, draft polish, and code breakdowns—are convenience aids whose outputs you must independently verify before use.
           </p>
         </section>
 
@@ -369,7 +369,7 @@ export function TermsPage() {
             7. Third-Party Services &amp; Account Termination
           </h2>
           <p>
-            Aqua Community is provided &ldquo;as is&rdquo; and &ldquo;as available.&rdquo; Attached Google Drive files, GitHub repositories, external manga catalogs, and linked publisher articles remain governed by their respective third-party terms. You may permanently delete your account at any time in{' '}
+            Aqua Community is provided &ldquo;as is&rdquo; and &ldquo;as available.&rdquo; Attached Google Drive files, GitHub repositories, external manga catalogs, external creator support pages, and linked publisher articles remain governed by their respective third-party terms. You may permanently delete your account at any time in{' '}
             <Link to="/settings" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Account Settings
             </Link>
@@ -382,8 +382,8 @@ export function TermsPage() {
 }
 
 const PRIVACY_TOC: TocSection[] = [
-  { id: 'collected-data', label: '1. Account & Profile Data' },
-  { id: 'messaging-data', label: '2. Messages & Attachments' },
+  { id: 'collected-data', label: '1. Account & Age Data' },
+  { id: 'messaging-data', label: '2. Messages, Pins & Reactions' },
   { id: 'google-services', label: '3. Google Services' },
   { id: 'imports-storage', label: '4. Imports & Browser Storage' },
   { id: 'safety-ai', label: '5. Safety & Search Scope' },
@@ -395,37 +395,40 @@ export function PrivacyPage() {
     <>
       <SeoHead
         title="Privacy Policy"
-        description="Understand how Aqua Community protects profile data, private messages, Google Drive integrations, exports, and deletion."
+        description="Understand how Aqua Community protects profile data, age verification status, private messages, Google Drive integrations, exports, and deletion."
       />
       <LegalDocumentShell
         title="Aqua Community Privacy Policy"
-        subtitle="How we collect, isolate, protect, export, and delete your account, messaging, and reading records."
+        subtitle="How we collect, isolate, protect, export, and delete your account, age eligibility, messaging, and reading records."
         activePage="privacy"
         sections={PRIVACY_TOC}
       >
         <section id="collected-data" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            1. Account, Profile &amp; Community Records
+            1. Account, Profile &amp; Age Verification Data
           </h2>
           <p>
-            Depending on how you sign in, Aqua Community stores records across Google Cloud Firestore and our SQLite application ledger:
+            Aqua Community stores records across Google Cloud Firestore with strict separation between public profile records and private account records:
           </p>
           <ul className="list-disc space-y-1.5 pl-5">
             <li>
-              <strong>Verified Google Accounts:</strong> Public profile fields (handle, display name, bio, avatar/cover URLs, social links, reputation, creator focus), plus private account fields (email address, notification settings, privacy controls, and policy status) accessible only to you and authorized administrators.
+              <strong>Verified Google Accounts:</strong> Public profile fields (handle, display name, bio, avatar/cover URLs, social links, reputation, badges, role flair), plus private account fields (email address, notification settings, privacy controls, and policy status) accessible only to you and authorized administrators.
             </li>
             <li>
-              <strong>Anonymous Guest Sessions:</strong> Temporary browser-associated identifier, guest handle, votes, comments, bookmarks, watchlists, and submitted safety reports. No email address is collected during guest sessions.
+              <strong>Age Verification Privacy (Minimum Data Principle):</strong> When you complete Age Verification (13+ eligibility or 18+ Mature content access), your birth month and year are evaluated solely to verify age thresholds. Only boolean eligibility flags (<code>isMinimumAgeConfirmed</code>, <code>isAdultVerified</code>, <code>allowMatureContent</code>) and timestamp are stored in your private account settings—never on public profiles, feeds, or public creator JSON endpoints.
+            </li>
+            <li>
+              <strong>Anonymous Guest Sessions:</strong> Temporary browser-associated identifier, guest handle, votes, comments, bookmarks, watchlists, daily check-ins, and submitted safety reports. No email address is collected during guest sessions.
             </li>
           </ul>
         </section>
 
         <section id="messaging-data" className="scroll-mt-24 space-y-2">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            2. Direct Messages, Group Chats &amp; Attachments
+            2. Direct Messages, Reactions, Pins &amp; Attachments
           </h2>
           <p>
-            Messages, replies, edits, image uploads, and Google Drive file links sent inside Direct and Group conversations are restricted strictly to authenticated participants of that thread. Private messages are never exposed to public feeds, public creator JSON feeds, or community search indexes.
+            Messages, replies, edits, emoji reactions, pinned message previews, mute preferences, image uploads, and Google Drive file links sent inside Direct and Group conversations are restricted strictly to authenticated participants of that thread. Private messages are never exposed to public feeds, public creator JSON feeds, or community search indexes.
           </p>
         </section>
 
@@ -448,7 +451,7 @@ export function PrivacyPage() {
             4. Library Imports, Browser Storage &amp; Zero Ad Trackers
           </h2>
           <p>
-            External reading lists imported into your Manga or Watchlist tracker are stored strictly inside your own library records. Browser storage is used exclusively for authentication session continuity, light/dark interface theme, and unsaved post composer drafts. Aqua Community does not sell user data or deploy third-party cross-site advertising trackers.
+            External reading lists imported into your Manga or Watchlist tracker are stored strictly inside your own library records. Browser localStorage is used exclusively for interface preferences (light/dark theme, seasonal theme preference, reader canvas theme), New Year local goal lists, Ramadan city preference, and unsaved post composer drafts. Aqua Community does not sell user data or deploy third-party cross-site advertising trackers.
           </p>
         </section>
 
@@ -457,7 +460,7 @@ export function PrivacyPage() {
             5. Automated Safety Signals &amp; Search Scope
           </h2>
           <p>
-            Submitted public posts are checked automatically for leaked credentials, malicious URLs, and flood spam, storing strike records when policy violations occur. When you invoke semantic search, thread digests, or draft polish, only the active query and relevant public post content are processed—private emails and direct messages are always excluded.
+            Submitted public posts are checked automatically for leaked credentials, malicious URLs, and flood spam, storing strike records when policy violations occur. When you invoke semantic search, thread digests, or draft polish, only the active query and relevant public post content are processed—private emails, age verification flags, and direct messages are always excluded.
           </p>
         </section>
 
@@ -470,11 +473,11 @@ export function PrivacyPage() {
             <Link to="/settings" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Settings &amp; Account Center
             </Link>
-            , you can adjust profile visibility (Public or Members Only), watchlist visibility, DM inbox permissions, Public Creator Directory listing, and search engine indexing. You can download a complete JSON archive of your account, export reading lists as Markdown from{' '}
+            , you can manage age verification &amp; 18+ content filtering, profile visibility, watchlist visibility, DM inbox permissions, Public Creator Directory listing, and search engine indexing. You can download a complete JSON archive of your account, export reading lists as Markdown from{' '}
             <Link to="/bookmarks" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Bookmarks
             </Link>
-            , or permanently delete your private records and anonymize public thread authorship at any time. Privacy requests can also be sent via{' '}
+            , export chat transcripts directly in Messages, or permanently delete your private records and anonymize public thread authorship at any time. Privacy requests can also be sent via{' '}
             <Link to="/support" className="font-medium text-sky-600 hover:underline dark:text-sky-400">
               Contact &amp; Support
             </Link>

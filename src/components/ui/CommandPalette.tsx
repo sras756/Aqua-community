@@ -45,7 +45,7 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { profile } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, setSeasonalOverride } = useTheme();
   const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
@@ -161,6 +161,39 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           onClose();
         },
       },
+      {
+        id: 'act-season-newyear',
+        section: 'Quick Actions',
+        label: 'Event Mode: New Year Celebration',
+        sublabel: 'Switch UI to New Year fireworks, countdown & goal tracker',
+        icon: Plus,
+        onSelect: () => {
+          setSeasonalOverride('newyear');
+          onClose();
+        },
+      },
+      {
+        id: 'act-season-ramadan',
+        section: 'Quick Actions',
+        label: 'Event Mode: Ramadan Mubarak',
+        sublabel: 'Switch UI to Ramadan lanterns, Suhoor/Iftar timer & Tasbih',
+        icon: Moon,
+        onSelect: () => {
+          setSeasonalOverride('ramadan');
+          onClose();
+        },
+      },
+      {
+        id: 'act-season-auto',
+        section: 'Quick Actions',
+        label: 'Event Mode: Auto Calendar Detection',
+        sublabel: 'Switch automatically for Christmas, New Year, and Ramadan',
+        icon: Compass,
+        onSelect: () => {
+          setSeasonalOverride('auto');
+          onClose();
+        },
+      },
     ];
 
     const qLower = query.trim().toLowerCase();
@@ -235,7 +268,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       ...projectItems,
       ...filteredActions,
     ];
-  }, [navigate, onClose, profile?.username, query, results, theme, toggleTheme]);
+  }, [navigate, onClose, profile?.username, query, results, setSeasonalOverride, theme, toggleTheme]);
 
   useEffect(() => {
     setActiveIndex((idx) => (items.length === 0 ? 0 : Math.min(idx, items.length - 1)));

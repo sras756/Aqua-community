@@ -12,6 +12,7 @@ import {
   FileText,
   Flag,
   Globe,
+  Keyboard,
   Lock,
   LogOut,
   Mail,
@@ -36,6 +37,7 @@ import { formatBanDurationRemaining } from '../shared/policyEngine';
 import { getUserPolicyStatus, getUserRank, mergeCatalogAchievements } from '../shared/ranks';
 import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { CreatorFocus, DriveAttachment, PublicCreatorProfile, ReportItem, UserProfile } from '../shared/types';
+import { AgeVerificationModal } from '../components/ui/AgeVerificationModal';
 import { DrivePickerModal } from '../components/ui/DrivePickerModal';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { GoogleDevToolsModal } from '../components/ui/GoogleDevToolsModal';
@@ -84,9 +86,10 @@ export function SettingsPage() {
     driveConnected,
     loginWithGoogle,
     upgradeWithGoogle,
+    connectGoogleDrive,
     logout,
   } = useAuth();
-  const { setTheme } = useTheme();
+  const { setTheme, seasonalOverride, setSeasonalOverride, effectsEnabled, toggleEffects, activeSeason } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -110,6 +113,8 @@ export function SettingsPage() {
   const [dmPermission, setDmPermission] = useState<'everyone' | 'followers' | 'mutuals' | 'nobody'>('everyone');
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [autoRevealSpoilers, setAutoRevealSpoilers] = useState(false);
+  const [allowMatureContent, setAllowMatureContent] = useState(false);
+  const [ageVerifyModalOpen, setAgeVerifyModalOpen] = useState(false);
 
   // Public System & Creator Discovery State
   const [creatorFocus, setCreatorFocus] = useState<CreatorFocus>('member');
@@ -203,6 +208,7 @@ export function SettingsPage() {
     setDmPermission(profile.privacy.dmPermission);
     setShowOnlineStatus(profile.privacy.showOnlineStatus);
     setAutoRevealSpoilers(profile.privacy.autoRevealSpoilers);
+    setAllowMatureContent(Boolean(profile.privacy.ageVerification?.allowMatureContent));
     const ps = profile.privacy.publicSystem;
     if (ps) {
       setCreatorFocus(ps.creatorFocus);
@@ -253,6 +259,7 @@ export function SettingsPage() {
       dmPermission !== profile.privacy.dmPermission ||
       showOnlineStatus !== profile.privacy.showOnlineStatus ||
       autoRevealSpoilers !== profile.privacy.autoRevealSpoilers ||
+      allowMatureContent !== Boolean(profile.privacy.ageVerification?.allowMatureContent) ||
       notifPrefs.replies !== profile.notificationPrefs.replies ||
       notifPrefs.mentions !== profile.notificationPrefs.mentions ||
       notifPrefs.votes !== profile.notificationPrefs.votes ||
@@ -277,6 +284,7 @@ export function SettingsPage() {
     dmPermission,
     showOnlineStatus,
     autoRevealSpoilers,
+    allowMatureContent,
     notifPrefs,
   ]);
 
@@ -339,6 +347,14 @@ export function SettingsPage() {
             showOnlineStatus,
             autoRevealSpoilers,
             publicSystem: publicSystemPayload,
+            ageVerification: {
+              isMinimumAgeConfirmed: Boolean(profile.privacy.ageVerification?.isMinimumAgeConfirmed),
+              isAdultVerified: Boolean(profile.privacy.ageVerification?.isAdultVerified),
+              allowMatureContent: Boolean(
+                profile.privacy.ageVerification?.isAdultVerified && allowMatureContent,
+              ),
+              verifiedAt: profile.privacy.ageVerification?.verifiedAt ?? null,
+            },
           },
           notificationPrefs: notifPrefs,
         }),
@@ -866,6 +882,66 @@ export function SettingsPage() {
                     </div>
                   </div>
                 )}
+
+                <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-slate-800">
+                  <div className="rounded-lg border border-slate-200 bg-[#f6f8fb] p-3.5 text-xs dark:border-slate-800 dark:bg-[#070b12]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        Age Verification Status
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          profile.privacy.ageVerification?.isAdultVerified
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : profile.privacy.ageVerification?.isMinimumAgeConfirmed
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {profile.privacy.ageVerification?.isAdultVerified
+                          ? 'Verified 18+'
+                          : profile.privacy.ageVerification?.isMinimumAgeConfirmed
+                            ? 'Verified 13+'
+                            : 'Unverified'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">
+                      {profile.privacy.ageVerification?.isAdultVerified
+                        ? 'Eligible for 18+ Mature content controls in Privacy & Safety.'
+                        : 'Verify your birth month and year to unlock age-restricted Manga & Series controls.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAgeVerifyModalOpen(true)}
+                      className="mt-2.5 text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400"
+                    >
+                      {profile.privacy.ageVerification?.isMinimumAgeConfirmed
+                        ? 'Update Verification →'
+                        : 'Verify Age Now →'}
+                    </button>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-[#f6f8fb] p-3.5 text-xs dark:border-slate-800 dark:bg-[#070b12]">
+                    <p className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                      <Keyboard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                      Keyboard Shortcuts
+                    </p>
+                    <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                      <div className="flex items-center justify-between">
+                        <span>Quick Command &amp; Search</span>
+                        <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] dark:border-slate-700 dark:bg-[#0d1420]">
+                          Ctrl / ⌘ + K
+                        </kbd>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span>Quick-Edit Last Message (Messages)</span>
+                        <kbd className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] dark:border-slate-700 dark:bg-[#0d1420]">
+                          Arrow Up
+                        </kbd>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </section>
             </>
           )}
@@ -937,6 +1013,52 @@ export function SettingsPage() {
                         </button>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Seasonal Theme & Ambient Effects */}
+                  <div className="space-y-2.5 rounded-lg border border-slate-200 bg-[#f6f8fb] p-4 dark:border-slate-800 dark:bg-[#070b12]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          Seasonal Event Appearance
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Active event: <span className="font-semibold capitalize">{activeSeason === 'none' ? 'Standard' : activeSeason}</span> · Auto mode transitions automatically on Christmas, New Year, and Ramadan.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['christmas', 'Christmas'],
+                          ['newyear', 'New Year'],
+                          ['ramadan', 'Ramadan'],
+                          ['none', 'Standard'],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setSeasonalOverride(mode)}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                            seasonalOverride === mode
+                              ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="flex items-center gap-2 pt-1 text-xs text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={effectsEnabled}
+                        onChange={toggleEffects}
+                      />
+                      <span>Enable gentle ambient seasonal effects (snowfall, confetti, lantern shimmer)</span>
+                    </label>
                   </div>
 
                   <div>
@@ -1228,6 +1350,59 @@ export function SettingsPage() {
                         onChange={(e) => setAutoRevealSpoilers(e.target.checked)}
                       />
                       <span>Auto-expand plot spoilers (leave unchecked to blur spoiler blocks by default)</span>
+                    </label>
+                  </div>
+
+                  {/* Age Verification & 18+ Mature Content Gate */}
+                  <div className="space-y-3 rounded-lg border border-slate-200 bg-[#f6f8fb] p-4 text-xs dark:border-slate-800 dark:bg-[#070b12]">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          Age Verification &amp; Mature (18+) Filter
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {profile.privacy.ageVerification?.isAdultVerified
+                            ? `Verified 18+ Adult${
+                                profile.privacy.ageVerification.verifiedAt
+                                  ? ` · Verified ${new Date(profile.privacy.ageVerification.verifiedAt).toLocaleDateString()}`
+                                  : ''
+                              }`
+                            : profile.privacy.ageVerification?.isMinimumAgeConfirmed
+                              ? 'Verified Member (13–17) · Mature 18+ content remains locked'
+                              : 'Not verified yet — verify your age to confirm eligibility (13+) or unlock 18+ series'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAgeVerifyModalOpen(true)}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {profile.privacy.ageVerification?.isMinimumAgeConfirmed
+                          ? 'Update Age Verification'
+                          : 'Verify Age'}
+                      </button>
+                    </div>
+
+                    <label
+                      className={`flex items-start gap-2.5 ${
+                        profile.privacy.ageVerification?.isAdultVerified
+                          ? 'text-slate-700 dark:text-slate-300'
+                          : 'opacity-60 text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!profile.privacy.ageVerification?.isAdultVerified}
+                        checked={
+                          Boolean(profile.privacy.ageVerification?.isAdultVerified) &&
+                          allowMatureContent
+                        }
+                        onChange={(e) => setAllowMatureContent(e.target.checked)}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        Allow viewing Mature (18+) Manga, Manhwa &amp; Webtoon series (requires 18+ age verification above)
+                      </span>
                     </label>
                   </div>
                 </div>
@@ -1597,7 +1772,7 @@ export function SettingsPage() {
                       </button>
                     </>
                   ) : (
-                    <GoogleSignInButton label="Connect Google Drive & Picker" onClick={loginWithGoogle} />
+                    <GoogleSignInButton label="Connect Google Drive & Picker" onClick={connectGoogleDrive} />
                   )}
                 </div>
 
@@ -1777,6 +1952,12 @@ export function SettingsPage() {
       <GoogleDevToolsModal
         open={devToolsModalOpen}
         onClose={() => setDevToolsModalOpen(false)}
+      />
+
+      <AgeVerificationModal
+        open={ageVerifyModalOpen}
+        onClose={() => setAgeVerifyModalOpen(false)}
+        defaultEnableMature={allowMatureContent}
       />
     </div>
   );

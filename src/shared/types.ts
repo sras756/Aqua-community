@@ -23,6 +23,13 @@ export interface PublicSystemSettings {
   allowSearchIndexing: boolean;
 }
 
+export interface AgeVerificationSettings {
+  isMinimumAgeConfirmed: boolean;
+  isAdultVerified: boolean;
+  allowMatureContent: boolean;
+  verifiedAt: string | null;
+}
+
 export interface UserPrivacySettings {
   profileVisibility: 'public' | 'members_only';
   watchlistVisibility: 'public' | 'private';
@@ -30,6 +37,7 @@ export interface UserPrivacySettings {
   showOnlineStatus: boolean;
   autoRevealSpoilers: boolean;
   publicSystem?: PublicSystemSettings;
+  ageVerification?: AgeVerificationSettings;
 }
 
 export interface UserNotificationPrefs {
@@ -312,6 +320,9 @@ export interface Conversation {
   unreadCount: number;
   lastMessageAt: string | null;
   lastMessagePreview: string;
+  pinnedMessageId?: string | null;
+  pinnedMessagePreview?: string | null;
+  isMuted?: boolean;
   createdAt: string;
 }
 
@@ -328,6 +339,7 @@ export interface ChatMessage {
   driveAttachment?: DriveAttachment | null;
   replyToId?: string | null;
   replyToPreview?: string | null;
+  reactions?: Record<string, string[]>;
   isDeleted: boolean;
   editedAt?: string | null;
   createdAt: string;
@@ -596,6 +608,8 @@ export interface MangaSeries {
   genres: string[];
   synopsis: string;
   coverUrl: string;
+  supportUrl?: string;
+  authorVerifiedCreator?: boolean;
   isMature: boolean;
   viewsCount: number;
   likesCount: number;
@@ -871,3 +885,12 @@ export interface DailyCheckInSummary {
   weekDays: DailyCheckInDay[];
 }
 
+export interface ChristmasGiftSummary {
+  uid: string;
+  year: number;
+  claimedGiftIds: string[];
+  giftsSentCount: number;
+  giftsReceivedCount: number;
+  totalGiftBonusRep: number;
+  lastClaimedAt: string | null;
+}

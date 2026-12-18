@@ -17,10 +17,12 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { DIVISION_META } from '../shared/taxonomy';
 import { getUserRank } from '../shared/ranks';
+import { getSeasonalThemeMeta } from '../shared/seasonalEvents';
 import { AquaLogo } from '../components/ui/AquaLogo';
-import { ChristmasHollyAccent } from '../components/ui/ChristmasDecor';
+import { SeasonalAccentIcon } from '../components/ui/SeasonalDecor';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -89,6 +91,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
     upgradeWithGoogle,
     logout,
   } = useAuth();
+  const { activeSeason } = useTheme();
+  const seasonMeta = getSeasonalThemeMeta(activeSeason);
   const navigate = useNavigate();
 
   const [busyAction, setBusyAction] = useState<'google' | 'guest' | 'upgrade' | null>(null);
@@ -163,14 +167,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' | 'forgot' }) {
 
       <div className="grid items-stretch gap-6 lg:grid-cols-12">
         {/* Left Column: Platform Architecture & Capability Comparison */}
-        <section className="flex flex-col justify-between space-y-6 rounded-xl border border-emerald-200/80 bg-white p-6 sm:p-8 lg:col-span-7 dark:border-emerald-900/50 dark:bg-slate-900">
+        <section className={`flex flex-col justify-between space-y-6 rounded-xl border ${seasonMeta.borderClass} bg-white p-6 sm:p-8 lg:col-span-7 dark:bg-slate-900`}>
           <div className="space-y-6">
             <div className="flex items-start gap-3.5">
               <AquaLogo className="h-11 w-11 shrink-0" />
               <div>
-                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  <ChristmasHollyAccent className="h-3.5 w-3.5 shrink-0" />
-                  <span>Aqua Studio · Winter Holiday Edition</span>
+                <p className={`flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider ${seasonMeta.accentTextClass}`}>
+                  <SeasonalAccentIcon season={activeSeason} className="h-3.5 w-3.5 shrink-0" />
+                  <span>Aqua Studio · {seasonMeta.badge}</span>
                 </p>
                 <h1 className="mt-0.5 text-2xl font-bold text-slate-900 dark:text-slate-100">
                   Aqua Community

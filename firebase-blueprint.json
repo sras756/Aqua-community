@@ -455,6 +455,9 @@
         "typingBy": { "type": "object" },
         "lastMessageAt": { "type": "string", "format": "date-time" },
         "lastMessagePreview": { "type": "string", "maxLength": 200 },
+        "pinnedMessageId": { "type": "string", "maxLength": 128 },
+        "pinnedMessagePreview": { "type": "string", "maxLength": 160 },
+        "mutedBy": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -490,6 +493,7 @@
         "driveAttachment": { "type": "object" },
         "replyToId": { "type": "string", "maxLength": 128 },
         "replyToPreview": { "type": "string", "maxLength": 140 },
+        "reactions": { "type": "object" },
         "isDeleted": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
@@ -686,16 +690,17 @@
         "format": { "type": "string", "enum": ["Manga", "Manhwa", "Manhua", "Webtoon", "One-Shot", "Light Novel", "Comic"] },
         "readingMode": { "type": "string", "enum": ["vertical", "rtl", "ltr"] },
         "status": { "type": "string", "enum": ["Ongoing", "Completed", "Hiatus", "One-Shot"] },
-        "demographic": { "type": "string", "enum": ["Shonen", "Shojo", "Seinen", "Josei", "All Ages", "None"] },
+        "demographic": { "type": "string", "enum": ["Shounen", "Shonen", "Shoujo", "Shojo", "Seinen", "Josei", "Kodomo", "All Ages", "None"] },
         "authorCredit": { "type": "string", "maxLength": 80 },
         "artistCredit": { "type": "string", "maxLength": 80 },
         "releaseSchedule": { "type": "string", "enum": ["Weekly", "Biweekly", "Monthly", "Irregular", "Completed"] },
         "publicationImprint": { "type": "string", "maxLength": 80 },
         "language": { "type": "string", "maxLength": 40 },
-        "licenseType": { "type": "string", "enum": ["All Rights Reserved", "CC BY-NC", "CC BY", "Fan Translation"] },
+        "licenseType": { "type": "string", "enum": ["All Rights Reserved", "Aqua Exclusive", "CC-BY", "Open Indie", "CC BY-NC", "CC BY", "Fan Translation"] },
         "genres": { "type": "array" },
         "synopsis": { "type": "string", "minLength": 10, "maxLength": 4000 },
         "coverUrl": { "type": "string", "maxLength": 600 },
+        "supportUrl": { "type": "string", "maxLength": 500 },
         "isMature": { "type": "boolean" },
         "viewsCount": { "type": "integer" },
         "likesCount": { "type": "integer" },
@@ -830,6 +835,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "currentStreak", "longestStreak", "totalCheckIns", "totalBonusRep", "lastCheckInDate", "recentDates", "createdAt", "updatedAt"]
+    },
+    "ChristmasGift": {
+      "title": "ChristmasGift",
+      "description": "Seasonal Christmas gift crate claims and holiday card counter keyed by uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "year": { "type": "integer" },
+        "claimedGiftIds": { "type": "array" },
+        "giftsSentCount": { "type": "integer" },
+        "giftsReceivedCount": { "type": "integer" },
+        "totalGiftBonusRep": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "year", "claimedGiftIds", "giftsSentCount", "giftsReceivedCount", "totalGiftBonusRep", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -964,6 +985,10 @@
     "/dailyCheckIns/{uid}": {
       "schema": { "$ref": "#/entities/DailyCheckIn" },
       "description": "Per-user daily check-in streak state and reward ledger."
+    },
+    "/christmasGifts/{uid}": {
+      "schema": { "$ref": "#/entities/ChristmasGift" },
+      "description": "Per-user seasonal Christmas gift crate and holiday card ledger."
     }
   }
 }

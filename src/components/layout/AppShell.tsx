@@ -17,7 +17,7 @@ import {
   Plus,
   Search,
   Settings,
-  Snowflake,
+  Sparkles,
   Sun,
   Trophy,
   Tv,
@@ -28,9 +28,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getInitials } from '../../lib/format';
+import { getSeasonalEventLabel } from '../../shared/seasonalEvents';
 import { isSafeAssetOrHttpUrl } from '../../shared/validators';
 import { AquaLogo } from '../ui/AquaLogo';
-import { ChristmasLightsStrip, SnowfallOverlay } from '../ui/ChristmasDecor';
+import { SeasonalAccentIcon, SeasonalAmbientOverlay, SeasonalHeaderStrip } from '../ui/SeasonalDecor';
 import { CommandPalette } from '../ui/CommandPalette';
 import { OnboardingModal } from '../ui/OnboardingModal';
 import { useAnimatedPresence } from '../ui/Transition';
@@ -46,7 +47,15 @@ interface SidebarItem {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
-  const { theme, toggleTheme, snowEnabled, toggleSnow } = useTheme();
+  const {
+    theme,
+    toggleTheme,
+    effectsEnabled,
+    toggleEffects,
+    seasonalOverride,
+    cycleSeasonalOverride,
+    activeSeason,
+  } = useTheme();
   const { unreadNotifications } = useRealtime();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobilePresence = useAnimatedPresence(mobileMenuOpen, 200);
@@ -139,12 +148,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const headerBorderClass =
+    activeSeason === 'newyear'
+      ? 'border-amber-200/80 dark:border-amber-900/50'
+      : activeSeason === 'ramadan'
+        ? 'border-amber-200/80 dark:border-emerald-900/50'
+        : activeSeason === 'christmas'
+          ? 'border-emerald-200/80 dark:border-emerald-900/50'
+          : 'border-slate-200 dark:border-slate-800';
+
   return (
     <div className="relative min-h-screen bg-transparent text-slate-900 dark:text-slate-100">
-      <SnowfallOverlay enabled={snowEnabled} />
+      <SeasonalAmbientOverlay season={activeSeason} enabled={effectsEnabled} />
       {/* Strictly 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 border-b border-emerald-200/80 bg-white/88 backdrop-blur-md dark:border-emerald-900/50 dark:bg-[#0d1420]/88">
-        <ChristmasLightsStrip />
+      <header className={`sticky top-0 z-40 border-b ${headerBorderClass} bg-white/88 backdrop-blur-md dark:bg-[#0d1420]/88`}>
+        <SeasonalHeaderStrip season={activeSeason} />
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6">
           {/* Zone 1: Single-line Brand Title */}
           <div className="flex items-center gap-3">
@@ -295,15 +313,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
                 <button
                   type="button"
-                  onClick={toggleSnow}
+                  onClick={cycleSeasonalOverride}
+                  title="Switch seasonal event theme (Auto switches dynamically by calendar & Hijri lunar month)"
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      {seasonalOverride === 'auto' ? 'Event: Auto' : 'Event Theme'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-700 whitespace-nowrap shrink-0 dark:text-amber-300">
+                    {getSeasonalEventLabel(activeSeason)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleEffects}
                   className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Snowflake className={`h-4 w-4 ${snowEnabled ? 'text-sky-500 dark:text-sky-400' : 'text-slate-400'}`} />
-                    <span>Holiday Snow</span>
+                    <Sparkles className={`h-4 w-4 ${effectsEnabled ? 'text-sky-500 dark:text-sky-400' : 'text-slate-400'}`} />
+                    <span>Event Effects</span>
                   </span>
                   <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    {snowEnabled ? 'On' : 'Off'}
+                    {effectsEnabled ? 'On' : 'Off'}
                   </span>
                 </button>
               </div>

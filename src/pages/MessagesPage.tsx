@@ -2,30 +2,41 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowDown,
+  Bell,
+  BellOff,
   Check,
   ChevronLeft,
+  Code2,
   Copy,
   Download,
   Edit3,
+  EyeOff,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Info,
   LogOut,
+  Mail,
   MessageSquare,
+  Pin,
+  PinOff,
   Plus,
   Reply,
   Search,
   Send,
+  SmilePlus,
+  Sparkles,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useRealtime } from '../contexts/RealtimeContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch, uploadMediaFile } from '../lib/api';
 import { subscribeConversationMessages } from '../lib/firestoreDb';
 import { getInitials, timeAgo } from '../lib/format';
-import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
+import { ALLOWED_CHAT_REACTIONS, isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { ChatMessage, Conversation, DriveAttachment, UserProfile } from '../shared/types';
 import { GoogleSignInButton } from '../components/ui/GoogleSignInButton';
 import { ConfirmModal, Modal } from '../components/ui/Modal';
@@ -61,6 +72,7 @@ export function MessagesPage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
   const { profile, isAnonymous, loginWithGoogle, upgradeWithGoogle } = useAuth();
   const { subscribe, sendTyping } = useRealtime();
+  const { activeSeason } = useTheme();
   const navigate = useNavigate();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -84,6 +96,11 @@ export function MessagesPage() {
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [openReactionMsgId, setOpenReactionMsgId] = useState<string | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({});
+  const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
+  const [mentionPickerOpen, setMentionPickerOpen] = useState(false);
 
   // New Chat Modal
   const [newChatOpen, setNewChatOpen] = useState(false);
@@ -103,6 +120,7 @@ export function MessagesPage() {
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const loadConversations = useCallback(async () => {
     if (!profile) return;
@@ -469,27 +487,187 @@ export function MessagesPage() {
     }
   };
 
-  const handleExportTranscript = () => {
-    if (!activeConversation) return;
-    const header = `Aqua Community Transcript — ${getConvLabel(activeConversation)}\nExported: ${new Date().toISOString()}\nParticipants: ${activeConversation.participants
-      .map((p) => `@${p.username}`)
-      .join(', ')}\n\n`;
-    const lines = messages.map((m) => {
-      const ts = new Date(m.createdAt).toLocaleString();
-      const extra = m.attachmentUrl
-        ? ` [Attachment: ${m.attachmentName || m.attachmentUrl}]`
-        : m.driveAttachment
-          ? ` [Drive: ${m.driveAttachment.name}]`
-          : '';
-      return `[${ts}] @${m.senderUsername}: ${m.body}${extra}`;
+  const handleToggleReaction = async (msgId: string, emoji: string) => {
+    if (!activeId) return;
+    setThreadError('');
+    try {
+      const data = await apiFetch<{ reactions: Record<string, string[]> }>(
+        `/api/conversations/${activeId}/messages/${msgId}/react`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ emoji }),
+        },
+      );
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, reactions: data.reactions } : m)),
+      );
+      setOpenReactionMsgId(null);
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to update reaction.');
+    }
+  };
+
+  const handlePinMessage = async (msgId: string | null) => {
+    if (!activeId) return;
+    setThreadError('');
+    try {
+      const data = await apiFetch<{ pinnedMessageId: string | null; pinnedMessagePreview: string | null }>(
+        `/api/conversations/${activeId}/pin`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ messageId: msgId }),
+        },
+      );
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeId
+            ? {
+                ...c,
+                pinnedMessageId: data.pinnedMessageId,
+                pinnedMessagePreview: data.pinnedMessagePreview,
+              }
+            : c,
+        ),
+      );
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to update pinned message.');
+    }
+  };
+
+  const handleToggleMute = async () => {
+    if (!activeId) return;
+    setThreadError('');
+    try {
+      const data = await apiFetch<{ isMuted: boolean }>(`/api/conversations/${activeId}/mute`, {
+        method: 'POST',
+      });
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeId ? { ...c, isMuted: data.isMuted } : c)),
+      );
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to toggle notification mute.');
+    }
+  };
+
+  const handleMarkUnread = async () => {
+    if (!activeId) return;
+    setThreadError('');
+    const targetId = activeId;
+    try {
+      await apiFetch(`/api/conversations/${targetId}/unread`, { method: 'POST' });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetId ? { ...c, unreadCount: Math.max(1, c.unreadCount || 1) } : c,
+        ),
+      );
+      setDetailsOpen(false);
+      setActiveId(null);
+      navigate('/messages');
+    } catch (err: any) {
+      setThreadError(err?.message || 'Unable to mark conversation unread.');
+    }
+  };
+
+  const jumpToMessage = (msgId: string) => {
+    const el = document.getElementById(`msg_${msgId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(msgId);
+    window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === msgId ? null : cur));
+    }, 1800);
+  };
+
+  const insertComposerSnippet = (snippet: string) => {
+    setText((prev) => {
+      const needsSpace = prev.length > 0 && !prev.endsWith(' ') && !prev.endsWith('\n');
+      return `${prev}${needsSpace ? ' ' : ''}${snippet}`;
     });
-    const blob = new Blob([header + lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    setMentionPickerOpen(false);
+    composerRef.current?.focus();
+  };
+
+  const seasonalGreetingSnippet =
+    activeSeason === 'christmas'
+      ? 'Merry Christmas! Wishing you warm holidays and joyful reading!'
+      : activeSeason === 'newyear'
+        ? 'Happy New Year! Wishing you a creative year ahead!'
+        : activeSeason === 'ramadan'
+          ? 'Ramadan Mubarak! Wishing you peace and blessings!'
+          : '';
+
+  const handleExportTranscript = (format: 'txt' | 'md' = 'txt') => {
+    if (!activeConversation) return;
+    const title = getConvLabel(activeConversation);
+    const participantsList = activeConversation.participants.map((p) => `@${p.username}`).join(', ');
+    let content = '';
+    if (format === 'md') {
+      const header = `# ${title} — Aqua Community Transcript\n\n- **Exported:** ${new Date().toISOString()}\n- **Participants:** ${participantsList}\n\n---\n\n`;
+      const lines = messages.map((m) => {
+        const ts = new Date(m.createdAt).toLocaleString();
+        const extra = m.attachmentUrl
+          ? `\n  - Attachment: ${m.attachmentName || m.attachmentUrl}`
+          : m.driveAttachment
+            ? `\n  - Google Drive: [${m.driveAttachment.name}](${m.driveAttachment.webViewLink})`
+            : '';
+        return `**@${m.senderUsername}** _(${ts})_\n\n${m.body || '_[attachment]_'}${extra}\n`;
+      });
+      content = header + lines.join('\n---\n\n');
+    } else {
+      const header = `Aqua Community Transcript — ${title}\nExported: ${new Date().toISOString()}\nParticipants: ${participantsList}\n\n`;
+      const lines = messages.map((m) => {
+        const ts = new Date(m.createdAt).toLocaleString();
+        const extra = m.attachmentUrl
+          ? ` [Attachment: ${m.attachmentName || m.attachmentUrl}]`
+          : m.driveAttachment
+            ? ` [Drive: ${m.driveAttachment.name}]`
+            : '';
+        return `[${ts}] @${m.senderUsername}: ${m.body}${extra}`;
+      });
+      content = header + lines.join('\n');
+    }
+    const mimeType = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `aqua-chat-${activeConversation.id.slice(0, 8)}.txt`;
+    a.download = `aqua-chat-${activeConversation.id.slice(0, 8)}.${format}`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const renderMessageBody = (msg: ChatMessage, isSelf: boolean) => {
+    const parts = msg.body.split(/(\|\|[^|\n]+\|\|)/g);
+    return (
+      <p className="whitespace-pre-wrap break-words leading-relaxed">
+        {parts.map((part, idx) => {
+          if (part.startsWith('||') && part.endsWith('||') && part.length > 4) {
+            const key = `${msg.id}_${idx}`;
+            const revealed = Boolean(revealedSpoilers[key]);
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setRevealedSpoilers((prev) => ({ ...prev, [key]: !prev[key] }))}
+                title={revealed ? 'Click to hide spoiler' : 'Click to reveal spoiler'}
+                className={`mx-0.5 inline rounded px-1.5 py-0.5 text-left transition-colors ${
+                  revealed
+                    ? isSelf
+                      ? 'bg-black/20 text-white'
+                      : 'bg-slate-200/80 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
+                    : isSelf
+                      ? 'bg-sky-900/70 text-transparent select-none hover:bg-sky-900/85'
+                      : 'bg-slate-800 text-transparent select-none hover:bg-slate-700 dark:bg-slate-950'
+                }`}
+              >
+                <span className={revealed ? '' : 'blur-[3px]'}>{part.slice(2, -2)}</span>
+              </button>
+            );
+          }
+          return <React.Fragment key={idx}>{part}</React.Fragment>;
+        })}
+      </p>
+    );
   };
 
   const handleScrollMessages = () => {
@@ -623,8 +801,14 @@ export function MessagesPage() {
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {getConvLabel(conv)}
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="truncate">{getConvLabel(conv)}</span>
+                        {conv.isMuted && (
+                          <BellOff
+                            className="h-3 w-3 shrink-0 text-slate-400"
+                            aria-label="Muted conversation"
+                          />
+                        )}
                       </span>
                       <span className="font-mono text-[11px] tabular-nums text-slate-400 shrink-0">
                         {conv.lastMessageAt ? timeAgo(conv.lastMessageAt) : ''}
@@ -732,6 +916,39 @@ export function MessagesPage() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={handleToggleMute}
+                  title={activeConversation.isMuted ? 'Unmute notifications' : 'Mute notifications'}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    activeConversation.isMuted
+                      ? 'border-amber-500/60 bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {activeConversation.isMuted ? (
+                    <>
+                      <BellOff className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Muted</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Mute</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleMarkUnread}
+                  title="Mark conversation unread"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0 transition-colors dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  <span className="hidden lg:inline">Mark Unread</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     setThreadSearchOpen((v) => !v);
                     if (threadSearchOpen) setThreadSearchQuery('');
@@ -773,6 +990,30 @@ export function MessagesPage() {
                 )}
               </div>
             </header>
+
+            {/* Pinned Message Banner */}
+            {activeConversation.pinnedMessageId && activeConversation.pinnedMessagePreview && (
+              <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/70 px-4 py-2 text-xs dark:border-amber-900/50 dark:bg-amber-950/25">
+                <button
+                  type="button"
+                  onClick={() => jumpToMessage(activeConversation.pinnedMessageId!)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-amber-900 hover:underline dark:text-amber-200"
+                >
+                  <Pin className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span className="font-semibold shrink-0">Pinned:</span>
+                  <span className="truncate">{activeConversation.pinnedMessagePreview}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePinMessage(null)}
+                  aria-label="Unpin message"
+                  title="Unpin message"
+                  className="rounded p-1 text-amber-700 hover:bg-amber-100 shrink-0 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                >
+                  <PinOff className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* In-Thread Search Strip */}
             {threadSearchOpen && (
@@ -854,8 +1095,11 @@ export function MessagesPage() {
                       )}
 
                       <div
-                        className={`group flex flex-col ${isSelf ? 'items-end' : 'items-start'} ${
-                          isGroupedWithPrev ? 'mt-0.5' : 'mt-2'
+                        id={`msg_${msg.id}`}
+                        className={`group flex flex-col rounded-xl transition-colors ${
+                          isSelf ? 'items-end' : 'items-start'
+                        } ${isGroupedWithPrev ? 'mt-0.5' : 'mt-2'} ${
+                          highlightedMsgId === msg.id ? 'bg-amber-100/60 p-1 dark:bg-amber-900/20' : ''
                         }`}
                       >
                         <div
@@ -872,6 +1116,11 @@ export function MessagesPage() {
                               <span className="font-semibold">@{msg.senderUsername}</span>
                               <span>{timeAgo(msg.createdAt)}</span>
                               {msg.editedAt && <span>· Edited</span>}
+                              {activeConversation.pinnedMessageId === msg.id && (
+                                <span className="inline-flex items-center gap-0.5 font-medium">
+                                  · <Pin className="h-2.5 w-2.5" /> Pinned
+                                </span>
+                              )}
                             </div>
                           )}
 
@@ -887,16 +1136,28 @@ export function MessagesPage() {
                             </div>
                           )}
 
-                          {msg.body && <p className="whitespace-pre-wrap break-words leading-relaxed">{msg.body}</p>}
+                          {msg.body && renderMessageBody(msg, isSelf)}
 
                           {hasImg && msg.attachmentUrl && (
-                            <img
-                              src={msg.attachmentUrl}
-                              alt={msg.attachmentName || 'Attachment'}
-                              referrerPolicy="no-referrer"
-                              onError={() => setFailedImages((p) => ({ ...p, [msg.id]: true }))}
-                              className="mt-2 max-h-64 rounded-lg object-cover"
-                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  url: msg.attachmentUrl!,
+                                  name: msg.attachmentName || 'Attachment',
+                                })
+                              }
+                              aria-label={`Preview ${msg.attachmentName || 'attachment image'}`}
+                              className="mt-2 block overflow-hidden rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400"
+                            >
+                              <img
+                                src={msg.attachmentUrl}
+                                alt={msg.attachmentName || 'Attachment'}
+                                referrerPolicy="no-referrer"
+                                onError={() => setFailedImages((p) => ({ ...p, [msg.id]: true }))}
+                                className="max-h-64 rounded-lg object-cover transition-transform hover:scale-[1.01]"
+                              />
+                            </button>
                           )}
 
                           {msg.driveAttachment && isSafeHttpUrl(msg.driveAttachment.webViewLink) && (
@@ -916,14 +1177,88 @@ export function MessagesPage() {
                           )}
                         </div>
 
+                        {/* Existing Emoji Reactions */}
+                        {!msg.isDeleted &&
+                          msg.reactions &&
+                          Object.keys(msg.reactions).length > 0 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1 px-1">
+                              {Object.entries(msg.reactions)
+                                .filter(([, uids]) => Array.isArray(uids) && uids.length > 0)
+                                .map(([emoji, uids]) => {
+                                  const reacted = uids.includes(profile.uid);
+                                  return (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      onClick={() => handleToggleReaction(msg.id, emoji)}
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-colors ${
+                                        reacted
+                                          ? 'border-sky-500 bg-sky-50 text-sky-800 dark:border-sky-400 dark:bg-sky-950/60 dark:text-sky-200'
+                                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-300'
+                                      }`}
+                                    >
+                                      <span>{emoji}</span>
+                                      <span className="font-mono text-[11px] tabular-nums">
+                                        {uids.length}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          )}
+
+                        {/* Reaction Picker Strip */}
+                        {!msg.isDeleted && openReactionMsgId === msg.id && (
+                          <div className="mt-1 flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 shadow-xs dark:border-slate-700 dark:bg-[#0d1420]">
+                            {ALLOWED_CHAT_REACTIONS.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => handleToggleReaction(msg.id, emoji)}
+                                className="rounded px-1.5 py-0.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
                         {!msg.isDeleted && (
-                          <div className="mt-1 flex items-center gap-2.5 px-1 text-[11px] text-slate-400">
+                          <div className="mt-1 flex flex-wrap items-center gap-2.5 px-1 text-[11px] text-slate-400">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenReactionMsgId((cur) => (cur === msg.id ? null : msg.id))
+                              }
+                              className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              <SmilePlus className="h-3 w-3" /> React
+                            </button>
                             <button
                               type="button"
                               onClick={() => setReplyTo(msg)}
                               className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200"
                             >
                               <Reply className="h-3 w-3" /> Reply
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handlePinMessage(
+                                  activeConversation.pinnedMessageId === msg.id ? null : msg.id,
+                                )
+                              }
+                              className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              {activeConversation.pinnedMessageId === msg.id ? (
+                                <>
+                                  <PinOff className="h-3 w-3" /> Unpin
+                                </>
+                              ) : (
+                                <>
+                                  <Pin className="h-3 w-3" /> Pin
+                                </>
+                              )}
                             </button>
                             {msg.body && (
                               <button
@@ -1039,6 +1374,64 @@ export function MessagesPage() {
                 </div>
               )}
 
+              {/* Quick Formatting & Mention Helpers */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => insertComposerSnippet('||spoiler||')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#f6f8fb] px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <EyeOff className="h-3 w-3" /> Spoiler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => insertComposerSnippet('```\ncode\n```')}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#f6f8fb] px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    <Code2 className="h-3 w-3" /> Code
+                  </button>
+                  {activeConversation.participants.some((p) => p.uid !== profile.uid) && (
+                    <button
+                      type="button"
+                      onClick={() => setMentionPickerOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#f6f8fb] px-2 py-1 font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-[#070b12] dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      @Mention
+                    </button>
+                  )}
+                  {seasonalGreetingSnippet && (
+                    <button
+                      type="button"
+                      onClick={() => insertComposerSnippet(seasonalGreetingSnippet)}
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-300/70 bg-amber-50 px-2 py-1 font-medium text-amber-800 hover:bg-amber-100 whitespace-nowrap shrink-0 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                    >
+                      <Sparkles className="h-3 w-3" /> Seasonal Greeting
+                    </button>
+                  )}
+                </div>
+                <span className="hidden text-[11px] text-slate-400 sm:inline">
+                  Press ArrowUp to edit your last message
+                </span>
+              </div>
+
+              {mentionPickerOpen && (
+                <div className="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-[#f6f8fb] p-2 dark:border-slate-800 dark:bg-[#070b12]">
+                  {activeConversation.participants
+                    .filter((p) => p.uid !== profile.uid)
+                    .map((p) => (
+                      <button
+                        key={p.uid}
+                        type="button"
+                        onClick={() => insertComposerSnippet(`@${p.username} `)}
+                        className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:border-sky-400 hover:text-sky-600 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200 dark:hover:text-sky-400"
+                      >
+                        @{p.username}
+                      </button>
+                    ))}
+                </div>
+              )}
+
               <div className="flex items-end gap-2">
                 <label
                   title={uploadingAttachment ? 'Uploading...' : 'Attach image'}
@@ -1062,6 +1455,7 @@ export function MessagesPage() {
                   <FileText className="h-4 w-4" />
                 </button>
                 <textarea
+                  ref={composerRef}
                   rows={1}
                   value={text}
                   onChange={(e) => {
@@ -1072,6 +1466,15 @@ export function MessagesPage() {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       void sendCurrentMessage();
+                    } else if (e.key === 'ArrowUp' && text === '') {
+                      const lastOwn = [...messages]
+                        .reverse()
+                        .find((m) => m.senderUid === profile.uid && !m.isDeleted);
+                      if (lastOwn) {
+                        e.preventDefault();
+                        setEditingMsg(lastOwn);
+                        setEditText(lastOwn.body);
+                      }
                     }
                   }}
                   placeholder={
@@ -1165,6 +1568,34 @@ export function MessagesPage() {
               </div>
             </div>
 
+            {/* Pinned Message Summary */}
+            {activeConversation.pinnedMessageId && activeConversation.pinnedMessagePreview && (
+              <div className="space-y-2">
+                <p className="font-semibold text-slate-700 dark:text-slate-300">Pinned Message</p>
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 dark:border-amber-900/50 dark:bg-amber-950/25">
+                  <p className="text-slate-800 dark:text-slate-100">
+                    {activeConversation.pinnedMessagePreview}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => jumpToMessage(activeConversation.pinnedMessageId!)}
+                      className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+                    >
+                      Jump to message
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePinMessage(null)}
+                      className="text-xs font-medium text-slate-500 hover:text-red-500 dark:text-slate-400"
+                    >
+                      Unpin
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Shared Media */}
             <div className="space-y-2">
               <p className="font-semibold text-slate-700 dark:text-slate-300">
@@ -1175,20 +1606,25 @@ export function MessagesPage() {
               ) : (
                 <div className="grid grid-cols-2 gap-1.5">
                   {sharedMedia.slice(0, 6).map((m) => (
-                    <a
+                    <button
                       key={m.id}
-                      href={m.attachmentUrl!}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      type="button"
+                      onClick={() =>
+                        setPreviewImage({
+                          url: m.attachmentUrl!,
+                          name: m.attachmentName || 'Shared image',
+                        })
+                      }
+                      aria-label={`Open ${m.attachmentName || 'shared image'}`}
                       className="overflow-hidden rounded-md border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]"
                     >
                       <img
                         src={m.attachmentUrl!}
                         alt={m.attachmentName || 'Shared image'}
                         referrerPolicy="no-referrer"
-                        className="h-16 w-full object-cover"
+                        className="h-16 w-full object-cover transition-transform hover:scale-105"
                       />
-                    </a>
+                    </button>
                   ))}
                 </div>
               )}
@@ -1219,14 +1655,24 @@ export function MessagesPage() {
 
             {/* Actions */}
             <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={handleExportTranscript}
-                disabled={messages.length === 0}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Download className="h-3.5 w-3.5" /> Export Transcript (.txt)
-              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleExportTranscript('txt')}
+                  disabled={messages.length === 0}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" /> .txt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExportTranscript('md')}
+                  disabled={messages.length === 0}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap dark:border-slate-700 dark:bg-[#0d1420] dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Download className="h-3.5 w-3.5" /> .md
+                </button>
+              </div>
 
               {activeConversation.type === 'group' && (
                 <button
@@ -1384,6 +1830,37 @@ export function MessagesPage() {
         onClose={() => setDrivePickerOpen(false)}
         onSelect={(att) => setDriveAttachment(att)}
       />
+
+      {/* Image Lightbox Modal */}
+      <Modal
+        open={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        title={previewImage?.name || 'Image Preview'}
+        maxWidth="max-w-2xl"
+      >
+        {previewImage && (
+          <div className="space-y-3">
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-[#f6f8fb] dark:border-slate-800 dark:bg-[#070b12]">
+              <img
+                src={previewImage.url}
+                alt={previewImage.name}
+                referrerPolicy="no-referrer"
+                className="mx-auto max-h-[65vh] w-auto object-contain"
+              />
+            </div>
+            <div className="flex justify-end">
+              <a
+                href={previewImage.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Open Original
+              </a>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

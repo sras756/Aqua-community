@@ -22,20 +22,24 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { computeBanOutcome, evaluatePostPolicy, formatBanDurationRemaining } from '../shared/policyEngine';
 import { getUserPolicyStatus } from '../shared/ranks';
 import {
+  ALLOWED_CHAT_REACTIONS,
   communitySlugSchema,
   createCommentSchema,
   createCommunitySchema,
   createConversationSchema,
   createPostSchema,
+  isSafeHttpUrl,
   onboardingSchema,
   projectSchema,
   reportSchema,
   resolveReportSchema,
+  sendChristmasCardSchema,
   sendMessageSchema,
   supportTicketSchema,
   updateCommunitySchema,
   updateProfileSchema,
   updateWatchlistSchema,
+  verifyAgeSchema,
   watchlistEntrySchema,
 } from '../shared/validators';
 import {
@@ -54,6 +58,7 @@ import type {
   AchievementBadge,
   AnnouncementItem,
   ChatMessage,
+  ChristmasGiftSummary,
   CollectionDivision,
   CollectionItemType,
   CollectionVisibility,
@@ -106,6 +111,13 @@ const DEFAULT_PUBLIC_SYSTEM = {
   allowSearchIndexing: true,
 };
 
+const DEFAULT_AGE_VERIFICATION = {
+  isMinimumAgeConfirmed: false,
+  isAdultVerified: false,
+  allowMatureContent: false,
+  verifiedAt: null as string | null,
+};
+
 const DEFAULT_PRIVACY = {
   profileVisibility: 'public' as const,
   watchlistVisibility: 'public' as const,
@@ -113,6 +125,7 @@ const DEFAULT_PRIVACY = {
   showOnlineStatus: true,
   autoRevealSpoilers: false,
   publicSystem: DEFAULT_PUBLIC_SYSTEM,
+  ageVerification: DEFAULT_AGE_VERIFICATION,
 };
 
 const DEFAULT_NOTIFICATION_PREFS = {
@@ -254,6 +267,10 @@ function mapUserDoc(
           publicSystem: {
             ...DEFAULT_PUBLIC_SYSTEM,
             ...(priv.privacy.publicSystem || {}),
+          },
+          ageVerification: {
+            ...DEFAULT_AGE_VERIFICATION,
+            ...(priv.privacy.ageVerification || {}),
           },
         }
       : { ...DEFAULT_PRIVACY },
@@ -522,6 +539,8 @@ function mapConversationDoc(data: DocumentData, viewerUid: string): Conversation
   const unreadCount =
     lastMessageAt && (!viewerReadAt || lastMessageAt > viewerReadAt) ? 1 : 0;
 
+  const mutedBy = (data.mutedBy || {}) as Record<string, unknown>;
+
   return {
     id: String(data.id),
     type: data.type === 'group' ? 'group' : 'direct',
@@ -531,11 +550,22 @@ function mapConversationDoc(data: DocumentData, viewerUid: string): Conversation
     unreadCount,
     lastMessageAt,
     lastMessagePreview: String(data.lastMessagePreview || ''),
+    pinnedMessageId: data.pinnedMessageId ? String(data.pinnedMessageId) : null,
+    pinnedMessagePreview: data.pinnedMessagePreview ? String(data.pinnedMessagePreview) : null,
+    isMuted: Boolean(mutedBy[viewerUid]),
     createdAt: toIso(data.createdAt),
   };
 }
 
 function mapChatMessageDoc(data: DocumentData): ChatMessage {
+  const rawReactions =
+    data.reactions && typeof data.reactions === 'object' ? (data.reactions as Record<string, unknown>) : {};
+  const reactions: Record<string, string[]> = {};
+  for (const [emoji, list] of Object.entries(rawReactions)) {
+    if (Array.isArray(list) && list.length > 0) {
+      reactions[emoji] = list.map(String);
+    }
+  }
   return {
     id: String(data.id),
     conversationId: String(data.conversationId),
@@ -549,6 +579,7 @@ function mapChatMessageDoc(data: DocumentData): ChatMessage {
     driveAttachment: data.driveAttachment ?? null,
     replyToId: data.replyToId ?? null,
     replyToPreview: data.replyToPreview ?? null,
+    reactions,
     isDeleted: Boolean(data.isDeleted),
     editedAt: toIsoOrNull(data.editedAt),
     createdAt: toIso(data.createdAt),
@@ -785,6 +816,10 @@ function buildAchievements(params: {
   watchlistsCount?: number;
   communitiesOwned?: number;
   streakDays?: number;
+  mangaSeriesCount?: number;
+  mangaChaptersCount?: number;
+  mangaViewsCount?: number;
+  mangaBookmarksCount?: number;
 }): AchievementBadge[] {
   const map = new Map<string, AchievementBadge>(params.existing.map((a) => [a.id, a]));
   const now = new Date().toISOString();
@@ -806,6 +841,11 @@ function buildAchievements(params: {
   if (params.reputation >= 250) award('luminary', 'Aqua Luminary', 'Reached 250 community reputation.');
   if ((params.streakDays || 0) >= 7) award('streak_7', 'Weekly Regular', 'Completed a 7-day daily check-in streak on Aqua Community.');
   if ((params.streakDays || 0) >= 30) award('streak_30', 'Dedicated Steward', 'Completed a 30-day daily check-in streak on Aqua Community.');
+  if ((params.mangaSeriesCount || 0) >= 1) award('manga_debut', 'Manga Debut', 'Published an original Manga, Manhwa, or Webtoon series on Aqua Community.');
+  if ((params.mangaChaptersCount || 0) >= 5) award('manga_prolific', 'Serialized Creator', 'Published 5+ manga or webtoon chapters on Aqua Community.');
+  if ((params.mangaViewsCount || 0) >= 50 || (params.mangaBookmarksCount || 0) >= 5) {
+    award('manga_acclaimed', 'Acclaimed Mangaka', 'Reached 50+ series reads or 5+ reader bookmarks on Aqua Community.');
+  }
   return Array.from(map.values()).slice(0, 25);
 }
 
@@ -1060,8 +1100,24 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
 
   const d = parsed.data;
   const cleanRoleFlair = (d.roleFlair || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 32);
-  const pubSnap = await getDoc(doc(db, 'users', u.uid)).catch(() => null);
+  const [pubSnap, privSnap] = await Promise.all([
+    getDoc(doc(db, 'users', u.uid)).catch(() => null),
+    getDoc(doc(db, 'usersPrivate', u.uid)).catch(() => null),
+  ]);
   const existingPub = pubSnap?.exists() ? pubSnap.data() : null;
+  const existingPriv = privSnap?.exists() ? privSnap.data() : null;
+  const existingAge = {
+    ...DEFAULT_AGE_VERIFICATION,
+    ...(existingPriv?.privacy?.ageVerification || {}),
+  };
+  const nextAgeVerification = {
+    isMinimumAgeConfirmed: Boolean(existingAge.isMinimumAgeConfirmed),
+    isAdultVerified: Boolean(existingAge.isAdultVerified),
+    allowMatureContent: existingAge.isAdultVerified
+      ? Boolean(d.privacy.ageVerification?.allowMatureContent ?? existingAge.allowMatureContent)
+      : false,
+    verifiedAt: existingAge.verifiedAt || null,
+  };
   const canEditCreatorLabel = Boolean(existingPub?.isVerifiedCreator);
   const cleanCreatorLabel =
     d.verifiedCreatorLabel !== undefined
@@ -1092,6 +1148,7 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
     privacy: stripUndefined({
       ...d.privacy,
       publicSystem: d.privacy.publicSystem ?? DEFAULT_PUBLIC_SYSTEM,
+      ageVerification: nextAgeVerification,
     }),
     notificationPrefs: d.notificationPrefs,
     updatedAt: serverTimestamp(),
@@ -1099,6 +1156,53 @@ export async function updateUserSettings(body: unknown): Promise<{ user: UserPro
 
   await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `users/${u.uid}`));
   return getOrCreateCurrentUser();
+}
+
+export async function verifyUserAge(body: unknown): Promise<{ user: UserProfile; age: number }> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const parsed = verifyAgeSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Enter a valid birth month and year.', 400);
+  }
+  const { birthYear, birthMonth, allowMatureContent } = parsed.data;
+  const now = new Date();
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1;
+  const age = nowYear - birthYear - (nowMonth < birthMonth ? 1 : 0);
+
+  if (age < 13) {
+    throw new FirestoreApiError(
+      'Aqua Community requires members to be at least 13 years old under our Terms & Privacy Policy.',
+      403,
+    );
+  }
+
+  const privRef = doc(db, 'usersPrivate', u.uid);
+  const privSnap = await getDoc(privRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `usersPrivate/${u.uid}`),
+  );
+  if (!privSnap.exists()) {
+    throw new FirestoreApiError('Account settings record not found.', 404);
+  }
+  const existingPriv = privSnap.data();
+  const existingPrivacy = existingPriv.privacy || { ...DEFAULT_PRIVACY };
+  const isAdultVerified = age >= 18;
+
+  await updateDoc(privRef, {
+    privacy: stripUndefined({
+      ...existingPrivacy,
+      ageVerification: {
+        isMinimumAgeConfirmed: true,
+        isAdultVerified,
+        allowMatureContent: isAdultVerified ? Boolean(allowMatureContent) : false,
+        verifiedAt: new Date().toISOString(),
+      },
+    }),
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `usersPrivate/${u.uid}`));
+
+  const updated = await getOrCreateCurrentUser();
+  return { ...updated, age };
 }
 
 export async function updateUserTheme(body: unknown): Promise<{ theme: 'light' | 'dark' }> {
@@ -3954,7 +4058,8 @@ export async function sendMessage(conversationId: string, body: unknown) {
   );
 
   for (const targetUid of convData.participantUids as string[]) {
-    if (targetUid !== userRow.uid) {
+    const isMuted = Boolean(convData.mutedBy && convData.mutedBy[targetUid]);
+    if (targetUid !== userRow.uid && !isMuted) {
       await createNotificationDoc({
         userUid: targetUid,
         type: 'message',
@@ -4040,6 +4145,126 @@ export async function leaveConversation(conversationId: string) {
   }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
 
   return { left: true };
+}
+
+export async function toggleMessageReaction(conversationId: string, msgId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const emoji = String((body as any)?.emoji || '').trim();
+  if (!(ALLOWED_CHAT_REACTIONS as readonly string[]).includes(emoji)) {
+    throw new FirestoreApiError('Unsupported emoji reaction.', 400);
+  }
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', msgId);
+  const snap = await getDoc(msgRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Message not found', 404);
+  const data = snap.data();
+  if (!Array.isArray(data.participantUids) || !data.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+  if (data.isDeleted) {
+    throw new FirestoreApiError('Cannot react to a deleted message.', 400);
+  }
+
+  const prev =
+    data.reactions && typeof data.reactions === 'object'
+      ? { ...(data.reactions as Record<string, string[]>) }
+      : {};
+  const list = Array.isArray(prev[emoji]) ? prev[emoji].map(String) : [];
+  const exists = list.includes(userRow.uid);
+  const nextList = exists ? list.filter((id) => id !== userRow.uid) : [...list, userRow.uid];
+  if (nextList.length === 0) {
+    delete prev[emoji];
+  } else {
+    prev[emoji] = nextList;
+  }
+
+  await updateDoc(msgRef, {
+    reactions: prev,
+    updatedAt: serverTimestamp(),
+  }).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}/messages/${msgId}`),
+  );
+  return { reactions: prev };
+}
+
+export async function pinConversationMessage(conversationId: string, body: unknown) {
+  const userRow = await getCurrentUserPublicRow();
+  const messageId = (body as any)?.messageId ? String((body as any).messageId) : null;
+  const convRef = doc(db, 'conversations', conversationId);
+  const convSnap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!convSnap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const convData = convSnap.data();
+  if (!Array.isArray(convData.participantUids) || !convData.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+
+  if (!messageId) {
+    await updateDoc(convRef, {
+      pinnedMessageId: null,
+      pinnedMessagePreview: null,
+      updatedAt: serverTimestamp(),
+    }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
+    return { pinnedMessageId: null, pinnedMessagePreview: null };
+  }
+
+  const msgSnap = await getDoc(doc(db, 'conversations', conversationId, 'messages', messageId)).catch(
+    () => null,
+  );
+  if (!msgSnap?.exists() || msgSnap.data().isDeleted) {
+    throw new FirestoreApiError('Message cannot be pinned.', 400);
+  }
+  const msgData = msgSnap.data();
+  const preview = `@${msgData.senderUsername}: ${
+    String(msgData.body || msgData.attachmentName || msgData.driveAttachment?.name || 'Attachment')
+  }`.slice(0, 150);
+
+  await updateDoc(convRef, {
+    pinnedMessageId: messageId,
+    pinnedMessagePreview: preview,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
+
+  return { pinnedMessageId: messageId, pinnedMessagePreview: preview };
+}
+
+export async function toggleConversationMute(conversationId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const convRef = doc(db, 'conversations', conversationId);
+  const snap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const data = snap.data();
+  if (!Array.isArray(data.participantUids) || !data.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+  const nextMuted = !Boolean(data.mutedBy && data.mutedBy[userRow.uid]);
+  await updateDoc(convRef, {
+    [`mutedBy.${userRow.uid}`]: nextMuted,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
+  return { isMuted: nextMuted };
+}
+
+export async function markConversationUnread(conversationId: string) {
+  const userRow = await getCurrentUserPublicRow();
+  const convRef = doc(db, 'conversations', conversationId);
+  const snap = await getDoc(convRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `conversations/${conversationId}`),
+  );
+  if (!snap.exists()) throw new FirestoreApiError('Conversation not found', 404);
+  const data = snap.data();
+  if (!Array.isArray(data.participantUids) || !data.participantUids.includes(userRow.uid)) {
+    throw new FirestoreApiError('Access denied', 403);
+  }
+  await updateDoc(convRef, {
+    [`lastReadBy.${userRow.uid}`]: null,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `conversations/${conversationId}`));
+  return { ok: true };
 }
 
 export function subscribeUserNotifications(
@@ -5283,15 +5508,23 @@ function slugifyTitle(title: string): string {
 
 function mapMangaSeriesDoc(
   data: DocumentData,
-  extra?: { isBookmarked?: boolean; lastChapterId?: string | null; lastPageIndex?: number },
+  extra?: {
+    isBookmarked?: boolean;
+    lastChapterId?: string | null;
+    lastPageIndex?: number;
+    authorVerifiedCreator?: boolean;
+  },
 ): MangaSeries {
+  const authorUid = String(data.authorUid);
   return {
     id: String(data.id),
     slug: String(data.slug),
-    authorUid: String(data.authorUid),
+    authorUid,
     authorUsername: String(data.authorUsername || 'creator'),
     authorDisplayName: String(data.authorDisplayName || 'Creator'),
     authorAvatarUrl: String(data.authorAvatarUrl || ''),
+    authorVerifiedCreator:
+      extra?.authorVerifiedCreator ?? Boolean(VERIFIED_CREATOR_UIDS.has(authorUid)),
     title: String(data.title || 'Untitled Series'),
     alternativeTitles: Array.isArray(data.alternativeTitles) ? data.alternativeTitles.map(String) : [],
     format: (data.format || 'Manga') as MangaFormat,
@@ -5307,6 +5540,7 @@ function mapMangaSeriesDoc(
     genres: Array.isArray(data.genres) ? data.genres.map(String) : [],
     synopsis: String(data.synopsis || ''),
     coverUrl: String(data.coverUrl || ''),
+    supportUrl: String(data.supportUrl || ''),
     isMature: Boolean(data.isMature),
     viewsCount: Number(data.viewsCount || 0),
     likesCount: Number(data.likesCount || 0),
@@ -5639,7 +5873,7 @@ export async function getMangaDetail(idOrSlug: string) {
   const seriesId = String(seriesData.id || seriesSnap.id);
   const isOwner = Boolean(viewerUid && seriesData.authorUid === viewerUid);
 
-  const [pubChSnap, ownChSnap, reviewsSnap, bmSnap, progSnap] = await Promise.all([
+  const [pubChSnap, ownChSnap, reviewsSnap, bmSnap, progSnap, authorUserSnap] = await Promise.all([
     getDocs(query(collection(db, 'mangaChapters'), where('publishStatus', '==', 'published'))).catch(() => null),
     isOwner
       ? getDocs(query(collection(db, 'mangaChapters'), where('authorUid', '==', viewerUid))).catch(() => null)
@@ -5654,6 +5888,7 @@ export async function getMangaDetail(idOrSlug: string) {
     ).catch(() => null),
     viewerUid ? getDoc(doc(db, 'mangaBookmarks', `${seriesId}_${viewerUid}`)).catch(() => null) : Promise.resolve(null),
     viewerUid ? getDoc(doc(db, 'mangaProgress', `${seriesId}_${viewerUid}`)).catch(() => null) : Promise.resolve(null),
+    getDoc(doc(db, 'users', String(seriesData.authorUid))).catch(() => null),
   ]);
 
   const chapterMap = new Map<string, MangaChapter>();
@@ -5673,10 +5908,17 @@ export async function getMangaDetail(idOrSlug: string) {
     .map((d) => mapMangaReviewDoc(d.data()))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
+  const authorVerifiedCreator = Boolean(
+    authorUserSnap?.exists()
+      ? authorUserSnap.data()?.isVerifiedCreator || VERIFIED_CREATOR_UIDS.has(String(seriesData.authorUid))
+      : VERIFIED_CREATOR_UIDS.has(String(seriesData.authorUid)),
+  );
+
   const series = mapMangaSeriesDoc(seriesData, {
     isBookmarked: Boolean(bmSnap?.exists()),
     lastChapterId: progSnap?.exists() ? String(progSnap.data()?.chapterId || '') || null : null,
     lastPageIndex: progSnap?.exists() ? Number(progSnap.data()?.pageIndex || 0) : 0,
+    authorVerifiedCreator,
   });
 
   return { series, chapters, reviews };
@@ -5732,6 +5974,12 @@ export async function createMangaSeries(body: unknown) {
       : [],
     synopsis: synopsis.slice(0, 4000),
     coverUrl: String(raw.coverUrl || '').trim().slice(0, 600),
+    supportUrl: (() => {
+      const s = String(raw.supportUrl || '').trim().slice(0, 500);
+      if (!s) return '';
+      if (!isSafeHttpUrl(s)) throw new FirestoreApiError('Support URL must start with http:// or https://.', 400);
+      return s;
+    })(),
     isMature: Boolean(raw.isMature),
     viewsCount: 0,
     likesCount: 0,
@@ -5745,6 +5993,20 @@ export async function createMangaSeries(body: unknown) {
   await setDoc(doc(db, 'mangaSeries', id), seriesDoc).catch((e) =>
     handleFirestoreError(e, OperationType.CREATE, `mangaSeries/${id}`),
   );
+
+  // Best-effort unlock Manga Debut achievement for the artist
+  const nextAch = buildAchievements({
+    existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+    reputation: Number(userRow.reputation || 0),
+    postCount: Number(userRow.postCount || 0),
+    followersCount: Number(userRow.followersCount || 0),
+    mangaSeriesCount: 1,
+  });
+  void updateDoc(doc(db, 'users', userRow.uid), {
+    achievements: nextAch,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+
   const fresh = await getDoc(doc(db, 'mangaSeries', id)).catch((e) =>
     handleFirestoreError(e, OperationType.GET, `mangaSeries/${id}`),
   );
@@ -5781,6 +6043,11 @@ export async function updateMangaSeries(idOrSlug: string, body: unknown) {
   if (raw.language !== undefined) patch.language = String(raw.language).trim().slice(0, 40);
   if (raw.licenseType !== undefined) patch.licenseType = String(raw.licenseType);
   if (raw.coverUrl !== undefined) patch.coverUrl = String(raw.coverUrl).trim().slice(0, 600);
+  if (raw.supportUrl !== undefined) {
+    const s = String(raw.supportUrl).trim().slice(0, 500);
+    if (s && !isSafeHttpUrl(s)) throw new FirestoreApiError('Support URL must start with http:// or https://.', 400);
+    patch.supportUrl = s;
+  }
   if (raw.isMature !== undefined) patch.isMature = Boolean(raw.isMature);
   if (Array.isArray(raw.genres)) {
     patch.genres = raw.genres.map((g) => String(g).trim()).filter(Boolean).slice(0, 10);
@@ -5869,6 +6136,27 @@ export async function createMangaChapter(idOrSlug: string, body: unknown) {
   await batch.commit().catch((e) =>
     handleFirestoreError(e, OperationType.CREATE, `mangaChapters/${chId}`),
   );
+
+  // Best-effort unlock Manga Prolific / Serialized Creator badge
+  if (seriesData.authorUid === userRow.uid) {
+    getDocs(query(collection(db, 'mangaChapters'), where('authorUid', '==', userRow.uid)))
+      .then((chSnap) => {
+        const nextAch = buildAchievements({
+          existing: Array.isArray(userRow.achievements) ? userRow.achievements : [],
+          reputation: Number(userRow.reputation || 0),
+          postCount: Number(userRow.postCount || 0),
+          followersCount: Number(userRow.followersCount || 0),
+          mangaSeriesCount: 1,
+          mangaChaptersCount: chSnap.size,
+        });
+        return updateDoc(doc(db, 'users', userRow.uid), {
+          achievements: nextAch,
+          updatedAt: serverTimestamp(),
+        });
+      })
+      .catch(() => {});
+  }
+
   const fresh = await getDoc(doc(db, 'mangaChapters', chId)).catch(() => null);
   return { chapter: mapMangaChapterDoc(fresh?.data() || chDoc) };
 }
@@ -6287,7 +6575,11 @@ function formatUtcShortDay(dateKey: string): string {
   return dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).slice(0, 2);
 }
 
-function computeCheckInReward(nextStreak: number, isVerifiedCreator: boolean): {
+function computeCheckInReward(
+  nextStreak: number,
+  isVerifiedCreator: boolean,
+  isMangaCreator = false,
+): {
   baseRewardRep: number;
   streakBonusRep: number;
   creatorBonusRep: number;
@@ -6302,7 +6594,7 @@ function computeCheckInReward(nextStreak: number, isVerifiedCreator: boolean): {
   } else if (nextStreak >= 3) {
     streakBonusRep = 3;
   }
-  const creatorBonusRep = isVerifiedCreator ? 5 : 0;
+  const creatorBonusRep = (isVerifiedCreator ? 5 : 0) + (isMangaCreator ? 2 : 0);
   const totalRep = Math.min(20, baseRewardRep + streakBonusRep + creatorBonusRep);
   return {
     baseRewardRep,
@@ -6315,6 +6607,7 @@ function computeCheckInReward(nextStreak: number, isVerifiedCreator: boolean): {
 function buildDailyCheckInSummary(params: {
   uid: string;
   isVerifiedCreator: boolean;
+  isMangaCreator?: boolean;
   data: DocumentData | null;
   todayKey: string;
 }): DailyCheckInSummary {
@@ -6332,8 +6625,8 @@ function buildDailyCheckInSummary(params: {
     ? params.data!.recentDates.map(String)
     : [];
 
-  const targetStreak = checkedInToday ? currentStreak + 1 : currentStreak + 1;
-  const reward = computeCheckInReward(targetStreak, params.isVerifiedCreator);
+  const targetStreak = currentStreak + 1;
+  const reward = computeCheckInReward(targetStreak, params.isVerifiedCreator, Boolean(params.isMangaCreator));
   const recentSet = new Set(recentDates);
 
   const weekDays: DailyCheckInDay[] = [];
@@ -6368,23 +6661,33 @@ export async function getDailyCheckInStatus(): Promise<{ checkIn: DailyCheckInSu
   const u = requireSignedInUser({ allowAnonymous: true });
   const todayKey = getUtcDateKey();
 
-  const [userSnap, checkInSnap] = await Promise.all([
+  const [userSnap, checkInSnap, mangaSnap] = await Promise.all([
     getDoc(doc(db, 'users', u.uid)).catch((e) =>
       handleFirestoreError(e, OperationType.GET, `users/${u.uid}`),
     ),
     getDoc(doc(db, 'dailyCheckIns', u.uid)).catch((e) =>
       handleFirestoreError(e, OperationType.GET, `dailyCheckIns/${u.uid}`),
     ),
+    getDocs(
+      query(
+        collection(db, 'mangaSeries'),
+        where('authorUid', '==', u.uid),
+        where('status', 'in', MANGA_ALLOWED_STATUSES),
+        limit(1),
+      ),
+    ).catch(() => null),
   ]);
 
   const userData = userSnap.exists() ? userSnap.data() : {};
   const isVerifiedCreator =
     Boolean(userData?.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(u.uid);
+  const isMangaCreator = Boolean(mangaSnap && !mangaSnap.empty);
 
   return {
     checkIn: buildDailyCheckInSummary({
       uid: u.uid,
       isVerifiedCreator,
+      isMangaCreator,
       data: checkInSnap.exists() ? checkInSnap.data() : null,
       todayKey,
     }),
@@ -6403,11 +6706,19 @@ export async function claimDailyCheckIn(): Promise<{
   const userRef = doc(db, 'users', u.uid);
   const checkInRef = doc(db, 'dailyCheckIns', u.uid);
 
-  const [userSnap, checkInSnap] = await Promise.all([
+  const [userSnap, checkInSnap, mangaSnap] = await Promise.all([
     getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
     getDoc(checkInRef).catch((e) =>
       handleFirestoreError(e, OperationType.GET, `dailyCheckIns/${u.uid}`),
     ),
+    getDocs(
+      query(
+        collection(db, 'mangaSeries'),
+        where('authorUid', '==', u.uid),
+        where('status', 'in', MANGA_ALLOWED_STATUSES),
+        limit(1),
+      ),
+    ).catch(() => null),
   ]);
 
   if (!userSnap.exists()) {
@@ -6431,7 +6742,8 @@ export async function claimDailyCheckIn(): Promise<{
 
   const isVerifiedCreator =
     Boolean(userData.isVerifiedCreator) || VERIFIED_CREATOR_UIDS.has(u.uid);
-  const reward = computeCheckInReward(nextStreak, isVerifiedCreator);
+  const isMangaCreator = Boolean(mangaSnap && !mangaSnap.empty);
+  const reward = computeCheckInReward(nextStreak, isVerifiedCreator, isMangaCreator);
 
   const prevRecent = Array.isArray(existing?.recentDates)
     ? existing!.recentDates.map(String).filter((d) => d !== todayKey)
@@ -6447,6 +6759,7 @@ export async function claimDailyCheckIn(): Promise<{
     postCount: Number(userData.postCount || 0),
     followersCount: Number(userData.followersCount || 0),
     streakDays: nextStreak,
+    mangaSeriesCount: isMangaCreator ? 1 : 0,
   });
 
   const batch = writeBatch(db);
@@ -6490,6 +6803,7 @@ export async function claimDailyCheckIn(): Promise<{
     checkIn: buildDailyCheckInSummary({
       uid: u.uid,
       isVerifiedCreator,
+      isMangaCreator,
       data: {
         uid: u.uid,
         currentStreak: nextStreak,
@@ -6503,5 +6817,266 @@ export async function claimDailyCheckIn(): Promise<{
     }),
   };
 }
+
+// =========================================================================
+// Seasonal Christmas Gift Crates & Holiday Cards
+// =========================================================================
+
+const CHRISTMAS_EVENT_YEAR = 2026;
+const CHRISTMAS_GIFT_REP_BONUS = 12;
+
+function mapChristmasGiftSummary(uid: string, data?: DocumentData | null): ChristmasGiftSummary {
+  return {
+    uid,
+    year: Number(data?.year || CHRISTMAS_EVENT_YEAR),
+    claimedGiftIds: Array.isArray(data?.claimedGiftIds) ? data!.claimedGiftIds.map(String) : [],
+    giftsSentCount: Number(data?.giftsSentCount || 0),
+    giftsReceivedCount: Number(data?.giftsReceivedCount || 0),
+    totalGiftBonusRep: Number(data?.totalGiftBonusRep || 0),
+    lastClaimedAt: toIsoOrNull(data?.updatedAt),
+  };
+}
+
+export async function getChristmasGiftStatus(): Promise<{ gifts: ChristmasGiftSummary }> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const snap = await getDoc(doc(db, 'christmasGifts', u.uid)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `christmasGifts/${u.uid}`),
+  );
+  return {
+    gifts: mapChristmasGiftSummary(u.uid, snap.exists() ? snap.data() : null),
+  };
+}
+
+export async function claimChristmasGift(body: unknown): Promise<{
+  gifts: ChristmasGiftSummary;
+  earnedRep: number;
+  newReputation: number;
+}> {
+  const u = requireSignedInUser({ allowAnonymous: true });
+  const giftId = String((body as any)?.giftId || '');
+  if (giftId !== 'holiday_badge' && giftId !== 'holiday_rep_boost') {
+    throw new FirestoreApiError('Unknown holiday gift selection.', 400);
+  }
+
+  const userRef = doc(db, 'users', u.uid);
+  const giftRef = doc(db, 'christmasGifts', u.uid);
+
+  const [userSnap, giftSnap] = await Promise.all([
+    getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
+    getDoc(giftRef).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `christmasGifts/${u.uid}`),
+    ),
+  ]);
+
+  if (!userSnap.exists()) {
+    throw new FirestoreApiError('Account profile not initialized.', 401);
+  }
+  const userData = userSnap.data();
+  if (userData.isSuspended) {
+    throw new FirestoreApiError('Your account is currently suspended.', 403);
+  }
+
+  const existingGift = giftSnap.exists() ? giftSnap.data() : null;
+  const claimed = Array.isArray(existingGift?.claimedGiftIds)
+    ? existingGift!.claimedGiftIds.map(String)
+    : [];
+  if (claimed.includes(giftId)) {
+    throw new FirestoreApiError('You have already unwrapped this holiday gift.', 409);
+  }
+
+  const nextClaimed = [...claimed, giftId].slice(0, 6);
+  const prevRepBonus = Number(existingGift?.totalGiftBonusRep || 0);
+  const earnedRep =
+    giftId === 'holiday_rep_boost' && prevRepBonus === 0 ? CHRISTMAS_GIFT_REP_BONUS : 0;
+  const nextTotalBonusRep = Math.min(15, prevRepBonus + earnedRep);
+
+  const currentRep = Number(userData.reputation || 0);
+  const newReputation = currentRep + earnedRep;
+
+  const baseAchievements = buildAchievements({
+    existing: Array.isArray(userData.achievements) ? userData.achievements : [],
+    reputation: newReputation,
+    postCount: Number(userData.postCount || 0),
+    followersCount: Number(userData.followersCount || 0),
+  });
+  const achMap = new Map(baseAchievements.map((a) => [a.id, a]));
+  if (giftId === 'holiday_badge' && !achMap.has('winter_cheer_2026')) {
+    achMap.set('winter_cheer_2026', {
+      id: 'winter_cheer_2026',
+      label: 'Winter Cheer 2026',
+      description: 'Unwrapped your 2026 Christmas Holiday Gift Crate on Aqua Community.',
+      earnedAt: new Date().toISOString(),
+    });
+  }
+  const nextAchievements = Array.from(achMap.values()).slice(0, 25);
+
+  const batch = writeBatch(db);
+  if (!existingGift) {
+    batch.set(giftRef, {
+      uid: u.uid,
+      year: CHRISTMAS_EVENT_YEAR,
+      claimedGiftIds: nextClaimed,
+      giftsSentCount: 0,
+      giftsReceivedCount: 0,
+      totalGiftBonusRep: nextTotalBonusRep,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.update(giftRef, {
+      claimedGiftIds: nextClaimed,
+      totalGiftBonusRep: nextTotalBonusRep,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(userRef, {
+    reputation: newReputation,
+    achievements: nextAchievements,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `christmasGifts/${u.uid}`),
+  );
+
+  return {
+    earnedRep,
+    newReputation,
+    gifts: mapChristmasGiftSummary(u.uid, {
+      uid: u.uid,
+      year: CHRISTMAS_EVENT_YEAR,
+      claimedGiftIds: nextClaimed,
+      giftsSentCount: Number(existingGift?.giftsSentCount || 0),
+      giftsReceivedCount: Number(existingGift?.giftsReceivedCount || 0),
+      totalGiftBonusRep: nextTotalBonusRep,
+    }),
+  };
+}
+
+export async function sendChristmasGiftCard(body: unknown): Promise<{
+  gifts: ChristmasGiftSummary;
+  recipientUsername: string;
+}> {
+  const senderRow = await getCurrentUserPublicRow();
+  const parsed = sendChristmasCardSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new FirestoreApiError(
+      parsed.error.issues[0]?.message || 'Enter a recipient @username and holiday message.',
+      400,
+    );
+  }
+
+  const handleLower = parsed.data.recipientUsername.replace(/^@/, '').toLowerCase();
+  const handleSnap = await getDoc(doc(db, 'usernames', handleLower)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `usernames/${handleLower}`),
+  );
+  if (!handleSnap.exists()) {
+    throw new FirestoreApiError(`Member @${handleLower} was not found.`, 404);
+  }
+  const targetUid = String(handleSnap.data().uid || '');
+  if (!targetUid) {
+    throw new FirestoreApiError(`Member @${handleLower} was not found.`, 404);
+  }
+  if (targetUid === senderRow.uid) {
+    throw new FirestoreApiError('Pick a community friend rather than yourself.', 400);
+  }
+  const targetUserSnap = await getDoc(doc(db, 'users', targetUid)).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+  );
+  if (!targetUserSnap.exists() || targetUserSnap.data().isSuspended) {
+    throw new FirestoreApiError(`Member @${handleLower} was not found.`, 404);
+  }
+  const targetUser = targetUserSnap.data();
+
+  const themePrefix =
+    parsed.data.cardTheme === 'starlight'
+      ? '✨ Starlight Card'
+      : parsed.data.cardTheme === 'cocoa'
+        ? '☕ Cozy Cocoa Card'
+        : '❄️ Snowfall Card';
+
+  await createNotificationDoc({
+    userUid: String(targetUser.uid),
+    type: 'system',
+    actorUid: senderRow.uid,
+    actorUsername: String(senderRow.username),
+    actorAvatarUrl: String(senderRow.avatarUrl || ''),
+    title: `🎁 Holiday Gift Card from @${senderRow.username}`,
+    body: `${themePrefix}: "${parsed.data.message}"`,
+    link: `/u/${senderRow.username}`,
+  });
+
+  const userRef = doc(db, 'users', senderRow.uid);
+  const giftRef = doc(db, 'christmasGifts', senderRow.uid);
+  const [userSnap, giftSnap] = await Promise.all([
+    getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${senderRow.uid}`)),
+    getDoc(giftRef).catch((e) =>
+      handleFirestoreError(e, OperationType.GET, `christmasGifts/${senderRow.uid}`),
+    ),
+  ]);
+
+  const userData = userSnap.exists() ? userSnap.data() : {};
+  const existingGift = giftSnap.exists() ? giftSnap.data() : null;
+  const prevClaimed = Array.isArray(existingGift?.claimedGiftIds)
+    ? existingGift!.claimedGiftIds.map(String)
+    : [];
+  const nextClaimed = prevClaimed.includes('holiday_card_sent')
+    ? prevClaimed
+    : [...prevClaimed, 'holiday_card_sent'].slice(0, 6);
+  const nextSentCount = Number(existingGift?.giftsSentCount || 0) + 1;
+
+  const existingAch = Array.isArray(userData.achievements) ? [...userData.achievements] : [];
+  if (!existingAch.some((a: any) => a?.id === 'holiday_patron_2026')) {
+    existingAch.push({
+      id: 'holiday_patron_2026',
+      label: 'Secret Santa Spirit',
+      description: 'Sent an Aqua Christmas Holiday Card to a community friend.',
+      earnedAt: new Date().toISOString(),
+    });
+  }
+
+  const batch = writeBatch(db);
+  if (!existingGift) {
+    batch.set(giftRef, {
+      uid: senderRow.uid,
+      year: CHRISTMAS_EVENT_YEAR,
+      claimedGiftIds: nextClaimed,
+      giftsSentCount: nextSentCount,
+      giftsReceivedCount: 0,
+      totalGiftBonusRep: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.update(giftRef, {
+      claimedGiftIds: nextClaimed,
+      giftsSentCount: nextSentCount,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  batch.update(userRef, {
+    reputation: Number(userData.reputation || 0),
+    achievements: existingAch.slice(0, 25),
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `christmasGifts/${senderRow.uid}`),
+  );
+
+  return {
+    recipientUsername: String(targetUser.username),
+    gifts: mapChristmasGiftSummary(senderRow.uid, {
+      uid: senderRow.uid,
+      year: CHRISTMAS_EVENT_YEAR,
+      claimedGiftIds: nextClaimed,
+      giftsSentCount: nextSentCount,
+      giftsReceivedCount: Number(existingGift?.giftsReceivedCount || 0),
+      totalGiftBonusRep: Number(existingGift?.totalGiftBonusRep || 0),
+    }),
+  };
+}
+
 
 

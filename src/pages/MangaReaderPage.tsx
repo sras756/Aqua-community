@@ -5,17 +5,23 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  ExternalLink,
+  HeartHandshake,
   Maximize2,
   MessageSquare,
   Pause,
   Play,
   ScrollText,
+  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { apiFetch } from '../lib/api';
 import { timeAgo } from '../lib/format';
+import { isSafeHttpUrl } from '../shared/validators';
 import type { MangaChapter, MangaChapterComment, MangaReadingMode, MangaSeries } from '../shared/types';
+import { AgeVerificationModal, canViewMatureContent } from '../components/ui/AgeVerificationModal';
+import { VerifiedCreatorBadge } from '../components/ui/CreatorBadge';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
 import { Select } from '../components/ui/AnimatedSelect';
@@ -42,6 +48,7 @@ export function MangaReaderPage() {
   const [readingMode, setReadingMode] = useState<MangaReadingMode>('vertical');
   const [pageIndex, setPageIndex] = useState(0);
   const [pageWidth, setPageWidth] = useState<'sm' | 'md' | 'lg' | 'full'>('md');
+  const [pageFit, setPageFit] = useState<'screen' | 'width'>('screen');
   const [readerTheme, setReaderTheme] = useState<ReaderTheme>(() => {
     try {
       const saved = localStorage.getItem('aqua_reader_theme');
@@ -61,6 +68,7 @@ export function MangaReaderPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [ageModalOpen, setAgeModalOpen] = useState(false);
 
   const loadComments = useCallback(async () => {
     if (!slug || !chapterId) return;
@@ -293,6 +301,50 @@ export function MangaReaderPage() {
     );
   }
 
+  const isOwnerOrAdmin = Boolean(
+    profile && (profile.uid === series.authorUid || profile.role === 'admin'),
+  );
+  if (series.isMature && !isOwnerOrAdmin && !canViewMatureContent(profile)) {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <SeoHead
+          title={`18+ Age Verification — ${series.title}`}
+          description="Verify your age (18+) to view Mature Manga & Webtoon content on Aqua Community."
+          noIndex
+        />
+        <div className="rounded-xl border border-amber-200 bg-white p-6 text-center dark:border-amber-900/50 dark:bg-[#0d1420]">
+          <ShieldAlert className="mx-auto h-9 w-9 text-amber-600 dark:text-amber-400" />
+          <h1 className="mt-3 text-lg font-bold text-slate-900 dark:text-slate-100">
+            Mature Content (18+) Age Verification
+          </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            &ldquo;{series.title}&rdquo; is marked Mature (18+). Confirm that you are at least 18 years old and enable Mature Content access to read this chapter.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAgeModalOpen(true)}
+              className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 dark:bg-amber-500"
+            >
+              Verify Age (18+)
+            </button>
+            <Link
+              to={`/manga/${series.slug}`}
+              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Back to Series
+            </Link>
+          </div>
+        </div>
+        <AgeVerificationModal
+          open={ageModalOpen}
+          onClose={() => setAgeModalOpen(false)}
+          contextTitle={series.title}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <SeoHead
@@ -435,6 +487,16 @@ export function MangaReaderPage() {
                 <option value="full">Full Width</option>
               </Select>
             </div>
+
+            {readingMode !== 'vertical' && (
+              <button
+                type="button"
+                onClick={() => setPageFit((f) => (f === 'screen' ? 'width' : 'screen'))}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {pageFit === 'screen' ? 'Fit: Screen' : 'Fit: Width'}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -467,9 +529,26 @@ export function MangaReaderPage() {
                 {readingMode === 'rtl' ? 'Next' : 'Prev'}
               </button>
 
-              <span className="font-mono text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-300">
-                Page {pageIndex + 1} / {totalPages} · {readingMode.toUpperCase()}
-              </span>
+              <div className="flex items-center gap-2">
+                <Select
+                  value={String(pageIndex)}
+                  aria-label="Jump to page"
+                  onChange={(e) => {
+                    setPageIndex(Number(e.target.value));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs font-semibold tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  {chapter.pages.map((_, idx) => (
+                    <option key={idx} value={idx}>
+                      Page {idx + 1} / {totalPages}
+                    </option>
+                  ))}
+                </Select>
+                <span className="hidden font-mono text-[11px] text-slate-400 sm:inline">
+                  {readingMode.toUpperCase()}
+                </span>
+              </div>
 
               <button
                 type="button"
@@ -497,22 +576,41 @@ export function MangaReaderPage() {
                   src={chapter.pages[pageIndex]}
                   alt={`${series.title} Ch.${chapter.chapterNumber} Page ${pageIndex + 1}`}
                   referrerPolicy="no-referrer"
-                  className="mx-auto max-h-[85vh] w-auto object-contain"
+                  className={
+                    pageFit === 'screen'
+                      ? 'mx-auto max-h-[85vh] w-auto object-contain'
+                      : 'mx-auto block w-full object-contain'
+                  }
                 />
               )}
             </div>
           </div>
         )}
 
-        {/* Author Note & Chapter Navigation Footer */}
-        {chapter.authorNote && (
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Creator&apos;s Note from @{series.authorUsername}
-            </p>
-            <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">
-              {chapter.authorNote}
-            </p>
+        {/* Author Note & Artist Support End-Card */}
+        {(chapter.authorNote || (series.supportUrl && isSafeHttpUrl(series.supportUrl))) && (
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <span>Creator&apos;s Note from @{series.authorUsername}</span>
+                {series.authorVerifiedCreator && <VerifiedCreatorBadge verified size="sm" />}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">
+                {chapter.authorNote || `Enjoying ${series.title}? Bookmark the series or leave a comment below!`}
+              </p>
+            </div>
+            {series.supportUrl && isSafeHttpUrl(series.supportUrl) && (
+              <a
+                href={series.supportUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-700 whitespace-nowrap shrink-0 dark:bg-amber-500 dark:hover:bg-amber-600"
+              >
+                <HeartHandshake className="h-4 w-4" />
+                <span>Support Artist</span>
+                <ExternalLink className="h-3 w-3 opacity-80" />
+              </a>
+            )}
           </div>
         )}
 

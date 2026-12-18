@@ -42,9 +42,8 @@
     font-family: var(--font-sans);
     background-color: var(--aqua-canvas);
     background-image:
-      radial-gradient(circle at 12% 0%, rgba(220, 38, 38, 0.045), transparent 36%),
-      radial-gradient(circle at 88% 4%, rgba(22, 163, 74, 0.055), transparent 38%),
-      radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.045), transparent 44%);
+      radial-gradient(circle at 15% 0%, rgba(14, 165, 233, 0.04), transparent 36%),
+      radial-gradient(circle at 85% 6%, rgba(6, 182, 212, 0.04), transparent 38%);
     background-attachment: fixed;
     color: var(--aqua-ink);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -54,9 +53,50 @@
 
   .dark body {
     background-image:
+      radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.06), transparent 40%),
+      radial-gradient(circle at 85% 6%, rgba(14, 165, 233, 0.05), transparent 42%);
+  }
+
+  html[data-season="christmas"] body {
+    background-image:
+      radial-gradient(circle at 12% 0%, rgba(220, 38, 38, 0.045), transparent 36%),
+      radial-gradient(circle at 88% 4%, rgba(22, 163, 74, 0.055), transparent 38%),
+      radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.045), transparent 44%);
+  }
+
+  html.dark[data-season="christmas"] body {
+    background-image:
       radial-gradient(circle at 14% 0%, rgba(220, 38, 38, 0.08), transparent 38%),
       radial-gradient(circle at 86% 2%, rgba(22, 163, 74, 0.09), transparent 40%),
       radial-gradient(circle at 50% 100%, rgba(56, 189, 248, 0.06), transparent 45%);
+  }
+
+  html[data-season="newyear"] body {
+    background-image:
+      radial-gradient(circle at 14% 0%, rgba(245, 158, 11, 0.065), transparent 38%),
+      radial-gradient(circle at 88% 2%, rgba(79, 70, 229, 0.06), transparent 40%),
+      radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.045), transparent 44%);
+  }
+
+  html.dark[data-season="newyear"] body {
+    background-image:
+      radial-gradient(circle at 14% 0%, rgba(251, 191, 36, 0.095), transparent 40%),
+      radial-gradient(circle at 88% 2%, rgba(99, 102, 241, 0.1), transparent 42%),
+      radial-gradient(circle at 50% 100%, rgba(56, 189, 248, 0.06), transparent 45%);
+  }
+
+  html[data-season="ramadan"] body {
+    background-image:
+      radial-gradient(circle at 14% 0%, rgba(217, 119, 6, 0.06), transparent 38%),
+      radial-gradient(circle at 88% 4%, rgba(16, 185, 129, 0.065), transparent 40%),
+      radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.04), transparent 44%);
+  }
+
+  html.dark[data-season="ramadan"] body {
+    background-image:
+      radial-gradient(circle at 14% 0%, rgba(245, 158, 11, 0.09), transparent 40%),
+      radial-gradient(circle at 88% 2%, rgba(16, 185, 129, 0.1), transparent 42%),
+      radial-gradient(circle at 50% 100%, rgba(56, 189, 248, 0.05), transparent 45%);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -70,7 +110,7 @@
   }
 
   ::selection {
-    background-color: rgba(22, 163, 74, 0.22);
+    background-color: rgba(2, 132, 199, 0.2);
   }
 
   :focus-visible {
@@ -79,7 +119,7 @@
   }
 }
 
-/* Christmas Snowfall & Fairy-Light Animations (GPU-composited transform & opacity only) */
+/* Seasonal Ambient & Garland Animations (GPU-composited transform & opacity only) */
 @keyframes xmas-snowfall {
   0% {
     transform: translate3d(0, -10vh, 0) rotate(0deg);
@@ -94,6 +134,32 @@
   100% {
     transform: translate3d(var(--flake-drift, 24px), 108vh, 0) rotate(220deg);
     opacity: 0;
+  }
+}
+
+@keyframes season-spark-rise {
+  0% {
+    transform: translate3d(0, 8vh, 0) scale(0.75) rotate(0deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: var(--flake-opacity, 0.7);
+  }
+  82% {
+    opacity: var(--flake-opacity, 0.7);
+  }
+  100% {
+    transform: translate3d(var(--flake-drift, 16px), -108vh, 0) scale(1.1) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+@keyframes season-lantern-sway {
+  0%, 100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
   }
 }
 
@@ -113,6 +179,19 @@
   animation-name: xmas-snowfall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
+}
+
+.season-spark-rise {
+  will-change: transform, opacity;
+  animation-name: season-spark-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.season-lantern-sway {
+  transform-origin: top center;
+  will-change: transform;
+  animation: season-lantern-sway 5.5s ease-in-out infinite;
 }
 
 .xmas-bulb {

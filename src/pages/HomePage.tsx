@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Code2,
   FolderHeart,
@@ -15,18 +16,21 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch } from '../lib/api';
-import { getInitials } from '../lib/format';
+import { getInitials, timeAgo } from '../lib/format';
+import { getSeasonalThemeMeta } from '../shared/seasonalEvents';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
-import type { AnnouncementItem, Post } from '../shared/types';
+import type { AnnouncementItem, MangaScheduleResponse, Post } from '../shared/types';
 import { PostCard } from '../components/feed/PostCard';
 import { DailyCheckInWidget } from '../components/feed/DailyCheckInWidget';
+import { SeasonalEventWidget } from '../components/feed/SeasonalEventWidget';
 import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
 import { AquaLogo } from '../components/ui/AquaLogo';
-import { ChristmasHollyAccent } from '../components/ui/ChristmasDecor';
+import { SeasonalAccentIcon } from '../components/ui/SeasonalDecor';
 import { EmptyState } from '../components/ui/EmptyState';
 import { SeoHead } from '../components/seo/SeoHead';
 
@@ -34,8 +38,13 @@ const DENSITY_STORAGE_KEY = 'aqua_feed_density';
 
 export function HomePage() {
   const { profile } = useAuth();
+  const { activeSeason } = useTheme();
+  const seasonMeta = getSeasonalThemeMeta(activeSeason);
   const [posts, setPosts] = useState<Post[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
+  const [recentReading, setRecentReading] = useState<
+    NonNullable<MangaScheduleResponse['readerProgress']>['recentProgress']
+  >([]);
   const [sort, setSort] = useState<'hot' | 'new' | 'top'>('hot');
   const [division, setDivision] = useState<'all' | 'entertainment' | 'technology'>('all');
   const [feedMode, setFeedMode] = useState<'all' | 'personal'>('all');
@@ -82,6 +91,18 @@ export function HomePage() {
   useEffect(() => {
     loadFeed();
   }, [loadFeed]);
+
+  useEffect(() => {
+    if (!profile?.uid) {
+      setRecentReading([]);
+      return;
+    }
+    apiFetch<MangaScheduleResponse>('/api/manga/schedule')
+      .then((res) => {
+        setRecentReading(res.readerProgress?.recentProgress || []);
+      })
+      .catch(() => setRecentReading([]));
+  }, [profile?.uid]);
 
   const homeStructuredData =
     typeof window !== 'undefined'
@@ -130,27 +151,27 @@ export function HomePage() {
 
         {/* Split Editorial Hero (Signed Out) OR Quick Post Composer Bar (Signed In) */}
         {!profile ? (
-              <section className="overflow-hidden rounded-xl border border-emerald-200/80 bg-white dark:border-emerald-900/50 dark:bg-[#0d1420]">
+              <section className={`overflow-hidden rounded-xl border ${seasonMeta.borderClass} bg-white dark:bg-[#0d1420]`}>
                 <div className="grid md:grid-cols-[1.2fr_1fr]">
                   <div className="flex flex-col justify-between p-5 sm:p-6">
                     <div>
-                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                        <ChristmasHollyAccent className="h-4 w-4 shrink-0" />
+                      <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${seasonMeta.accentTextClass}`}>
+                        <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
                         <span>Aqua Studio</span>
                         <span aria-hidden="true">·</span>
-                        <span className="text-red-700 dark:text-red-400">Winter Holiday Edition</span>
+                        <span>{seasonMeta.badge}</span>
                       </div>
                       <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-                        Discussions, manga drops, and shipped builds in one workspace
+                        {seasonMeta.heroTitle}
                       </h1>
                       <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                        Join anime and drama threads, publish or read manga series, inspect developer showcase builds, and curate public collections.
+                        {seasonMeta.subtitle}
                       </p>
                     </div>
                     <div className="mt-5 flex flex-wrap items-center gap-2.5">
                       <Link
                         to="/explore"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium text-white ${seasonMeta.primaryButtonClass}`}
                       >
                         Explore Communities
                       </Link>
@@ -185,11 +206,11 @@ export function HomePage() {
                 </div>
               </section>
             ) : (
-              <div className="rounded-xl border border-emerald-200/80 bg-white p-3.5 dark:border-emerald-900/50 dark:bg-[#0d1420]">
-                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              <div className={`rounded-xl border ${seasonMeta.borderClass} bg-white p-3.5 dark:bg-[#0d1420]`}>
+                <div className={`mb-2 flex items-center justify-between text-[11px] font-medium ${seasonMeta.accentTextClass}`}>
                   <span className="inline-flex items-center gap-1.5">
-                    <ChristmasHollyAccent className="h-3.5 w-3.5 shrink-0" />
-                    <span>Happy Holidays, {profile.displayName}</span>
+                    <SeasonalAccentIcon season={activeSeason} className="h-3.5 w-3.5 shrink-0" />
+                    <span>{seasonMeta.greeting}, {profile.displayName}</span>
                   </span>
                 </div>
                 <div className="flex items-center gap-3">
@@ -244,6 +265,56 @@ export function HomePage() {
                 </div>
               </div>
             )}
+
+        {/* Continue Reading Strip (Real Manga Reading Progress) */}
+        {profile && recentReading.length > 0 && (
+          <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0d1420]">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                <BookOpen className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>Continue Reading</span>
+              </div>
+              <Link
+                to="/manga"
+                className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                Library <ArrowRight className="h-3 w-3" />
+              </Link>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {recentReading.slice(0, 3).map((item) => (
+                <Link
+                  key={item.seriesId}
+                  to={`/manga/${item.seriesSlug}/chapter/${item.lastChapterId}`}
+                  className="flex items-center gap-2.5 rounded-lg border border-slate-100 bg-slate-50/70 p-2 transition-colors hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-sky-800"
+                >
+                  <div className="h-11 w-8 shrink-0 overflow-hidden rounded bg-slate-800">
+                    {item.seriesCoverUrl && isSafeAssetOrHttpUrl(item.seriesCoverUrl) ? (
+                      <img
+                        src={item.seriesCoverUrl}
+                        alt={item.seriesTitle}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[9px] font-bold text-sky-300">
+                        {item.seriesFormat.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {item.seriesTitle}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      {item.seriesFormat} · Page {item.lastPageIndex + 1} · {timeAgo(item.updatedAt)}
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Feed Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#0d1420]">
@@ -521,6 +592,8 @@ export function HomePage() {
             </div>
           </div>
         </div>
+
+        <SeasonalEventWidget />
 
         <DailyCheckInWidget />
 

@@ -1,13 +1,19 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   linkWithPopup,
   onAuthStateChanged,
   signInAnonymously,
   signInWithPopup,
   signOut,
   type Auth,
+  type PopupRedirectResolver,
   type User,
 } from 'firebase/auth';
 import {
@@ -99,6 +105,92 @@ const hasRequiredFields = Boolean(
   firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId,
 );
 
+type PopupConsumerLike = {
+  pendingPromise?: unknown;
+  pollId?: number | null;
+  resolve?: (...args: unknown[]) => unknown;
+  reject?: (...args: unknown[]) => unknown;
+  onAuthEvent?: (event: unknown) => Promise<unknown> | unknown;
+};
+
+type AuthEventManagerLike = {
+  registerConsumer?: (consumer: PopupConsumerLike) => void;
+  __aquaPatched?: boolean;
+};
+
+function patchAuthEventManager(manager: AuthEventManagerLike | null | undefined) {
+  if (!manager || manager.__aquaPatched || typeof manager.registerConsumer !== 'function') {
+    return manager;
+  }
+  const origRegister = manager.registerConsumer.bind(manager);
+  manager.registerConsumer = (consumer: PopupConsumerLike) => {
+    if (consumer && typeof consumer === 'object') {
+      const origResolve =
+        typeof consumer.resolve === 'function' ? consumer.resolve.bind(consumer) : null;
+      const origReject =
+        typeof consumer.reject === 'function' ? consumer.reject.bind(consumer) : null;
+      const origOnAuthEvent =
+        typeof consumer.onAuthEvent === 'function' ? consumer.onAuthEvent.bind(consumer) : null;
+
+      if (origResolve) {
+        consumer.resolve = (...args: unknown[]) => {
+          if (!consumer.pendingPromise) return;
+          return origResolve(...args);
+        };
+      }
+      if (origReject) {
+        consumer.reject = (...args: unknown[]) => {
+          if (!consumer.pendingPromise) return;
+          return origReject(...args);
+        };
+      }
+      if (origOnAuthEvent) {
+        consumer.onAuthEvent = async (event: unknown) => {
+          if (!consumer.pendingPromise) return;
+          // Cancel the window-close cancellation timer as soon as the OAuth event arrives
+          // so a slow token exchange never races with popup-closed-by-user.
+          if (typeof consumer.pollId === 'number') {
+            window.clearTimeout(consumer.pollId);
+            consumer.pollId = null;
+          }
+          try {
+            return await origOnAuthEvent(event);
+          } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : String(err);
+            if (message.includes('Pending promise was never set')) {
+              return;
+            }
+            if (consumer.pendingPromise && typeof consumer.reject === 'function') {
+              consumer.reject(err);
+            }
+          }
+        };
+      }
+    }
+    return origRegister(consumer);
+  };
+  manager.__aquaPatched = true;
+  return manager;
+}
+
+function buildSafePopupRedirectResolver(): PopupRedirectResolver {
+  const BaseResolver = browserPopupRedirectResolver as unknown as new () => {
+    _initialize(authInstance: unknown): Promise<AuthEventManagerLike>;
+  };
+  if (typeof BaseResolver !== 'function') {
+    return browserPopupRedirectResolver;
+  }
+  class SafeBrowserPopupRedirectResolver extends BaseResolver {
+    async _initialize(authInstance: unknown) {
+      const manager = await super._initialize(authInstance);
+      return patchAuthEventManager(manager) || manager;
+    }
+  }
+  return SafeBrowserPopupRedirectResolver as unknown as PopupRedirectResolver;
+}
+
+const safePopupRedirectResolver = buildSafePopupRedirectResolver();
+
 let app: FirebaseApp | null = null;
 let firestoreDb: Firestore | null = null;
 let firebaseAuth: Auth | null = null;
@@ -109,7 +201,18 @@ if (hasRequiredFields) {
     app = initializeApp(firebaseConfig);
     const dbId = firebaseConfig.firestoreDatabaseId || undefined;
     firestoreDb = dbId ? getFirestore(app, dbId) : getFirestore(app);
-    firebaseAuth = getAuth(app);
+    try {
+      firebaseAuth = initializeAuth(app, {
+        popupRedirectResolver: safePopupRedirectResolver,
+        persistence: [
+          indexedDBLocalPersistence,
+          browserLocalPersistence,
+          browserSessionPersistence,
+        ],
+      });
+    } catch {
+      firebaseAuth = getAuth(app);
+    }
   } catch (err: unknown) {
     initError =
       err instanceof Error ? err.message : 'Failed to initialize Firebase client SDK.';
@@ -200,9 +303,14 @@ export const SCOPES = [
   'https://www.googleapis.com/auth/drive.metadata.readonly',
 ];
 
-const googleProvider = new GoogleAuthProvider();
-for (const scope of SCOPES) {
-  googleProvider.addScope(scope);
+function createGoogleProvider(includeDriveScopes: boolean): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  if (includeDriveScopes) {
+    for (const scope of SCOPES) {
+      provider.addScope(scope);
+    }
+  }
+  return provider;
 }
 
 let cachedDriveAccessToken: string | null = null;
@@ -218,6 +326,10 @@ function isPopupDismissedError(err: unknown): boolean {
 
 function formatPopupAuthError(err: unknown): Error {
   const code = (err as { code?: string } | null)?.code || '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (msg.includes('Pending promise was never set')) {
+    return new Error('Sign-in popup was interrupted. Please click Sign in with Google again.');
+  }
   if (code === 'auth/popup-blocked') {
     return new Error('Sign-in popup was blocked by your browser. Please allow popups for this site and try again.');
   }
@@ -240,7 +352,9 @@ if (auth) {
   });
 }
 
-export async function signInWithGoogle(): Promise<{
+export async function signInWithGoogle(options?: {
+  includeDriveScopes?: boolean;
+}): Promise<{
   user: User;
   driveAccessToken: string | null;
 } | null> {
@@ -254,11 +368,16 @@ export async function signInWithGoogle(): Promise<{
     return activeGooglePopupPromise;
   }
 
+  const includeDriveScopes = Boolean(options?.includeDriveScopes);
+  const provider = createGoogleProvider(includeDriveScopes);
+
   activeGooglePopupPromise = (async () => {
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, provider, safePopupRedirectResolver);
       const credential = GoogleAuthProvider.credentialFromResult(result);
-      cachedDriveAccessToken = credential?.accessToken || null;
+      if (includeDriveScopes && credential?.accessToken) {
+        cachedDriveAccessToken = credential.accessToken;
+      }
       return {
         user: result.user,
         driveAccessToken: cachedDriveAccessToken,
@@ -288,7 +407,9 @@ export async function signInAnonymouslyUser(): Promise<{ user: User }> {
   return { user: result.user };
 }
 
-export async function linkAnonymousToGoogle(): Promise<{
+export async function linkAnonymousToGoogle(options?: {
+  includeDriveScopes?: boolean;
+}): Promise<{
   user: User;
   driveAccessToken: string | null;
 } | null> {
@@ -300,17 +421,22 @@ export async function linkAnonymousToGoogle(): Promise<{
   }
   const current = auth.currentUser;
   if (!current || !current.isAnonymous) {
-    return signInWithGoogle();
+    return signInWithGoogle(options);
   }
   if (activeGooglePopupPromise) {
     return activeGooglePopupPromise;
   }
 
+  const includeDriveScopes = Boolean(options?.includeDriveScopes);
+  const provider = createGoogleProvider(includeDriveScopes);
+
   activeGooglePopupPromise = (async () => {
     try {
-      const result = await linkWithPopup(current, googleProvider);
+      const result = await linkWithPopup(current, provider, safePopupRedirectResolver);
       const credential = GoogleAuthProvider.credentialFromResult(result);
-      cachedDriveAccessToken = credential?.accessToken || null;
+      if (includeDriveScopes && credential?.accessToken) {
+        cachedDriveAccessToken = credential.accessToken;
+      }
       await result.user.reload().catch(() => {});
       return {
         user: result.user,

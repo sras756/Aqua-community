@@ -196,6 +196,41 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     category: 'Community',
     milestoneHint: '30-day check-in streak',
   },
+  {
+    id: 'manga_debut',
+    label: 'Manga Debut',
+    description: 'Published an original Manga, Manhwa, or Webtoon series on Aqua Community.',
+    category: 'Building',
+    milestoneHint: 'Publish 1 manga series',
+  },
+  {
+    id: 'manga_prolific',
+    label: 'Serialized Creator',
+    description: 'Published 5+ manga or webtoon chapters on Aqua Community.',
+    category: 'Building',
+    milestoneHint: 'Publish 5+ manga chapters',
+  },
+  {
+    id: 'manga_acclaimed',
+    label: 'Acclaimed Mangaka',
+    description: 'Reached 50+ series reads or 5+ reader bookmarks on Aqua Community.',
+    category: 'Community',
+    milestoneHint: '50+ reads or 5+ bookmarks',
+  },
+  {
+    id: 'winter_cheer_2026',
+    label: 'Winter Cheer 2026',
+    description: 'Unwrapped your 2026 Christmas Holiday Gift Crate on Aqua Community.',
+    category: 'Community',
+    milestoneHint: 'Unwrap Christmas Gift Crate',
+  },
+  {
+    id: 'holiday_patron_2026',
+    label: 'Secret Santa Spirit',
+    description: 'Sent an Aqua Christmas Holiday Card to a community friend.',
+    category: 'Community',
+    milestoneHint: 'Send a Holiday Card',
+  },
 ];
 
 export interface VerifiedCreatorBenefit {
@@ -233,6 +268,37 @@ export const VERIFIED_CREATOR_BENEFITS: VerifiedCreatorBenefit[] = [
     highlight: 'Cross-feed trust',
     description:
       'Stand out across posts, comment threads, Manga Series headers, Developer Showcases, and the Creator Directory.',
+  },
+];
+
+export const MANGA_ARTIST_BENEFITS: VerifiedCreatorBenefit[] = [
+  {
+    id: 'manga_craft_bonus',
+    title: 'Creator Craft Check-In Bonus',
+    highlight: '+2 rep/day',
+    description:
+      'Published Manga, Manhwa, and Webtoon creators automatically receive +2 extra reputation on every daily check-in.',
+  },
+  {
+    id: 'direct_tip_support',
+    title: 'Direct Reader Tip & Support Links',
+    highlight: '0% fee',
+    description:
+      'Link your Ko-fi, Patreon, BuyMeACoffee, or storefront directly on Series headers and Chapter Reader end-cards.',
+  },
+  {
+    id: 'batch_sorted_upload',
+    title: 'Smart Natural Page Ordering & Scheduling',
+    highlight: '120 pages/ch',
+    description:
+      'Batch-drop multi-page chapter files with automatic natural filename sorting (Page 2 before Page 10) plus scheduled chapter drops.',
+  },
+  {
+    id: 'feed_spotlight_telemetry',
+    title: 'Feed Release Spotlights & CSV Telemetry',
+    highlight: 'Analytics + Feed',
+    description:
+      'Announce new chapters to the Home Feed in one click, unlock Mangaka achievement badges, and export per-series analytics CSV.',
   },
 ];
 

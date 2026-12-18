@@ -23,6 +23,7 @@ interface AuthContextValue {
   loginWithGoogle: () => Promise<boolean>;
   loginAnonymously: () => Promise<void>;
   upgradeWithGoogle: () => Promise<boolean>;
+  connectGoogleDrive: () => Promise<boolean>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   setProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
@@ -38,6 +39,7 @@ const AuthContext = createContext<AuthContextValue>({
   loginWithGoogle: async () => false,
   loginAnonymously: async () => {},
   upgradeWithGoogle: async () => false,
+  connectGoogleDrive: async () => false,
   logout: async () => {},
   refreshProfile: async () => {},
   setProfile: () => {},
@@ -146,6 +148,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
+  const connectGoogleDrive = async (): Promise<boolean> => {
+    const result = auth?.currentUser?.isAnonymous
+      ? await linkAnonymousToGoogle({ includeDriveScopes: true })
+      : await signInWithGoogle({ includeDriveScopes: true });
+    if (!result) return false;
+    setFirebaseUser(result.user);
+    setDriveConnected(Boolean(result.driveAccessToken));
+    await refreshProfile();
+    return true;
+  };
+
   const logout = async () => {
     await signOutUser();
     setDriveConnected(false);
@@ -166,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         loginAnonymously,
         upgradeWithGoogle,
+        connectGoogleDrive,
         logout,
         refreshProfile,
         setProfile,

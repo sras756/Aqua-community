@@ -6,6 +6,7 @@ import {
   addCollectionItem,
   adminVerifyCreator,
   castVote,
+  claimChristmasGift,
   claimDailyCheckIn,
   completeOnboarding,
   createCollection,
@@ -34,6 +35,7 @@ import {
   deleteWatchlistItem,
   editMessage,
   FirestoreApiError,
+  getChristmasGiftStatus,
   getCollectionDetail,
   getCommunityDetail,
   getCommunityManage,
@@ -71,23 +73,29 @@ import {
   listProjects,
   listPublicDirectoryFromFirestore,
   markAllNotificationsRead,
+  markConversationUnread,
   markNotificationRead,
   moderateCommunityMember,
   moderateCommunityPost,
+  pinConversationMessage,
   reactPost,
   removeCollectionItem,
   resolveCommunityReport,
   saveMangaProgress,
   searchUsers,
+  sendChristmasGiftCard,
   sendMessage,
   setPinnedProfilePost,
   subscribeNewsletter,
   toggleBlock,
   toggleBookmark,
+  toggleConversationMute,
   toggleFollow,
   toggleMangaBookmark,
+  toggleMessageReaction,
   unifiedSearch,
   unsubscribeNewsletter,
+  verifyUserAge,
   updateCollection,
   updateComment,
   updateCommunity,
@@ -152,9 +160,17 @@ async function dispatchFirestoreRoute(
   if (path === '/api/auth/onboarding' && method === 'POST') return completeOnboarding(body);
   if (path === '/api/settings' && method === 'PATCH') return updateUserSettings(body);
   if (path === '/api/settings/theme' && method === 'PATCH') return updateUserTheme(body);
+  if (path === '/api/settings/age-verification' && method === 'POST') return verifyUserAge(body);
   if (path === '/api/settings/account' && method === 'DELETE') return deleteOwnAccount();
   if (path === '/api/check-in' && method === 'GET') return getDailyCheckInStatus();
   if (path === '/api/check-in' && method === 'POST') return claimDailyCheckIn();
+  if (path === '/api/seasonal/christmas-gifts' && method === 'GET') return getChristmasGiftStatus();
+  if (path === '/api/seasonal/christmas-gifts/claim' && method === 'POST') {
+    return claimChristmasGift(body);
+  }
+  if (path === '/api/seasonal/christmas-gifts/send-card' && method === 'POST') {
+    return sendChristmasGiftCard(body);
+  }
 
   // Admin Creator Verification
   let m = path.match(/^\/api\/admin\/users\/([^/]+)\/verify-creator$/);
@@ -355,6 +371,11 @@ async function dispatchFirestoreRoute(
   if (m && method === 'GET') return listMessages(decodeURIComponent(m[1]));
   if (m && method === 'POST') return sendMessage(decodeURIComponent(m[1]), body);
 
+  m = path.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/react$/);
+  if (m && method === 'POST') {
+    return toggleMessageReaction(decodeURIComponent(m[1]), decodeURIComponent(m[2]), body);
+  }
+
   m = path.match(/^\/api\/conversations\/([^/]+)\/messages\/([^/]+)$/);
   if (m && method === 'PATCH') {
     return editMessage(decodeURIComponent(m[1]), decodeURIComponent(m[2]), body);
@@ -362,6 +383,15 @@ async function dispatchFirestoreRoute(
   if (m && method === 'DELETE') {
     return deleteMessage(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
   }
+
+  m = path.match(/^\/api\/conversations\/([^/]+)\/pin$/);
+  if (m && method === 'POST') return pinConversationMessage(decodeURIComponent(m[1]), body);
+
+  m = path.match(/^\/api\/conversations\/([^/]+)\/mute$/);
+  if (m && method === 'POST') return toggleConversationMute(decodeURIComponent(m[1]));
+
+  m = path.match(/^\/api\/conversations\/([^/]+)\/unread$/);
+  if (m && method === 'POST') return markConversationUnread(decodeURIComponent(m[1]));
 
   m = path.match(/^\/api\/conversations\/([^/]+)\/leave$/);
   if (m && method === 'DELETE') return leaveConversation(decodeURIComponent(m[1]));

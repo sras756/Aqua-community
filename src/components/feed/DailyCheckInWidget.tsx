@@ -182,11 +182,11 @@ export function DailyCheckInWidget() {
                   </span>
                 </>
               )}
-              {profile.isVerifiedCreator && summary.creatorBonusRep > 0 && (
+              {summary.creatorBonusRep > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 font-medium text-sky-700 dark:text-sky-300">
-                    <VerifiedCreatorBadge verified size="sm" />
+                    {profile.isVerifiedCreator && <VerifiedCreatorBadge verified size="sm" />}
                     <span className="font-mono font-semibold tabular-nums">
                       +{summary.creatorBonusRep}
                     </span>{' '}
