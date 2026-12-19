@@ -4,9 +4,17 @@ import {
 } from './firebase';
 import {
   addCollectionItem,
+  adminCreateAnnouncement,
+  adminResolveReport,
+  adminSuspendUser,
+  adminToggleAnnouncement,
+  adminUpdateTicket,
+  adminUpdateUserBadges,
+  adminUpdateUserModeration,
   adminVerifyCreator,
   castVote,
   claimChristmasGift,
+  getAdminOverview,
   claimDailyCheckIn,
   completeOnboarding,
   createCollection,
@@ -172,10 +180,40 @@ async function dispatchFirestoreRoute(
     return sendChristmasGiftCard(body);
   }
 
-  // Admin Creator Verification
+  // Global Admin Moderation Console
+  if (path === '/api/admin/overview' && method === 'GET') {
+    return getAdminOverview();
+  }
   let m = path.match(/^\/api\/admin\/users\/([^/]+)\/verify-creator$/);
   if (m && method === 'POST') {
     return adminVerifyCreator(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/users\/([^/]+)\/suspend$/);
+  if (m && method === 'PATCH') {
+    return adminSuspendUser(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/users\/([^/]+)\/moderation$/);
+  if (m && method === 'PATCH') {
+    return adminUpdateUserModeration(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/users\/([^/]+)\/badges$/);
+  if (m && method === 'PATCH') {
+    return adminUpdateUserBadges(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    return adminResolveReport(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/tickets\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    return adminUpdateTicket(decodeURIComponent(m[1]), body);
+  }
+  if (path === '/api/admin/announcements' && method === 'POST') {
+    return adminCreateAnnouncement(body);
+  }
+  m = path.match(/^\/api\/admin\/announcements\/([^/]+)$/);
+  if (m && method === 'PATCH') {
+    return adminToggleAnnouncement(decodeURIComponent(m[1]), body);
   }
 
   // Public System Profiles & Directory

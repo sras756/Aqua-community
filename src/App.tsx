@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { HelmetProvider } from 'react-helmet-async';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
@@ -12,34 +12,90 @@ import {
   isFirebaseConfigured,
   missingFirebaseConfigKeys,
 } from './lib/firebase';
-import { BookmarksPage } from './pages/BookmarksPage';
-import { CommunitiesPage } from './pages/CommunitiesPage';
-import { CommunityDetailPage } from './pages/CommunityDetailPage';
-import { CommunityManagePage } from './pages/CommunityManagePage';
-import { ExplorePage } from './pages/ExplorePage';
-import { HomePage } from './pages/HomePage';
-import { LeaderboardPage } from './pages/LeaderboardPage';
-import { MessagesPage } from './pages/MessagesPage';
-import { NewspaperPage } from './pages/NewspaperPage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { PostDetailPage } from './pages/PostDetailPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { SearchPage } from './pages/SearchPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ShowcasePage } from './pages/ShowcasePage';
-import { AuthPage } from './pages/AuthPage';
-import {
-  AboutPage,
-  GuidelinesPage,
-  PrivacyPage,
-  SupportPage,
-  TermsPage,
-} from './pages/StaticPages';
-import { SubmitPostPage } from './pages/SubmitPostPage';
-import { MangaPage } from './pages/MangaPage';
-import { MangaReaderPage } from './pages/MangaReaderPage';
-import { PageSpeedPage } from './pages/PageSpeedPage';
-import { CollectionsPage } from './pages/CollectionsPage';
+
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const ExplorePage = lazy(() => import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage })));
+const MangaPage = lazy(() => import('./pages/MangaPage').then((m) => ({ default: m.MangaPage })));
+const MangaReaderPage = lazy(() =>
+  import('./pages/MangaReaderPage').then((m) => ({ default: m.MangaReaderPage })),
+);
+const NewspaperPage = lazy(() =>
+  import('./pages/NewspaperPage').then((m) => ({ default: m.NewspaperPage })),
+);
+const ShowcasePage = lazy(() =>
+  import('./pages/ShowcasePage').then((m) => ({ default: m.ShowcasePage })),
+);
+const LeaderboardPage = lazy(() =>
+  import('./pages/LeaderboardPage').then((m) => ({ default: m.LeaderboardPage })),
+);
+const CommunitiesPage = lazy(() =>
+  import('./pages/CommunitiesPage').then((m) => ({ default: m.CommunitiesPage })),
+);
+const CommunityDetailPage = lazy(() =>
+  import('./pages/CommunityDetailPage').then((m) => ({ default: m.CommunityDetailPage })),
+);
+const CommunityManagePage = lazy(() =>
+  import('./pages/CommunityManagePage').then((m) => ({ default: m.CommunityManagePage })),
+);
+const PostDetailPage = lazy(() =>
+  import('./pages/PostDetailPage').then((m) => ({ default: m.PostDetailPage })),
+);
+const SubmitPostPage = lazy(() =>
+  import('./pages/SubmitPostPage').then((m) => ({ default: m.SubmitPostPage })),
+);
+const CollectionsPage = lazy(() =>
+  import('./pages/CollectionsPage').then((m) => ({ default: m.CollectionsPage })),
+);
+const PageSpeedPage = lazy(() =>
+  import('./pages/PageSpeedPage').then((m) => ({ default: m.PageSpeedPage })),
+);
+const MessagesPage = lazy(() =>
+  import('./pages/MessagesPage').then((m) => ({ default: m.MessagesPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })),
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+);
+const BookmarksPage = lazy(() =>
+  import('./pages/BookmarksPage').then((m) => ({ default: m.BookmarksPage })),
+);
+const SearchPage = lazy(() =>
+  import('./pages/SearchPage').then((m) => ({ default: m.SearchPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const ModerationPage = lazy(() =>
+  import('./pages/ModerationPage').then((m) => ({ default: m.ModerationPage })),
+);
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const AboutPage = lazy(() =>
+  import('./pages/StaticPages').then((m) => ({ default: m.AboutPage })),
+);
+const GuidelinesPage = lazy(() =>
+  import('./pages/StaticPages').then((m) => ({ default: m.GuidelinesPage })),
+);
+const TermsPage = lazy(() =>
+  import('./pages/StaticPages').then((m) => ({ default: m.TermsPage })),
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/StaticPages').then((m) => ({ default: m.PrivacyPage })),
+);
+const SupportPage = lazy(() =>
+  import('./pages/StaticPages').then((m) => ({ default: m.SupportPage })),
+);
+
+function RouteSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Loading page">
+      <div className="h-24 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]" />
+      <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]" />
+      <div className="h-44 animate-pulse rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1420]" />
+    </div>
+  );
+}
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -154,40 +210,43 @@ export default function App() {
             <RealtimeProvider>
               <BrowserRouter basename={routerBase}>
                 <AppShell>
-                  <Routes>
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/explore" element={<ExplorePage />} />
-                    <Route path="/manga" element={<MangaPage />} />
-                    <Route path="/manga/:slug" element={<MangaPage />} />
-                    <Route path="/manga/:slug/chapter/:chapterId" element={<MangaReaderPage />} />
-                    <Route path="/newspaper" element={<NewspaperPage />} />
-                    <Route path="/showcase" element={<ShowcasePage />} />
-                    <Route path="/leaderboard" element={<LeaderboardPage />} />
-                    <Route path="/c" element={<CommunitiesPage />} />
-                    <Route path="/c/:slug" element={<CommunityDetailPage />} />
-                    <Route path="/c/:slug/manage" element={<CommunityManagePage />} />
-                    <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
-                    <Route path="/post/:postId" element={<PostDetailPage />} />
-                    <Route path="/submit" element={<SubmitPostPage />} />
-                    <Route path="/collections" element={<CollectionsPage />} />
-                    <Route path="/pagespeed" element={<PageSpeedPage />} />
-                    <Route path="/messages" element={<MessagesPage />} />
-                    <Route path="/messages/:conversationId" element={<MessagesPage />} />
-                    <Route path="/notifications" element={<NotificationsPage />} />
-                    <Route path="/u/:username" element={<ProfilePage />} />
-                    <Route path="/bookmarks" element={<BookmarksPage />} />
-                    <Route path="/search" element={<SearchPage />} />
-                    <Route path="/settings" element={<SettingsPage />} />
-                    <Route path="/about" element={<AboutPage />} />
-                    <Route path="/guidelines" element={<GuidelinesPage />} />
-                    <Route path="/terms" element={<TermsPage />} />
-                    <Route path="/privacy" element={<PrivacyPage />} />
-                    <Route path="/support" element={<SupportPage />} />
-                    <Route path="/login" element={<AuthPage mode="login" />} />
-                    <Route path="/register" element={<AuthPage mode="register" />} />
-                    <Route path="/forgot-password" element={<AuthPage mode="forgot" />} />
-                    <Route path="*" element={<NotFoundPage />} />
-                  </Routes>
+                  <Suspense fallback={<RouteSkeleton />}>
+                    <Routes>
+                      <Route path="/" element={<HomePage />} />
+                      <Route path="/explore" element={<ExplorePage />} />
+                      <Route path="/manga" element={<MangaPage />} />
+                      <Route path="/manga/:slug" element={<MangaPage />} />
+                      <Route path="/manga/:slug/chapter/:chapterId" element={<MangaReaderPage />} />
+                      <Route path="/newspaper" element={<NewspaperPage />} />
+                      <Route path="/showcase" element={<ShowcasePage />} />
+                      <Route path="/leaderboard" element={<LeaderboardPage />} />
+                      <Route path="/c" element={<CommunitiesPage />} />
+                      <Route path="/c/:slug" element={<CommunityDetailPage />} />
+                      <Route path="/c/:slug/manage" element={<CommunityManagePage />} />
+                      <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
+                      <Route path="/post/:postId" element={<PostDetailPage />} />
+                      <Route path="/submit" element={<SubmitPostPage />} />
+                      <Route path="/collections" element={<CollectionsPage />} />
+                      <Route path="/pagespeed" element={<PageSpeedPage />} />
+                      <Route path="/messages" element={<MessagesPage />} />
+                      <Route path="/messages/:conversationId" element={<MessagesPage />} />
+                      <Route path="/notifications" element={<NotificationsPage />} />
+                      <Route path="/u/:username" element={<ProfilePage />} />
+                      <Route path="/bookmarks" element={<BookmarksPage />} />
+                      <Route path="/search" element={<SearchPage />} />
+                      <Route path="/settings" element={<SettingsPage />} />
+                      <Route path="/moderation" element={<ModerationPage />} />
+                      <Route path="/about" element={<AboutPage />} />
+                      <Route path="/guidelines" element={<GuidelinesPage />} />
+                      <Route path="/terms" element={<TermsPage />} />
+                      <Route path="/privacy" element={<PrivacyPage />} />
+                      <Route path="/support" element={<SupportPage />} />
+                      <Route path="/login" element={<AuthPage mode="login" />} />
+                      <Route path="/register" element={<AuthPage mode="register" />} />
+                      <Route path="/forgot-password" element={<AuthPage mode="forgot" />} />
+                      <Route path="*" element={<NotFoundPage />} />
+                    </Routes>
+                  </Suspense>
                 </AppShell>
               </BrowserRouter>
             </RealtimeProvider>

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
   BookOpen,
+  ChevronDown,
   Compass,
   FolderGit2,
   Gauge,
@@ -14,13 +15,16 @@ import {
   MessageCircle,
   Moon,
   Newspaper,
+  Palette,
   Plus,
   Search,
   Settings,
+  ShieldAlert,
   Sparkles,
   Sun,
   Trophy,
   Tv,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -45,6 +49,8 @@ interface SidebarItem {
   end?: boolean;
 }
 
+const SECONDARY_TOOL_PATHS = ['/collections', '/newspaper', '/leaderboard', '/search', '/pagespeed'];
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { firebaseUser, profile, loading, profileError, isAnonymous, upgradeWithGoogle, logout, refreshProfile } = useAuth();
   const {
@@ -60,7 +66,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobilePresence = useAnimatedPresence(mobileMenuOpen, 200);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const location = useLocation();
   const navigate = useNavigate();
+
+  const onSecondaryRoute = SECONDARY_TOOL_PATHS.some((p) => location.pathname.startsWith(p));
+  const [moreToolsOpen, setMoreToolsOpen] = useState(onSecondaryRoute);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+
+  useEffect(() => {
+    if (onSecondaryRoute) {
+      setMoreToolsOpen(true);
+    }
+  }, [onSecondaryRoute]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -73,31 +90,74 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const discoverItems: SidebarItem[] = [
+  const primaryItems: SidebarItem[] = [
     { to: '/', label: 'Home Feed', icon: Home, end: true },
     { to: '/explore', label: 'Explore', icon: Compass },
     { to: '/manga', label: 'Manga & Read', icon: BookOpen },
-    { to: '/collections', label: 'Collections', icon: Layers },
-    { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
     { to: '/c', label: 'Communities', icon: Users },
-    { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
-    { to: '/search', label: 'Search', icon: Search },
+    { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
   ];
 
-  const studioItems: SidebarItem[] = [
-    { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
+  const moreToolItems: SidebarItem[] = [
+    { to: '/collections', label: 'Collections', icon: Layers },
+    { to: '/newspaper', label: 'Newspaper', icon: Newspaper },
+    { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
+    { to: '/search', label: 'Search', icon: Search },
     { to: '/pagespeed', label: 'PageSpeed Lab', icon: Gauge },
   ];
 
   const personalItems: SidebarItem[] = profile?.username
     ? [
-        { to: `/u/${profile.username}?tab=watchlists`, label: 'Watchlists', icon: Tv },
-        { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark },
         { to: '/messages', label: 'Messages', icon: MessageCircle },
         { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
+        { to: `/u/${profile.username}?tab=watchlists`, label: 'Watchlists', icon: Tv },
+        { to: '/bookmarks', label: 'Bookmarks', icon: Bookmark },
         { to: '/settings', label: 'Settings', icon: Settings },
+        ...(profile.role === 'admin'
+          ? [{ to: '/moderation', label: 'Moderation', icon: ShieldAlert }]
+          : []),
       ]
     : [];
+
+  const renderSidebarLinks = (items: SidebarItem[]) =>
+    items.map((item) => {
+      const Icon = item.icon;
+      return (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          onClick={() => setMobileMenuOpen(false)}
+          className={({ isActive }) =>
+            `group flex items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors ${
+              isActive
+                ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
+            }`
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Icon
+                  className={`h-4 w-4 shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.badge ? (
+                <span className="font-mono text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                  {item.badge}
+                </span>
+              ) : null}
+            </>
+          )}
+        </NavLink>
+      );
+    });
 
   const renderSidebarGroup = (heading: string, items: SidebarItem[]) => {
     if (items.length === 0) return null;
@@ -106,44 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
           {heading}
         </p>
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                `group flex items-center justify-between rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors ${
-                  isActive
-                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white'
-                }`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors ${
-                        isActive
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : 'text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badge ? (
-                    <span className="font-mono text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </>
-              )}
-            </NavLink>
-          );
-        })}
+        {renderSidebarLinks(items)}
       </div>
     );
   };
@@ -156,6 +179,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         : activeSeason === 'christmas'
           ? 'border-emerald-200/80 dark:border-emerald-900/50'
           : 'border-slate-200 dark:border-slate-800';
+
+  const profilePath = profile?.username ? `/u/${profile.username}` : profile ? '/settings' : '/login';
 
   return (
     <div className="relative min-h-screen bg-transparent text-slate-900 dark:text-slate-100">
@@ -268,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside
           className={`${
             mobilePresence.mounted
-              ? `fixed inset-0 top-16 z-30 block overflow-y-auto bg-white p-4 transition-all duration-200 ease-out dark:bg-[#070b12] ${
+              ? `fixed inset-0 bottom-14 top-16 z-30 block overflow-y-auto bg-white p-4 transition-all duration-200 ease-out dark:bg-[#070b12] ${
                   mobilePresence.visible
                     ? 'translate-y-0 opacity-100'
                     : '-translate-y-2 opacity-0 pointer-events-none'
@@ -294,52 +319,97 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">⌘K</span>
               </button>
 
-              {renderSidebarGroup('Discover', discoverItems)}
-              {renderSidebarGroup('Studio & Tools', studioItems)}
+              {renderSidebarGroup('Discover', primaryItems)}
+
+              {/* Collapsible Secondary Tools */}
+              <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMoreToolsOpen((v) => !v)}
+                  aria-expanded={moreToolsOpen}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"
+                >
+                  <span>More Tools</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      moreToolsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {moreToolsOpen && <div className="space-y-0.5">{renderSidebarLinks(moreToolItems)}</div>}
+              </div>
+
               {renderSidebarGroup('Workspace', personalItems)}
 
+              {/* Collapsible Appearance & Seasonal Controls */}
               <div className="space-y-0.5 border-t border-slate-200/80 pt-2 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={toggleTheme}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
-                >
-                  {theme === 'dark' ? (
-                    <Sun className="h-4 w-4 text-amber-400" />
-                  ) : (
-                    <Moon className="h-4 w-4 text-slate-400" />
-                  )}
-                  <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={cycleSeasonalOverride}
-                  title="Switch seasonal event theme (Auto switches dynamically by calendar & Hijri lunar month)"
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
-                    <span className="truncate">
-                      {seasonalOverride === 'auto' ? 'Event: Auto' : 'Event Theme'}
-                    </span>
-                  </span>
-                  <span className="font-mono text-[11px] font-semibold text-amber-700 whitespace-nowrap shrink-0 dark:text-amber-300">
-                    {getSeasonalEventLabel(activeSeason)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleEffects}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-[13.5px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                  onClick={() => setAppearanceOpen((v) => !v)}
+                  aria-expanded={appearanceOpen}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Sparkles className={`h-4 w-4 ${effectsEnabled ? 'text-sky-500 dark:text-sky-400' : 'text-slate-400'}`} />
-                    <span>Event Effects</span>
+                    <Palette className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+                    <span>Appearance</span>
                   </span>
-                  <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                    {effectsEnabled ? 'On' : 'Off'}
+                  <span className="flex items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-slate-400 capitalize dark:text-slate-500">
+                      {theme}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${
+                        appearanceOpen ? 'rotate-180' : ''
+                      }`}
+                    />
                   </span>
                 </button>
+
+                {appearanceOpen && (
+                  <div className="space-y-0.5 pl-2">
+                    <button
+                      type="button"
+                      onClick={toggleTheme}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                    >
+                      {theme === 'dark' ? (
+                        <Sun className="h-4 w-4 text-amber-400" />
+                      ) : (
+                        <Moon className="h-4 w-4 text-slate-400" />
+                      )}
+                      <span>{theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cycleSeasonalOverride}
+                      title="Switch seasonal event theme (Auto switches dynamically by calendar & Hijri lunar month)"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
+                        <span className="truncate">
+                          {seasonalOverride === 'auto' ? 'Event: Auto' : 'Event Theme'}
+                        </span>
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-amber-700 whitespace-nowrap shrink-0 dark:text-amber-300">
+                        {getSeasonalEventLabel(activeSeason)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleEffects}
+                      className="flex w-full items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Sparkles className={`h-4 w-4 ${effectsEnabled ? 'text-sky-500 dark:text-sky-400' : 'text-slate-400'}`} />
+                        <span>Effects</span>
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {effectsEnabled ? 'On' : 'Off'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -439,7 +509,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         {/* Main Viewport */}
-        <main className="min-w-0 flex-1 pb-12">
+        <main className="min-w-0 flex-1 pb-20 lg:pb-12">
           {firebaseUser && !profile && profileError && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
               <span>{profileError}</span>
@@ -455,6 +525,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* Slim Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-[#0d1420]/95"
+      >
+        {[
+          { to: '/', label: 'Feed', icon: Home, end: true },
+          { to: '/explore', label: 'Explore', icon: Compass, end: false },
+          { to: profile ? '/submit' : '/login', label: 'Create', icon: Plus, end: false },
+          { to: profile ? '/messages' : '/c', label: profile ? 'Messages' : 'Spaces', icon: profile ? MessageCircle : Users, end: false },
+          { to: profilePath, label: 'Profile', icon: User, end: false },
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.label}
+              to={item.to}
+              end={item.end}
+              onClick={() => setMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium transition-colors ${
+                  isActive
+                    ? 'text-sky-600 dark:text-sky-400'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5" />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
 
       <OnboardingModal />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />

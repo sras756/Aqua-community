@@ -20,7 +20,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { computeBanOutcome, evaluatePostPolicy, formatBanDurationRemaining } from '../shared/policyEngine';
-import { getUserPolicyStatus } from '../shared/ranks';
+import { ACHIEVEMENT_CATALOG, getUserPolicyStatus } from '../shared/ranks';
 import {
   ALLOWED_CHAT_REACTIONS,
   communitySlugSchema,
@@ -4825,27 +4825,396 @@ export async function adminResolveReport(id: string, body: unknown) {
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid report status', 400);
   }
-  const { status, resolutionAction, resolutionNote } = parsed.data;
-  await updateDoc(doc(db, 'reports', id), {
-    status,
-    resolvedBy: adminRow.uid,
-    resolvedByUsername: String(adminRow.username),
-    resolutionAction: status === 'resolved' ? resolutionAction : 'none',
-    resolutionNote: resolutionNote || '',
-    resolvedAt: status === 'resolved' || status === 'dismissed' ? serverTimestamp() : null,
-    updatedAt: serverTimestamp(),
-  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${id}`));
+  const { status, resolutionAction, resolutionNote, bulkForTarget } = parsed.data;
+  const repRef = doc(db, 'reports', id);
+  const repSnap = await getDoc(repRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `reports/${id}`),
+  );
+  if (!repSnap.exists()) {
+    throw new FirestoreApiError('Report not found', 404);
+  }
+  const repData = repSnap.data();
+  const reportsToUpdate: Array<{ id: string }> = [{ id }];
+
+  if (bulkForTarget && (status === 'resolved' || status === 'dismissed')) {
+    const siblingSnap = await getDocs(
+      query(
+        collection(db, 'reports'),
+        where('targetType', '==', repData.targetType),
+        where('targetId', '==', repData.targetId),
+      ),
+    ).catch(() => null);
+    if (siblingSnap) {
+      siblingSnap.forEach((docSnap) => {
+        const sData = docSnap.data();
+        if (docSnap.id !== id && (sData.status === 'open' || sData.status === 'in_review')) {
+          reportsToUpdate.push({ id: docSnap.id });
+        }
+      });
+    }
+  }
+
+  const batch = writeBatch(db);
+  const resolvedStamp = status === 'resolved' || status === 'dismissed' ? serverTimestamp() : null;
+  for (const item of reportsToUpdate) {
+    batch.update(doc(db, 'reports', item.id), {
+      status,
+      resolvedBy: adminRow.uid,
+      resolvedByUsername: String(adminRow.username),
+      resolutionAction: status === 'resolved' ? resolutionAction : 'none',
+      resolutionNote: resolutionNote || '',
+      resolvedAt: resolvedStamp,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  let appliedContentMod = '';
+  if (status === 'resolved' && resolutionAction !== 'none') {
+    if (repData.targetType === 'post') {
+      const pRef = doc(db, 'posts', String(repData.targetId));
+      const pSnap = await getDoc(pRef).catch(() => null);
+      if (pSnap?.exists()) {
+        const pData = pSnap.data();
+        if (resolutionAction === 'content_removed') {
+          batch.update(pRef, { approvalStatus: 'removed', updatedAt: serverTimestamp() });
+          appliedContentMod = 'removed post from feed';
+        } else if (resolutionAction === 'content_deleted') {
+          batch.update(pRef, { isDeleted: true, updatedAt: serverTimestamp() });
+          appliedContentMod = 'deleted post';
+        } else if (resolutionAction === 'thread_locked') {
+          batch.update(pRef, { isLocked: true, updatedAt: serverTimestamp() });
+          appliedContentMod = 'locked post comments';
+        }
+        if (
+          (resolutionAction === 'content_removed' || resolutionAction === 'content_deleted') &&
+          pData.approvalStatus === 'approved' &&
+          pData.communitySlug
+        ) {
+          const cRef = doc(db, 'communities', String(pData.communitySlug));
+          const cSnap = await getDoc(cRef).catch(() => null);
+          if (cSnap?.exists()) {
+            batch.update(cRef, {
+              postCount: Math.max(0, Number(cSnap.data().postCount || 1) - 1),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    } else if (
+      repData.targetType === 'comment' &&
+      (resolutionAction === 'content_removed' || resolutionAction === 'content_deleted')
+    ) {
+      const cRef = doc(db, 'comments', String(repData.targetId));
+      const cSnap = await getDoc(cRef).catch(() => null);
+      if (cSnap?.exists()) {
+        batch.update(cRef, { isDeleted: true, body: '[Removed by moderator]', updatedAt: serverTimestamp() });
+        appliedContentMod = 'removed comment';
+      }
+    }
+  }
+
+  await batch.commit().catch((e) => handleFirestoreError(e, OperationType.UPDATE, `reports/${id}`));
+
+  const detailSuffix = [
+    reportsToUpdate.length > 1 ? `(${reportsToUpdate.length} grouped reports)` : '',
+    appliedContentMod ? `and ${appliedContentMod}` : '',
+    resolutionNote ? `: ${resolutionNote}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   await writeModLog({
-    communityId: null,
+    communityId: repData.communityId ?? null,
     actorUid: adminRow.uid,
     actorUsername: String(adminRow.username),
     action: `report_${status}`,
     targetType: 'report',
     targetId: id,
-    details: `Marked report ${id} as ${status}${resolutionNote ? `: ${resolutionNote}` : ''}`.slice(0, 400),
+    details: `Marked report ${id} as ${status}${detailSuffix ? ` ${detailSuffix}` : ''}`.slice(0, 400),
   });
-  return { ok: true };
+
+  if (repData.reporterUid && repData.reporterUid !== adminRow.uid && (status === 'resolved' || status === 'dismissed')) {
+    await createNotificationDoc({
+      userUid: String(repData.reporterUid),
+      type: 'mod',
+      actorUid: adminRow.uid,
+      actorUsername: String(adminRow.username),
+      actorAvatarUrl: String(adminRow.avatarUrl || ''),
+      title: `Report ${status}`,
+      body: `Your report regarding a ${repData.targetType} has been ${status}.${resolutionNote ? ` Note: ${resolutionNote}` : ''}`.slice(0, 280),
+      link: '/settings',
+    }).catch(() => {});
+  }
+
+  return { ok: true, updatedCount: reportsToUpdate.length, appliedContentMod };
+}
+
+export async function adminUpdateUserModeration(targetUid: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  if (targetUid === adminRow.uid) {
+    throw new FirestoreApiError('You cannot apply strikes or post bans to yourself.', 400);
+  }
+  const payload = (body || {}) as {
+    strikeDelta?: number;
+    setStrikes?: number;
+    banDurationHours?: number | null;
+    postBanPermanent?: boolean;
+    clearPostBan?: boolean;
+    postBanReason?: string;
+  };
+
+  const targetRef = doc(db, 'users', targetUid);
+  const targetSnap = await getDoc(targetRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+  );
+  if (!targetSnap.exists()) throw new FirestoreApiError('User not found', 404);
+  const targetData = targetSnap.data();
+
+  const currentStrikes = Math.max(0, Number(targetData.policyStrikes || 0));
+  let nextStrikes = currentStrikes;
+  if (typeof payload.setStrikes === 'number' && Number.isFinite(payload.setStrikes)) {
+    nextStrikes = Math.max(0, Math.min(99, Math.round(payload.setStrikes)));
+  } else if (typeof payload.strikeDelta === 'number' && Number.isFinite(payload.strikeDelta)) {
+    nextStrikes = Math.max(0, Math.min(99, currentStrikes + Math.round(payload.strikeDelta)));
+  }
+
+  const cleanReason = String(payload.postBanReason ?? targetData.postBanReason ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 300);
+
+  const updates: Record<string, unknown> = {
+    policyStrikes: nextStrikes,
+    updatedAt: serverTimestamp(),
+  };
+
+  const logParts: string[] = [];
+  if (nextStrikes !== currentStrikes) {
+    logParts.push(`strikes ${currentStrikes} → ${nextStrikes}`);
+    if (nextStrikes > currentStrikes) {
+      updates.lastViolationAt = serverTimestamp();
+    }
+  }
+
+  let notifTitle = 'Account moderation update';
+  let notifBody = '';
+
+  if (payload.clearPostBan) {
+    updates.postBanPermanent = false;
+    updates.postBanUntil = null;
+    updates.postBanReason = '';
+    logParts.push('cleared post ban');
+    notifTitle = 'Posting restriction lifted';
+    notifBody = 'Your posting privileges on Aqua Community have been restored by a moderator.';
+  } else if (payload.postBanPermanent === true) {
+    updates.postBanPermanent = true;
+    updates.postBanUntil = null;
+    updates.postBanReason = cleanReason || 'Repeated community guideline violations';
+    updates.lastViolationAt = serverTimestamp();
+    logParts.push('permanent post ban');
+    notifTitle = 'Permanent posting restriction applied';
+    notifBody = `Reason: ${updates.postBanReason}`;
+  } else if (
+    typeof payload.banDurationHours === 'number' &&
+    Number.isFinite(payload.banDurationHours) &&
+    payload.banDurationHours > 0
+  ) {
+    const hours = Math.min(24 * 365, Math.max(1, Math.round(payload.banDurationHours)));
+    const untilDate = new Date(Date.now() + hours * 60 * 60 * 1000);
+    updates.postBanPermanent = false;
+    updates.postBanUntil = Timestamp.fromDate(untilDate);
+    updates.postBanReason = cleanReason || 'Temporary restriction due to policy violation';
+    updates.lastViolationAt = serverTimestamp();
+    logParts.push(`${hours}h post ban`);
+    notifTitle = `Temporary posting restriction (${hours}h)`;
+    notifBody = `Reason: ${updates.postBanReason}`;
+  } else if (nextStrikes > currentStrikes) {
+    updates.postBanReason = cleanReason;
+    notifTitle = `Policy strike recorded (${nextStrikes})`;
+    notifBody = cleanReason
+      ? `A moderator added a policy strike: ${cleanReason}`
+      : 'A moderator recorded a policy strike on your account. Review the Community Guidelines.';
+  } else if (nextStrikes < currentStrikes) {
+    notifTitle = 'Policy strike updated';
+    notifBody = `Your active policy strike count is now ${nextStrikes}.`;
+  }
+
+  await updateDoc(targetRef, updates).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `users/${targetUid}`),
+  );
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: payload.clearPostBan
+      ? 'user_ban_cleared'
+      : payload.postBanPermanent
+        ? 'user_perm_ban'
+        : payload.banDurationHours
+          ? 'user_temp_ban'
+          : 'user_strikes_updated',
+    targetType: 'user',
+    targetId: targetUid,
+    details: `Updated @${targetData.username || targetUid}: ${logParts.join(', ') || 'moderation metadata'}${cleanReason ? ` (${cleanReason})` : ''}`.slice(0, 400),
+  });
+
+  if (notifBody) {
+    await createNotificationDoc({
+      userUid: targetUid,
+      type: 'mod',
+      actorUid: adminRow.uid,
+      actorUsername: String(adminRow.username),
+      actorAvatarUrl: String(adminRow.avatarUrl || ''),
+      title: notifTitle,
+      body: notifBody,
+      link: '/guidelines',
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    policyStrikes: nextStrikes,
+    postBanPermanent: Boolean(updates.postBanPermanent ?? targetData.postBanPermanent),
+    postBanUntil:
+      updates.postBanUntil instanceof Timestamp
+        ? updates.postBanUntil.toDate().toISOString()
+        : updates.postBanUntil === null
+          ? null
+          : toIso(targetData.postBanUntil),
+    postBanReason: String(updates.postBanReason ?? targetData.postBanReason ?? ''),
+  };
+}
+
+export async function adminUpdateUserBadges(targetUid: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const payload = (body || {}) as {
+    isVerifiedCreator?: boolean;
+    verifiedCreatorLabel?: string;
+    roleFlair?: string;
+    grantBadgeId?: string;
+    revokeBadgeId?: string;
+  };
+
+  const targetRef = doc(db, 'users', targetUid);
+  const targetSnap = await getDoc(targetRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+  );
+  if (!targetSnap.exists()) throw new FirestoreApiError('User not found', 404);
+  const targetData = targetSnap.data();
+
+  const updates: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  const logParts: string[] = [];
+  let notifMessage = '';
+
+  if (typeof payload.isVerifiedCreator === 'boolean') {
+    updates.isVerifiedCreator = payload.isVerifiedCreator;
+    const label = payload.isVerifiedCreator
+      ? String(payload.verifiedCreatorLabel ?? targetData.verifiedCreatorLabel ?? 'Verified Creator')
+          .replace(/[\r\n\t]+/g, ' ')
+          .trim()
+          .slice(0, 32) || 'Verified Creator'
+      : '';
+    updates.verifiedCreatorLabel = label;
+    logParts.push(
+      payload.isVerifiedCreator
+        ? `verified creator "${label}"`
+        : 'revoked verified creator',
+    );
+    notifMessage = payload.isVerifiedCreator
+      ? `You were granted the "${label}" Verified Creator badge!`
+      : 'Your Verified Creator badge was updated by an administrator.';
+  } else if (typeof payload.verifiedCreatorLabel === 'string') {
+    const label = payload.verifiedCreatorLabel
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 32);
+    updates.verifiedCreatorLabel = label;
+    logParts.push(`creator label "${label}"`);
+  }
+
+  if (typeof payload.roleFlair === 'string') {
+    const cleanFlair = payload.roleFlair
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 32);
+    updates.roleFlair = cleanFlair;
+    logParts.push(cleanFlair ? `role flair "${cleanFlair}"` : 'cleared role flair');
+  }
+
+  const currentAchievements: AchievementBadge[] = Array.isArray(targetData.achievements)
+    ? targetData.achievements
+    : [];
+  let nextAchievements = [...currentAchievements];
+
+  if (payload.grantBadgeId) {
+    const def = ACHIEVEMENT_CATALOG.find((b) => b.id === payload.grantBadgeId);
+    if (!def) throw new FirestoreApiError('Unknown achievement badge ID', 400);
+    if (!nextAchievements.some((b) => b.id === def.id)) {
+      if (nextAchievements.length >= 25) {
+        throw new FirestoreApiError('User has reached the maximum limit of 25 badges.', 400);
+      }
+      nextAchievements.push({
+        id: def.id,
+        label: def.label,
+        description: def.description,
+        earnedAt: new Date().toISOString(),
+      });
+      updates.achievements = nextAchievements;
+      logParts.push(`granted badge "${def.label}"`);
+      notifMessage = `You earned the "${def.label}" badge from Aqua Community moderation!`;
+    }
+  }
+
+  if (payload.revokeBadgeId) {
+    const before = nextAchievements.length;
+    nextAchievements = nextAchievements.filter((b) => b.id !== payload.revokeBadgeId);
+    if (nextAchievements.length !== before) {
+      updates.achievements = nextAchievements;
+      logParts.push(`revoked badge "${payload.revokeBadgeId}"`);
+    }
+  }
+
+  if (logParts.length === 0) {
+    return { ok: true, achievements: nextAchievements };
+  }
+
+  await updateDoc(targetRef, updates).catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `users/${targetUid}`),
+  );
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username),
+    action: 'user_badges_updated',
+    targetType: 'user',
+    targetId: targetUid,
+    details: `Updated @${targetData.username || targetUid}: ${logParts.join(', ')}`.slice(0, 400),
+  });
+
+  if (notifMessage) {
+    await createNotificationDoc({
+      userUid: targetUid,
+      type: 'system',
+      actorUid: adminRow.uid,
+      actorUsername: String(adminRow.username),
+      actorAvatarUrl: String(adminRow.avatarUrl || ''),
+      title: 'Badge & Recognition Update',
+      body: notifMessage,
+      link: targetData.username ? `/u/${targetData.username}` : '/settings',
+    }).catch(() => {});
+  }
+
+  return {
+    ok: true,
+    isVerifiedCreator: Boolean(updates.isVerifiedCreator ?? targetData.isVerifiedCreator),
+    verifiedCreatorLabel: String(updates.verifiedCreatorLabel ?? targetData.verifiedCreatorLabel ?? ''),
+    roleFlair: String(updates.roleFlair ?? targetData.roleFlair ?? ''),
+    achievements: nextAchievements,
+  };
 }
 
 export async function adminUpdateTicket(id: string, body: unknown) {
