@@ -894,3 +894,39 @@ export interface ChristmasGiftSummary {
   totalGiftBonusRep: number;
   lastClaimedAt: string | null;
 }
+
+export interface PlatformConfig {
+  id: 'site';
+  maintenanceMode: boolean;
+  maintenanceTitle: string;
+  maintenanceMessage: string;
+  maintenanceEta: string;
+  allowNewPosts: boolean;
+  allowComments: boolean;
+  allowNewCommunities: boolean;
+  allowGuestSignIn: boolean;
+  siteBannerEnabled: boolean;
+  siteBannerText: string;
+  siteBannerTone: 'info' | 'warning' | 'success';
+  updatedByUid: string;
+  updatedByUsername: string;
+  updatedAt: string;
+}
+
+export interface AdminPostSummary {
+  id: string;
+  title: string;
+  communitySlug: string;
+  communityName: string;
+  authorUid: string;
+  authorUsername: string;
+  postType: PostType;
+  approvalStatus: 'approved' | 'pending' | 'removed';
+  isPinned: boolean;
+  isLocked: boolean;
+  isDeleted: boolean;
+  score: number;
+  commentCount: number;
+  createdAt: string;
+}
+

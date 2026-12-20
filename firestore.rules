@@ -169,6 +169,36 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll([
+          'id', 'maintenanceMode', 'maintenanceTitle', 'maintenanceMessage', 'maintenanceEta',
+          'allowNewPosts', 'allowComments', 'allowNewCommunities', 'allowGuestSignIn',
+          'siteBannerEnabled', 'siteBannerText', 'siteBannerTone',
+          'updatedByUid', 'updatedByUsername', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'maintenanceMode', 'maintenanceTitle', 'maintenanceMessage', 'maintenanceEta',
+          'allowNewPosts', 'allowComments', 'allowNewCommunities', 'allowGuestSignIn',
+          'siteBannerEnabled', 'siteBannerText', 'siteBannerTone',
+          'updatedByUid', 'updatedByUsername', 'updatedAt'
+        ]) &&
+        data.id == 'site' &&
+        data.maintenanceMode is bool &&
+        data.maintenanceTitle is string && data.maintenanceTitle.size() <= 120 &&
+        data.maintenanceMessage is string && data.maintenanceMessage.size() <= 600 &&
+        data.maintenanceEta is string && data.maintenanceEta.size() <= 80 &&
+        data.allowNewPosts is bool &&
+        data.allowComments is bool &&
+        data.allowNewCommunities is bool &&
+        data.allowGuestSignIn is bool &&
+        data.siteBannerEnabled is bool &&
+        data.siteBannerText is string && data.siteBannerText.size() <= 200 &&
+        data.siteBannerTone in ['info', 'warning', 'success'] &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUsername is string && data.updatedByUsername.size() <= 24 &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidCommunity(data) {
       return data.keys().hasAll([
           'id', 'slug', 'name', 'division', 'category', 'description',
@@ -914,6 +944,7 @@ service cloud.firestore {
             incoming().reputation >= existing().reputation + 5 &&
             incoming().reputation <= existing().reputation + 20 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['reputation', 'achievements', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/dailyCheckIns/$(uid)) &&
             getAfter(/databases/$(database)/documents/dailyCheckIns/$(uid)).data.updatedAt == request.time) ||
           (isOwner(uid) &&
             incoming().role == existing().role &&
@@ -922,6 +953,7 @@ service cloud.firestore {
             incoming().reputation >= existing().reputation &&
             incoming().reputation <= existing().reputation + 15 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['reputation', 'achievements', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/christmasGifts/$(uid)) &&
             getAfter(/databases/$(database)/documents/christmasGifts/$(uid)).data.updatedAt == request.time) ||
           (incoming().role == existing().role &&
             incoming().isSuspended == existing().isSuspended &&
@@ -984,12 +1016,23 @@ service cloud.firestore {
 
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(uid) &&
         isValidAdminMarker(incoming()) &&
         incoming().uid == uid &&
         incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'site';
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(configId) && configId == 'site' &&
+        isValidPlatformConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /communities/{slug} {
@@ -1051,6 +1094,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
           (incoming().role == 'owner' && incoming().status == 'active' &&
+            existsAfter(/databases/$(database)/documents/communities/$(incoming().communitySlug)) &&
             getAfter(/databases/$(database)/documents/communities/$(incoming().communitySlug)).data.ownerUid == request.auth.uid) ||
           (incoming().role == 'member' && incoming().status in ['active', 'pending'])
         );
@@ -1849,6 +1893,213 @@ service cloud.firestore {
         incoming().totalGiftBonusRep <= 15 &&
         incoming().claimedGiftIds.size() >= existing().claimedGiftIds.size();
       allow delete: if isParticipant() && isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    // =========================================================================
+    // AQUA CARDS ECOSYSTEM RULES
+    // =========================================================================
+
+    match /acPlayers/{uid} {
+      allow get: if isValidId(uid);
+      allow list: if resource.data.uid is string;
+      allow create: if isParticipant() && isOwner(uid) && isValidId(uid) && isNotSuspended() &&
+        incoming().uid == uid &&
+        incoming().shards is number && incoming().shards >= 0 && incoming().shards <= 500 &&
+        incoming().level is number && incoming().level >= 1 && incoming().level <= 10 &&
+        incoming().rating is number && incoming().rating == 1000 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isValidId(uid) && isNotSuspended() &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(uid) &&
+            incoming().shards is number && incoming().shards >= 0 && incoming().shards <= 500000 &&
+            incoming().rating is number && incoming().rating >= 0 && incoming().rating <= 5000 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'shards', 'level', 'xp', 'rating', 'wins', 'losses', 'draws',
+              'streak', 'bestStreak', 'featuredCardId', 'favouriteCardIds',
+              'showCollectionPublic', 'showStatsPublic', 'achievements',
+              'dailyPackClaimedDate', 'starterClaimed', 'storyStage', 'updatedAt'
+            ])) ||
+          (isVerified() &&
+            incoming().shards is number &&
+            incoming().shards >= existing().shards &&
+            incoming().shards <= existing().shards + 50000 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['shards', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    match /acCards/{instanceId} {
+      allow get: if isValidId(instanceId) && (
+        resource == null ||
+        isAdmin() ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        resource.data.status == 'listed'
+      );
+      allow list: if isAdmin() ||
+        (isSignedIn() && resource.data.ownerUid == request.auth.uid) ||
+        resource.data.status == 'listed' ||
+        resource.data.transferable == true;
+      allow create: if isVerified() && isNotSuspended() && isValidId(instanceId) &&
+        incoming().id == instanceId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().cardId is string && incoming().cardId.matches('^AC-[0-9]{3}$') &&
+        incoming().edition in ['standard', 'holographic', 'full_art', 'gold_frame', 'secret_edition'] &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isNotSuspended() && isValidId(instanceId) &&
+        incoming().id == existing().id &&
+        incoming().cardId == existing().cardId &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().transferable == true &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'status', 'source', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(instanceId);
+    }
+
+    match /acDecks/{deckId} {
+      allow get: if isValidId(deckId) && (
+        resource == null || isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isParticipant() && isNotSuspended() && isValidId(deckId) &&
+        incoming().id == deckId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().cardIds is list && incoming().cardIds.size() <= 60 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isParticipant() && isNotSuspended() && isValidId(deckId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().cardIds is list && incoming().cardIds.size() <= 60 &&
+        incoming().updatedAt == request.time;
+      allow delete: if isParticipant() && isValidId(deckId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /acPackHistory/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerified() && isNotSuspended() && isValidId(entryId) &&
+        incoming().id == entryId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().receivedCardIds is list && incoming().receivedCardIds.size() <= 40 &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isAdmin() && isValidId(entryId);
+    }
+
+    match /acMatches/{matchId} {
+      allow get: if isValidId(matchId);
+      allow list: if resource.data.status in ['active', 'completed', 'abandoned'] || isAdmin();
+      allow create: if isParticipant() && isNotSuspended() && isValidId(matchId) &&
+        incoming().id == matchId &&
+        incoming().player1Uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(matchId);
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+
+    match /acTrades/{tradeId} {
+      allow get: if isSignedIn() && isValidId(tradeId) && (
+        isAdmin() || resource.data.senderUid == request.auth.uid || resource.data.receiverUid == request.auth.uid
+      );
+      allow list: if isAdmin() || (isSignedIn() && (
+        resource.data.senderUid == request.auth.uid || resource.data.receiverUid == request.auth.uid
+      ));
+      allow create: if isVerified() && isNotSuspended() && isValidId(tradeId) &&
+        incoming().id == tradeId &&
+        incoming().senderUid == request.auth.uid &&
+        incoming().receiverUid != request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isNotSuspended() && isValidId(tradeId) &&
+        incoming().id == existing().id &&
+        incoming().senderUid == existing().senderUid &&
+        incoming().receiverUid == existing().receiverUid &&
+        existing().status == 'pending' &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().senderUid == request.auth.uid && incoming().status == 'cancelled') ||
+          (existing().receiverUid == request.auth.uid && incoming().status in ['accepted', 'rejected'])
+        );
+      allow delete: if isAdmin() && isValidId(tradeId);
+    }
+
+    match /acListings/{listingId} {
+      allow get: if isValidId(listingId);
+      allow list: if resource.data.status in ['active', 'sold', 'cancelled', 'expired'] || isAdmin();
+      allow create: if isVerified() && isNotSuspended() && isValidId(listingId) &&
+        incoming().id == listingId &&
+        incoming().sellerUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().priceShards is number && incoming().priceShards >= 20 && incoming().priceShards <= 50000 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isNotSuspended() && isValidId(listingId) &&
+        incoming().id == existing().id &&
+        incoming().sellerUid == existing().sellerUid &&
+        incoming().instanceId == existing().instanceId &&
+        existing().status == 'active' &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().sellerUid == request.auth.uid && incoming().status == 'cancelled') ||
+          (existing().sellerUid != request.auth.uid && incoming().status == 'sold' && incoming().buyerUid == request.auth.uid)
+        );
+      allow delete: if isAdmin() && isValidId(listingId);
+    }
+
+    match /acTournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId);
+      allow list: if resource.data.status in ['registration', 'active', 'completed'] || isAdmin();
+      allow create: if isAdmin() && isValidId(tournamentId) &&
+        incoming().id == tournamentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isNotSuspended() && isValidId(tournamentId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status == 'registration' &&
+            incoming().participantUids.size() == existing().participantUids.size() + 1 &&
+            request.auth.uid in incoming().participantUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'participantNames', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(tournamentId);
+    }
+
+    match /acCardOverrides/{cardId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(cardId);
+    }
+
+    match /acNews/{newsId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(newsId);
+    }
+
+    // Official Public Platform Profile (publicly readable, admin-editable)
+    match /publicProfiles/{profileId} {
+      allow get: if isValidId(profileId) && profileId == 'aqua-community';
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(profileId) && profileId == 'aqua-community' &&
+        incoming().id == profileId &&
+        incoming().displayName is string && incoming().displayName.size() >= 2 && incoming().displayName.size() <= 80 &&
+        incoming().handle is string && incoming().handle.size() >= 2 && incoming().handle.size() <= 40 &&
+        incoming().tagline is string && incoming().tagline.size() <= 160 &&
+        incoming().bio is string && incoming().bio.size() <= 1500 &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(profileId) && profileId == 'aqua-community';
     }
   }
 }

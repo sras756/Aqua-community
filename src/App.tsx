@@ -4,7 +4,9 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { SeoHead } from './components/seo/SeoHead';
 import { EmptyState } from './components/ui/EmptyState';
+import { AquaCardsProvider } from './contexts/AquaCardsContext';
 import { AuthProvider } from './contexts/AuthContext';
+import { PlatformConfigProvider } from './contexts/PlatformConfigContext';
 import { RealtimeProvider } from './contexts/RealtimeContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import {
@@ -85,6 +87,55 @@ const PrivacyPage = lazy(() =>
 );
 const SupportPage = lazy(() =>
   import('./pages/StaticPages').then((m) => ({ default: m.SupportPage })),
+);
+const PublicCommunityProfilePage = lazy(() =>
+  import('./pages/PublicCommunityProfilePage').then((m) => ({
+    default: m.PublicCommunityProfilePage,
+  })),
+);
+
+// Aqua Cards (Series 001 — The First Rift)
+const AquaCardsHomePage = lazy(() =>
+  import('./pages/cards/AquaCardsHomePage').then((m) => ({ default: m.AquaCardsHomePage })),
+);
+const CardCollectionPage = lazy(() =>
+  import('./pages/cards/CardCollectionPage').then((m) => ({ default: m.CardCollectionPage })),
+);
+const CardLibraryPage = lazy(() =>
+  import('./pages/cards/CardLibraryPage').then((m) => ({ default: m.CardLibraryPage })),
+);
+const CardShopPage = lazy(() =>
+  import('./pages/cards/CardShopPage').then((m) => ({ default: m.CardShopPage })),
+);
+const PackOpeningPage = lazy(() =>
+  import('./pages/cards/PackOpeningPage').then((m) => ({ default: m.PackOpeningPage })),
+);
+const DeckBuilderPage = lazy(() =>
+  import('./pages/cards/DeckBuilderPage').then((m) => ({ default: m.DeckBuilderPage })),
+);
+const BattleArenaPage = lazy(() =>
+  import('./pages/cards/BattleArenaPage').then((m) => ({ default: m.BattleArenaPage })),
+);
+const PlayerRankingsPage = lazy(() =>
+  import('./pages/cards/RankingsAndTournamentsPages').then((m) => ({ default: m.PlayerRankingsPage })),
+);
+const TournamentsPage = lazy(() =>
+  import('./pages/cards/RankingsAndTournamentsPages').then((m) => ({ default: m.TournamentsPage })),
+);
+const TradingCentrePage = lazy(() =>
+  import('./pages/cards/TradingAndMarketPages').then((m) => ({ default: m.TradingCentrePage })),
+);
+const CardMarketplacePage = lazy(() =>
+  import('./pages/cards/TradingAndMarketPages').then((m) => ({ default: m.CardMarketplacePage })),
+);
+const GameNewsPage = lazy(() =>
+  import('./pages/cards/GameNewsAndProfilePages').then((m) => ({ default: m.GameNewsPage })),
+);
+const GameProfilePage = lazy(() =>
+  import('./pages/cards/GameNewsAndProfilePages').then((m) => ({ default: m.GameProfilePage })),
+);
+const AquaCardsAdminPage = lazy(() =>
+  import('./pages/cards/AquaCardsAdminPage').then((m) => ({ default: m.AquaCardsAdminPage })),
 );
 
 function RouteSkeleton() {
@@ -189,12 +240,20 @@ export default function App() {
                 Missing at build time: <span className="font-mono">{missingFirebaseConfigKeys.join(', ')}</span>
               </p>
             )}
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-              Add your <code className="font-mono text-xs">VITE_FIREBASE_API_KEY</code>,{' '}
-              <code className="font-mono text-xs">VITE_FIREBASE_PROJECT_ID</code>,{' '}
-              <code className="font-mono text-xs">VITE_FIREBASE_APP_ID</code>,{' '}
-              <code className="font-mono text-xs">VITE_FIREBASE_AUTH_DOMAIN</code>, and{' '}
-              <code className="font-mono text-xs">VITE_FIREBASE_FIRESTORE_DATABASE_ID</code> repository secrets or variables in GitHub Settings &rarr; Secrets and variables &rarr; Actions (without surrounding quotes), then re-run the GitHub Pages workflow.
+            <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              Because <code className="font-mono text-xs">firebase-applet-config.json</code> is excluded from Git, external builds must provide these environment variables at build time (without surrounding quotes):
+            </p>
+            <ul className="mt-2.5 space-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 font-mono text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
+              <li>VITE_FIREBASE_API_KEY</li>
+              <li>VITE_FIREBASE_PROJECT_ID</li>
+              <li>VITE_FIREBASE_APP_ID</li>
+              <li>VITE_FIREBASE_AUTH_DOMAIN</li>
+              <li>VITE_FIREBASE_FIRESTORE_DATABASE_ID</li>
+              <li>VITE_FIREBASE_STORAGE_BUCKET</li>
+              <li>VITE_FIREBASE_MESSAGING_SENDER_ID</li>
+            </ul>
+            <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Add them in <span className="font-medium text-slate-700 dark:text-slate-300">Cloudflare Workers &rarr; Settings &rarr; Builds &rarr; Build variables</span> (or GitHub Settings &rarr; Secrets and variables &rarr; Actions / Netlify / Vercel env vars), then trigger a fresh build. Also add your live domain under Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains.
             </p>
           </div>
         </div>
@@ -206,51 +265,71 @@ export default function App() {
     <HelmetProvider>
       <ErrorBoundary>
         <ThemeProvider>
-          <AuthProvider>
-            <RealtimeProvider>
-              <BrowserRouter basename={routerBase}>
-                <AppShell>
-                  <Suspense fallback={<RouteSkeleton />}>
-                    <Routes>
-                      <Route path="/" element={<HomePage />} />
-                      <Route path="/explore" element={<ExplorePage />} />
-                      <Route path="/manga" element={<MangaPage />} />
-                      <Route path="/manga/:slug" element={<MangaPage />} />
-                      <Route path="/manga/:slug/chapter/:chapterId" element={<MangaReaderPage />} />
-                      <Route path="/newspaper" element={<NewspaperPage />} />
-                      <Route path="/showcase" element={<ShowcasePage />} />
-                      <Route path="/leaderboard" element={<LeaderboardPage />} />
-                      <Route path="/c" element={<CommunitiesPage />} />
-                      <Route path="/c/:slug" element={<CommunityDetailPage />} />
-                      <Route path="/c/:slug/manage" element={<CommunityManagePage />} />
-                      <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
-                      <Route path="/post/:postId" element={<PostDetailPage />} />
-                      <Route path="/submit" element={<SubmitPostPage />} />
-                      <Route path="/collections" element={<CollectionsPage />} />
-                      <Route path="/pagespeed" element={<PageSpeedPage />} />
-                      <Route path="/messages" element={<MessagesPage />} />
-                      <Route path="/messages/:conversationId" element={<MessagesPage />} />
-                      <Route path="/notifications" element={<NotificationsPage />} />
-                      <Route path="/u/:username" element={<ProfilePage />} />
-                      <Route path="/bookmarks" element={<BookmarksPage />} />
-                      <Route path="/search" element={<SearchPage />} />
-                      <Route path="/settings" element={<SettingsPage />} />
-                      <Route path="/moderation" element={<ModerationPage />} />
-                      <Route path="/about" element={<AboutPage />} />
-                      <Route path="/guidelines" element={<GuidelinesPage />} />
-                      <Route path="/terms" element={<TermsPage />} />
-                      <Route path="/privacy" element={<PrivacyPage />} />
-                      <Route path="/support" element={<SupportPage />} />
-                      <Route path="/login" element={<AuthPage mode="login" />} />
-                      <Route path="/register" element={<AuthPage mode="register" />} />
-                      <Route path="/forgot-password" element={<AuthPage mode="forgot" />} />
-                      <Route path="*" element={<NotFoundPage />} />
-                    </Routes>
-                  </Suspense>
-                </AppShell>
-              </BrowserRouter>
-            </RealtimeProvider>
-          </AuthProvider>
+          <PlatformConfigProvider>
+            <AuthProvider>
+              <AquaCardsProvider>
+                <RealtimeProvider>
+                  <BrowserRouter basename={routerBase}>
+                    <AppShell>
+                      <Suspense fallback={<RouteSkeleton />}>
+                        <Routes>
+                          <Route path="/" element={<HomePage />} />
+                          <Route path="/explore" element={<ExplorePage />} />
+                          <Route path="/cards" element={<AquaCardsHomePage />} />
+                          <Route path="/cards/collection" element={<CardCollectionPage />} />
+                          <Route path="/cards/library" element={<CardLibraryPage />} />
+                          <Route path="/cards/shop" element={<CardShopPage />} />
+                          <Route path="/cards/packs" element={<PackOpeningPage />} />
+                          <Route path="/cards/decks" element={<DeckBuilderPage />} />
+                          <Route path="/cards/arena" element={<BattleArenaPage />} />
+                          <Route path="/cards/rankings" element={<PlayerRankingsPage />} />
+                          <Route path="/cards/trading" element={<TradingCentrePage />} />
+                          <Route path="/cards/tournaments" element={<TournamentsPage />} />
+                          <Route path="/cards/marketplace" element={<CardMarketplacePage />} />
+                          <Route path="/cards/news" element={<GameNewsPage />} />
+                          <Route path="/cards/profile" element={<GameProfilePage />} />
+                          <Route path="/cards/admin" element={<AquaCardsAdminPage />} />
+                          <Route path="/manga" element={<MangaPage />} />
+                          <Route path="/manga/:slug" element={<MangaPage />} />
+                          <Route path="/manga/:slug/chapter/:chapterId" element={<MangaReaderPage />} />
+                          <Route path="/newspaper" element={<NewspaperPage />} />
+                          <Route path="/showcase" element={<ShowcasePage />} />
+                          <Route path="/leaderboard" element={<LeaderboardPage />} />
+                          <Route path="/c" element={<CommunitiesPage />} />
+                          <Route path="/c/:slug" element={<CommunityDetailPage />} />
+                          <Route path="/c/:slug/manage" element={<CommunityManagePage />} />
+                          <Route path="/c/:slug/post/:postId" element={<PostDetailPage />} />
+                          <Route path="/post/:postId" element={<PostDetailPage />} />
+                          <Route path="/submit" element={<SubmitPostPage />} />
+                          <Route path="/collections" element={<CollectionsPage />} />
+                          <Route path="/pagespeed" element={<PageSpeedPage />} />
+                          <Route path="/messages" element={<MessagesPage />} />
+                          <Route path="/messages/:conversationId" element={<MessagesPage />} />
+                          <Route path="/notifications" element={<NotificationsPage />} />
+                          <Route path="/u/:username" element={<ProfilePage />} />
+                          <Route path="/bookmarks" element={<BookmarksPage />} />
+                          <Route path="/search" element={<SearchPage />} />
+                          <Route path="/settings" element={<SettingsPage />} />
+                          <Route path="/moderation" element={<ModerationPage />} />
+                          <Route path="/about" element={<AboutPage />} />
+                          <Route path="/aqua-community" element={<PublicCommunityProfilePage />} />
+                          <Route path="/community" element={<PublicCommunityProfilePage />} />
+                          <Route path="/guidelines" element={<GuidelinesPage />} />
+                          <Route path="/terms" element={<TermsPage />} />
+                          <Route path="/privacy" element={<PrivacyPage />} />
+                          <Route path="/support" element={<SupportPage />} />
+                          <Route path="/login" element={<AuthPage mode="login" />} />
+                          <Route path="/register" element={<AuthPage mode="register" />} />
+                          <Route path="/forgot-password" element={<AuthPage mode="forgot" />} />
+                          <Route path="*" element={<NotFoundPage />} />
+                        </Routes>
+                      </Suspense>
+                    </AppShell>
+                  </BrowserRouter>
+                </RealtimeProvider>
+              </AquaCardsProvider>
+            </AuthProvider>
+          </PlatformConfigProvider>
         </ThemeProvider>
       </ErrorBoundary>
     </HelmetProvider>

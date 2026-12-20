@@ -85,7 +85,9 @@ import type {
   ModLogItem,
   NewsletterSubscription,
   NewsletterTopic,
+  AdminPostSummary,
   NotificationItem,
+  PlatformConfig,
   Post,
   PublicCreatorProfile,
   ReportItem,
@@ -186,6 +188,90 @@ async function isCurrentUserAdmin(): Promise<boolean> {
     return adminSnap.exists();
   } catch {
     return false;
+  }
+}
+
+export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  id: 'site',
+  maintenanceMode: false,
+  maintenanceTitle: 'Scheduled Maintenance',
+  maintenanceMessage:
+    'Aqua Community is undergoing scheduled upgrades to improve speed and reliability. Please check back shortly.',
+  maintenanceEta: '',
+  allowNewPosts: true,
+  allowComments: true,
+  allowNewCommunities: true,
+  allowGuestSignIn: true,
+  siteBannerEnabled: false,
+  siteBannerText: '',
+  siteBannerTone: 'info',
+  updatedByUid: 'system',
+  updatedByUsername: 'system',
+  updatedAt: new Date(0).toISOString(),
+};
+
+function mapPlatformConfigDoc(data: DocumentData | undefined): PlatformConfig {
+  if (!data) return { ...DEFAULT_PLATFORM_CONFIG };
+  const tone =
+    data.siteBannerTone === 'warning' || data.siteBannerTone === 'success'
+      ? data.siteBannerTone
+      : 'info';
+  return {
+    id: 'site',
+    maintenanceMode: Boolean(data.maintenanceMode),
+    maintenanceTitle: String(data.maintenanceTitle || DEFAULT_PLATFORM_CONFIG.maintenanceTitle),
+    maintenanceMessage: String(data.maintenanceMessage || DEFAULT_PLATFORM_CONFIG.maintenanceMessage),
+    maintenanceEta: String(data.maintenanceEta || ''),
+    allowNewPosts: data.allowNewPosts !== false,
+    allowComments: data.allowComments !== false,
+    allowNewCommunities: data.allowNewCommunities !== false,
+    allowGuestSignIn: data.allowGuestSignIn !== false,
+    siteBannerEnabled: Boolean(data.siteBannerEnabled),
+    siteBannerText: String(data.siteBannerText || ''),
+    siteBannerTone: tone,
+    updatedByUid: String(data.updatedByUid || 'system'),
+    updatedByUsername: String(data.updatedByUsername || 'admin'),
+    updatedAt: toIso(data.updatedAt),
+  };
+}
+
+export async function getPlatformConfig(): Promise<{ config: PlatformConfig }> {
+  try {
+    const snap = await getDoc(doc(db, 'platformConfig', 'site'));
+    return { config: snap.exists() ? mapPlatformConfigDoc(snap.data()) : { ...DEFAULT_PLATFORM_CONFIG } };
+  } catch {
+    return { config: { ...DEFAULT_PLATFORM_CONFIG } };
+  }
+}
+
+export function subscribePlatformConfig(
+  onUpdate: (config: PlatformConfig) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platformConfig', 'site'),
+    (snap) => {
+      onUpdate(snap.exists() ? mapPlatformConfigDoc(snap.data()) : { ...DEFAULT_PLATFORM_CONFIG });
+    },
+    () => {
+      onUpdate({ ...DEFAULT_PLATFORM_CONFIG });
+    },
+  );
+}
+
+async function assertPlatformFlag(
+  flag: 'allowNewPosts' | 'allowComments' | 'allowNewCommunities',
+  message: string,
+) {
+  if (await isCurrentUserAdmin()) return;
+  const { config } = await getPlatformConfig();
+  if (config.maintenanceMode) {
+    throw new FirestoreApiError(
+      config.maintenanceTitle || 'Aqua Community is currently in maintenance mode.',
+      503,
+    );
+  }
+  if (!config[flag]) {
+    throw new FirestoreApiError(message, 403);
   }
 }
 
@@ -877,8 +963,25 @@ async function getDocResilient(
   return handleFirestoreError(lastError, OperationType.GET, path);
 }
 
+const inFlightUserInit = new Map<string, Promise<{ user: UserProfile }>>();
+
 export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
   const u = requireSignedInUser({ allowAnonymous: true });
+  const existingPromise = inFlightUserInit.get(u.uid);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const initPromise = getOrCreateCurrentUserInternal(u).finally(() => {
+    inFlightUserInit.delete(u.uid);
+  });
+  inFlightUserInit.set(u.uid, initPromise);
+  return initPromise;
+}
+
+async function getOrCreateCurrentUserInternal(
+  u: NonNullable<typeof auth.currentUser>,
+): Promise<{ user: UserProfile }> {
   const userRef = doc(db, 'users', u.uid);
   const privRef = doc(db, 'usersPrivate', u.uid);
 
@@ -890,15 +993,29 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
   const shouldBeAdmin = isCurrentUserAdminEmail();
 
   if (!pubSnap.exists() || !privSnap.exists()) {
-    const batch = writeBatch(db);
     const isAnon = Boolean(u.isAnonymous);
+    const tokenResult = !isAnon ? await u.getIdTokenResult().catch(() => null) : null;
+    const tokenEmail =
+      !isAnon && typeof tokenResult?.claims?.email === 'string'
+        ? tokenResult.claims.email
+        : u.email || '';
+    const tokenEmailVerified =
+      !isAnon && typeof tokenResult?.claims?.email_verified === 'boolean'
+        ? tokenResult.claims.email_verified
+        : u.emailVerified;
+
+    const batch = writeBatch(db);
     const guestHandle = guestUsernameForUid(u.uid);
     const displayName = isAnon
       ? 'Guest Explorer'
-      : (u.displayName || u.email?.split('@')[0] || 'Aqua Member').slice(0, 60);
+      : (u.displayName || tokenEmail.split('@')[0] || 'Aqua Member').trim().slice(0, 60) ||
+        'Aqua Member';
     const avatarUrl = isAnon ? '' : (u.photoURL || '').slice(0, 600);
+    const needsPub = !pubSnap.exists();
+    const needsPriv = !privSnap.exists();
+    const failedPath = needsPub ? `users/${u.uid}` : `usersPrivate/${u.uid}`;
 
-    if (!pubSnap.exists()) {
+    if (needsPub) {
       batch.set(userRef, {
         uid: u.uid,
         username: isAnon ? guestHandle : null,
@@ -924,11 +1041,11 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
         updatedAt: serverTimestamp(),
       });
     }
-    if (!privSnap.exists()) {
+    if (needsPriv) {
       batch.set(privRef, {
         uid: u.uid,
-        email: isAnon ? '' : u.email || '',
-        emailVerified: isAnon ? false : u.emailVerified,
+        email: isAnon ? '' : tokenEmail,
+        emailVerified: isAnon ? false : tokenEmailVerified,
         privacy: DEFAULT_PRIVACY,
         notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
         theme: 'light',
@@ -936,7 +1053,25 @@ export async function getOrCreateCurrentUser(): Promise<{ user: UserProfile }> {
         updatedAt: serverTimestamp(),
       });
     }
-    await batch.commit().catch((e) => handleFirestoreError(e, OperationType.WRITE, `users/${u.uid}`));
+
+    try {
+      await batch.commit();
+    } catch (e: any) {
+      const code = String(e?.code || '').toLowerCase();
+      // Another tab or concurrent sign-in callback may have created the profile between read and write.
+      if (code === 'permission-denied' || code === 'already-exists') {
+        const [retryPub, retryPriv] = await Promise.all([
+          getDoc(userRef).catch(() => null),
+          getDoc(privRef).catch(() => null),
+        ]);
+        if (retryPub?.exists() && retryPriv?.exists()) {
+          return {
+            user: mapUserDoc(retryPub.data()!, retryPriv.data()!, { includeEmail: true }),
+          };
+        }
+      }
+      handleFirestoreError(e, OperationType.WRITE, failedPath);
+    }
 
     const [freshPub, freshPriv] = await Promise.all([
       getDoc(userRef).catch((e) => handleFirestoreError(e, OperationType.GET, `users/${u.uid}`)),
@@ -1342,6 +1477,10 @@ export async function listCommunities(params: URLSearchParams): Promise<{ commun
 
 export async function createCommunity(body: unknown): Promise<{ community: Community }> {
   const userRow = await getCurrentUserPublicRow();
+  await assertPlatformFlag(
+    'allowNewCommunities',
+    'Creating new communities is temporarily paused by platform administrators.',
+  );
   const parsed = createCommunitySchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid community input', 400);
@@ -2470,6 +2609,10 @@ export async function getSemanticSearchCorpus(): Promise<{
 
 export async function createPost(body: unknown) {
   const userRow = await getCurrentUserPublicRow();
+  await assertPlatformFlag(
+    'allowNewPosts',
+    'New posts are temporarily paused by platform administrators.',
+  );
   const policyStatus = getUserPolicyStatus({
     postBanUntil: toIsoOrNull(userRow.postBanUntil),
     postBanPermanent: Boolean(userRow.postBanPermanent),
@@ -3163,6 +3306,10 @@ export async function toggleBookmark(postId: string) {
 
 export async function createComment(body: unknown) {
   const userRow = await getCurrentUserPublicRow({ allowAnonymous: true });
+  await assertPlatformFlag(
+    'allowComments',
+    'New comments are temporarily paused by platform administrators.',
+  );
   const parsed = createCommentSchema.safeParse(body);
   if (!parsed.success) {
     throw new FirestoreApiError(parsed.error.issues[0]?.message || 'Invalid comment', 400);
@@ -4690,42 +4837,91 @@ async function assertAdmin() {
 export async function getAdminOverview() {
   await assertAdmin();
 
-  const [usersSnap, privSnap, comSnap, postsSnap, reportsSnap, ticketsSnap, annSnap, logsSnap] =
-    await Promise.all([
-      getDocs(collection(db, 'users')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'users'),
-      ),
-      getDocs(collection(db, 'usersPrivate')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'usersPrivate'),
-      ),
-      getDocs(collection(db, 'communities')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'communities'),
-      ),
-      getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'posts'),
-      ),
-      getDocs(collection(db, 'reports')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'reports'),
-      ),
-      getDocs(collection(db, 'supportTickets')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'supportTickets'),
-      ),
-      getDocs(collection(db, 'announcements')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'announcements'),
-      ),
-      getDocs(collection(db, 'modLogs')).catch((e) =>
-        handleFirestoreError(e, OperationType.LIST, 'modLogs'),
-      ),
-    ]);
+  const [
+    usersSnap,
+    privSnap,
+    comSnap,
+    postsSnap,
+    reportsSnap,
+    ticketsSnap,
+    annSnap,
+    logsSnap,
+    adminsSnap,
+    configRes,
+  ] = await Promise.all([
+    getDocs(collection(db, 'users')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'users'),
+    ),
+    getDocs(collection(db, 'usersPrivate')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'usersPrivate'),
+    ),
+    getDocs(collection(db, 'communities')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'communities'),
+    ),
+    getDocs(query(collection(db, 'posts'), where('isDeleted', '==', false))).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'posts'),
+    ),
+    getDocs(collection(db, 'reports')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'reports'),
+    ),
+    getDocs(collection(db, 'supportTickets')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'supportTickets'),
+    ),
+    getDocs(collection(db, 'announcements')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'announcements'),
+    ),
+    getDocs(collection(db, 'modLogs')).catch((e) =>
+      handleFirestoreError(e, OperationType.LIST, 'modLogs'),
+    ),
+    getDocs(collection(db, 'admins')).catch(() => null),
+    getPlatformConfig(),
+  ]);
 
   const privMap = new Map(privSnap.docs.map((d) => [d.id, d.data()]));
+  const adminUids = adminsSnap ? adminsSnap.docs.map((d) => d.id) : [];
+  const adminUidSet = new Set(adminUids);
   const users = usersSnap.docs
-    .map((d) => mapUserDoc(d.data(), privMap.get(d.id) || null, { includeEmail: true }))
+    .map((d) => {
+      const priv = privMap.get(d.id) || null;
+      const mapped = mapUserDoc(d.data(), priv, { includeEmail: true });
+      const emailLower = String(priv?.email || '').toLowerCase();
+      if (adminUidSet.has(d.id) || emailLower === INITIAL_ADMIN_EMAIL) {
+        mapped.role = 'admin';
+      }
+      return mapped;
+    })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const communities = comSnap.docs
     .map((d) => mapCommunityDoc(d.data()))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const recentPosts: AdminPostSummary[] = postsSnap.docs
+    .map((d) => {
+      const p = d.data();
+      const approval =
+        p.approvalStatus === 'pending' || p.approvalStatus === 'removed'
+          ? p.approvalStatus
+          : 'approved';
+      return {
+        id: String(p.id || d.id),
+        title: String(p.title || 'Untitled'),
+        communitySlug: String(p.communitySlug || ''),
+        communityName: String(p.communityName || 'Personal'),
+        authorUid: String(p.authorUid || ''),
+        authorUsername: String(p.authorUsername || 'member'),
+        postType: (p.postType || 'text') as PostType,
+        approvalStatus: approval,
+        isPinned: Boolean(p.isPinned),
+        isLocked: Boolean(p.isLocked),
+        isDeleted: Boolean(p.isDeleted),
+        score: Number(p.score || 0),
+        commentCount: Number(p.commentCount || 0),
+        createdAt: toIso(p.createdAt),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 80);
 
   const reports: ReportItem[] = reportsSnap.docs
     .map((d) => mapReportDoc(d.data()))
@@ -4785,14 +4981,383 @@ export async function getAdminOverview() {
       posts: postsSnap.size,
       openReports: reports.filter((r) => r.status === 'open').length,
       openTickets: tickets.filter((t) => t.status !== 'resolved').length,
+      admins: users.filter((u) => u.role === 'admin').length,
+      pendingPosts: recentPosts.filter((p) => p.approvalStatus === 'pending').length,
     },
     users,
     communities,
+    recentPosts,
     reports,
     tickets,
     announcements,
     auditLogs,
+    adminUids,
+    platformConfig: configRes.config,
   };
+}
+
+export async function adminUpdatePlatformConfig(body: unknown): Promise<{ config: PlatformConfig }> {
+  const adminRow = await assertAdmin();
+  const payload = (body || {}) as Partial<PlatformConfig>;
+  const { config: current } = await getPlatformConfig();
+
+  const nextTone: 'info' | 'warning' | 'success' =
+    payload.siteBannerTone === 'warning' || payload.siteBannerTone === 'success'
+      ? payload.siteBannerTone
+      : payload.siteBannerTone === 'info'
+        ? 'info'
+        : current.siteBannerTone;
+
+  const nextDoc = {
+    id: 'site' as const,
+    maintenanceMode:
+      typeof payload.maintenanceMode === 'boolean'
+        ? payload.maintenanceMode
+        : current.maintenanceMode,
+    maintenanceTitle: String(payload.maintenanceTitle ?? current.maintenanceTitle)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 120) || 'Scheduled Maintenance',
+    maintenanceMessage: String(payload.maintenanceMessage ?? current.maintenanceMessage)
+      .trim()
+      .slice(0, 600),
+    maintenanceEta: String(payload.maintenanceEta ?? current.maintenanceEta)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 80),
+    allowNewPosts:
+      typeof payload.allowNewPosts === 'boolean' ? payload.allowNewPosts : current.allowNewPosts,
+    allowComments:
+      typeof payload.allowComments === 'boolean' ? payload.allowComments : current.allowComments,
+    allowNewCommunities:
+      typeof payload.allowNewCommunities === 'boolean'
+        ? payload.allowNewCommunities
+        : current.allowNewCommunities,
+    allowGuestSignIn:
+      typeof payload.allowGuestSignIn === 'boolean'
+        ? payload.allowGuestSignIn
+        : current.allowGuestSignIn,
+    siteBannerEnabled:
+      typeof payload.siteBannerEnabled === 'boolean'
+        ? payload.siteBannerEnabled
+        : current.siteBannerEnabled,
+    siteBannerText: String(payload.siteBannerText ?? current.siteBannerText)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 200),
+    siteBannerTone: nextTone,
+    updatedByUid: adminRow.uid,
+    updatedByUsername: String(adminRow.username || 'admin').slice(0, 24),
+    updatedAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'platformConfig', 'site'), nextDoc).catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, 'platformConfig/site'),
+  );
+
+  const changes: string[] = [];
+  if (nextDoc.maintenanceMode !== current.maintenanceMode) {
+    changes.push(`maintenanceMode=${nextDoc.maintenanceMode ? 'ON' : 'OFF'}`);
+  }
+  if (nextDoc.allowNewPosts !== current.allowNewPosts) {
+    changes.push(`allowNewPosts=${nextDoc.allowNewPosts}`);
+  }
+  if (nextDoc.allowComments !== current.allowComments) {
+    changes.push(`allowComments=${nextDoc.allowComments}`);
+  }
+  if (nextDoc.allowNewCommunities !== current.allowNewCommunities) {
+    changes.push(`allowNewCommunities=${nextDoc.allowNewCommunities}`);
+  }
+  if (nextDoc.allowGuestSignIn !== current.allowGuestSignIn) {
+    changes.push(`allowGuestSignIn=${nextDoc.allowGuestSignIn}`);
+  }
+  if (nextDoc.siteBannerEnabled !== current.siteBannerEnabled) {
+    changes.push(`siteBanner=${nextDoc.siteBannerEnabled ? 'ON' : 'OFF'}`);
+  }
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: nextDoc.maintenanceMode !== current.maintenanceMode
+      ? nextDoc.maintenanceMode ? 'maintenance_enabled' : 'maintenance_disabled'
+      : 'platform_config_updated',
+    targetType: 'platform_config',
+    targetId: 'site',
+    details: `Updated site settings${changes.length ? `: ${changes.join(', ')}` : ''}`.slice(0, 400),
+  });
+
+  return {
+    config: {
+      ...nextDoc,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function adminSetUserAdminRole(targetUid: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const makeAdmin = Boolean((body as { isAdmin?: boolean })?.isAdmin);
+
+  if (!targetUid || !/^[a-zA-Z0-9_-]+$/.test(targetUid)) {
+    throw new FirestoreApiError('Invalid user ID.', 400);
+  }
+  if (targetUid === adminRow.uid && !makeAdmin) {
+    throw new FirestoreApiError('You cannot revoke your own administrator access.', 400);
+  }
+
+  const targetRef = doc(db, 'users', targetUid);
+  const targetSnap = await getDoc(targetRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `users/${targetUid}`),
+  );
+  if (!targetSnap.exists()) {
+    throw new FirestoreApiError('Member account not found.', 404);
+  }
+  const targetData = targetSnap.data();
+
+  if (targetData.isAnonymous) {
+    throw new FirestoreApiError('Guest accounts cannot be promoted to administrator.', 400);
+  }
+
+  const privSnap = await getDoc(doc(db, 'usersPrivate', targetUid)).catch(() => null);
+  const targetEmail = String(privSnap?.data()?.email || '').toLowerCase();
+  if (!makeAdmin && targetEmail === INITIAL_ADMIN_EMAIL) {
+    throw new FirestoreApiError('The primary platform owner account cannot be demoted.', 400);
+  }
+
+  const batch = writeBatch(db);
+  const adminMarkerRef = doc(db, 'admins', targetUid);
+  if (makeAdmin) {
+    batch.set(adminMarkerRef, {
+      uid: targetUid,
+      createdAt: serverTimestamp(),
+    });
+    batch.update(targetRef, {
+      role: 'admin',
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.delete(adminMarkerRef);
+    batch.update(targetRef, {
+      role: 'user',
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.WRITE, `admins/${targetUid}`),
+  );
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: makeAdmin ? 'admin_promoted' : 'admin_revoked',
+    targetType: 'user',
+    targetId: targetUid,
+    details: makeAdmin
+      ? `Promoted @${targetData.username || targetUid} to Platform Administrator`
+      : `Revoked Platform Administrator role from @${targetData.username || targetUid}`,
+  });
+
+  if (targetUid !== adminRow.uid) {
+    await createNotificationDoc({
+      userUid: targetUid,
+      type: 'system',
+      actorUid: adminRow.uid,
+      actorUsername: String(adminRow.username || 'admin'),
+      actorAvatarUrl: String(adminRow.avatarUrl || ''),
+      title: makeAdmin ? 'You are now a Platform Admin' : 'Admin access updated',
+      body: makeAdmin
+        ? 'An administrator granted you full access to the Aqua Community Moderation Console.'
+        : 'Your platform administrator privileges have been revoked.',
+      link: makeAdmin ? '/moderation' : '/',
+    }).catch(() => {});
+  }
+
+  return { ok: true, uid: targetUid, role: makeAdmin ? 'admin' : 'user' };
+}
+
+export async function adminPromoteAdminByIdentifier(body: unknown) {
+  await assertAdmin();
+  const raw = String((body as { identifier?: string })?.identifier || '').trim();
+  if (!raw) {
+    throw new FirestoreApiError('Enter a @username or user UID to promote.', 400);
+  }
+  const cleanHandle = raw.replace(/^@/, '').trim();
+  let targetUid = '';
+
+  const lowerHandle = cleanHandle.toLowerCase();
+  if (/^[a-z0-9_]{3,24}$/.test(lowerHandle)) {
+    const unameSnap = await getDoc(doc(db, 'usernames', lowerHandle)).catch(() => null);
+    if (unameSnap?.exists()) {
+      targetUid = String(unameSnap.data().uid || '');
+    }
+  }
+  if (!targetUid && /^[a-zA-Z0-9_-]{1,128}$/.test(cleanHandle)) {
+    const directUserSnap = await getDoc(doc(db, 'users', cleanHandle)).catch(() => null);
+    if (directUserSnap?.exists()) {
+      targetUid = directUserSnap.id;
+    }
+  }
+  if (!targetUid) {
+    throw new FirestoreApiError(`No member found matching "${raw}".`, 404);
+  }
+
+  return adminSetUserAdminRole(targetUid, { isAdmin: true });
+}
+
+export async function adminModeratePost(postId: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const action = String((body as { action?: string })?.action || '');
+  const allowed = ['approve', 'remove', 'restore', 'pin', 'unpin', 'lock', 'unlock', 'delete'];
+  if (!allowed.includes(action)) {
+    throw new FirestoreApiError('Unsupported post moderation action.', 400);
+  }
+
+  const postRef = doc(db, 'posts', postId);
+  const postSnap = await getDoc(postRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `posts/${postId}`),
+  );
+  if (!postSnap.exists()) {
+    throw new FirestoreApiError('Post not found.', 404);
+  }
+  const pData = postSnap.data();
+  const batch = writeBatch(db);
+  const prevStatus = String(pData.approvalStatus || 'approved');
+  const slug = String(pData.communitySlug || '');
+
+  const adjustCommunityCount = async (delta: number) => {
+    if (!slug || delta === 0) return;
+    const cRef = doc(db, 'communities', slug);
+    const cSnap = await getDoc(cRef).catch(() => null);
+    if (cSnap?.exists()) {
+      batch.update(cRef, {
+        postCount: Math.max(0, Number(cSnap.data().postCount || 0) + delta),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
+  if (action === 'approve' || action === 'restore') {
+    batch.update(postRef, { approvalStatus: 'approved', updatedAt: serverTimestamp() });
+    if (prevStatus !== 'approved') await adjustCommunityCount(1);
+  } else if (action === 'remove') {
+    batch.update(postRef, { approvalStatus: 'removed', updatedAt: serverTimestamp() });
+    if (prevStatus === 'approved') await adjustCommunityCount(-1);
+  } else if (action === 'delete') {
+    batch.update(postRef, { isDeleted: true, updatedAt: serverTimestamp() });
+    if (prevStatus === 'approved') await adjustCommunityCount(-1);
+  } else if (action === 'pin') {
+    batch.update(postRef, { isPinned: true, updatedAt: serverTimestamp() });
+  } else if (action === 'unpin') {
+    batch.update(postRef, { isPinned: false, updatedAt: serverTimestamp() });
+  } else if (action === 'lock') {
+    batch.update(postRef, { isLocked: true, updatedAt: serverTimestamp() });
+  } else if (action === 'unlock') {
+    batch.update(postRef, { isLocked: false, updatedAt: serverTimestamp() });
+  }
+
+  await batch.commit().catch((e) =>
+    handleFirestoreError(e, OperationType.UPDATE, `posts/${postId}`),
+  );
+
+  await writeModLog({
+    communityId: slug || null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: `post_${action}`,
+    targetType: 'post',
+    targetId: postId,
+    details: `Applied "${action}" to post "${String(pData.title || postId).slice(0, 80)}"`,
+  });
+
+  return { ok: true };
+}
+
+export async function adminToggleCommunityArchive(slug: string, body: unknown) {
+  const adminRow = await assertAdmin();
+  const isArchived = Boolean((body as { isArchived?: boolean })?.isArchived);
+  const cRef = doc(db, 'communities', slug);
+  const cSnap = await getDoc(cRef).catch((e) =>
+    handleFirestoreError(e, OperationType.GET, `communities/${slug}`),
+  );
+  if (!cSnap.exists()) throw new FirestoreApiError('Community not found.', 404);
+
+  await updateDoc(cRef, {
+    isArchived,
+    updatedAt: serverTimestamp(),
+  }).catch((e) => handleFirestoreError(e, OperationType.UPDATE, `communities/${slug}`));
+
+  await writeModLog({
+    communityId: slug,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: isArchived ? 'community_archived' : 'community_unarchived',
+    targetType: 'community',
+    targetId: slug,
+    details: `${isArchived ? 'Archived' : 'Restored'} community /c/${slug}`,
+  });
+
+  return { ok: true, isArchived };
+}
+
+export async function adminBroadcastNotification(body: unknown) {
+  const adminRow = await assertAdmin();
+  const payload = (body || {}) as { title?: string; body?: string; link?: string };
+  const title = String(payload.title || '').trim().slice(0, 140);
+  const message = String(payload.body || '').trim().slice(0, 280);
+  const rawLink = String(payload.link || '/').trim().slice(0, 200);
+  const link = rawLink.startsWith('/') ? rawLink : '/';
+
+  if (title.length < 2 || message.length < 2) {
+    throw new FirestoreApiError('Broadcast title and message must be at least 2 characters.', 400);
+  }
+
+  const usersSnap = await getDocs(
+    query(collection(db, 'users'), where('isSuspended', '==', false), limit(50)),
+  ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'users'));
+
+  const batch = writeBatch(db);
+  let sentCount = 0;
+  usersSnap.forEach((docSnap) => {
+    const uid = docSnap.id;
+    if (uid === adminRow.uid) return;
+    const id = newId('ntf');
+    batch.set(doc(db, 'notifications', id), {
+      id,
+      userUid: uid,
+      type: 'system',
+      actorUid: adminRow.uid,
+      actorUsername: String(adminRow.username || 'admin').slice(0, 24),
+      actorAvatarUrl: String(adminRow.avatarUrl || '').slice(0, 600),
+      title,
+      body: message,
+      link,
+      isRead: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    sentCount += 1;
+  });
+
+  if (sentCount > 0) {
+    await batch.commit().catch((e) =>
+      handleFirestoreError(e, OperationType.WRITE, 'notifications'),
+    );
+  }
+
+  await writeModLog({
+    communityId: null,
+    actorUid: adminRow.uid,
+    actorUsername: String(adminRow.username || 'admin'),
+    action: 'broadcast_sent',
+    targetType: 'notification',
+    targetId: 'broadcast',
+    details: `Broadcast "${title.slice(0, 60)}" to ${sentCount} active members`,
+  });
+
+  return { ok: true, sentCount };
 }
 
 export async function adminSuspendUser(targetUid: string, body: unknown) {

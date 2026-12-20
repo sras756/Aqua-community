@@ -53,35 +53,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [driveConnected, setDriveConnected] = useState(false);
   const { theme, setTheme } = useTheme();
   const syncedUidRef = React.useRef<string | null>(null);
+  const inFlightRefreshRef = React.useRef<{ uid: string; promise: Promise<void> } | null>(null);
 
   const refreshProfile = useCallback(async () => {
-    if (!auth?.currentUser) {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) {
       syncedUidRef.current = null;
+      inFlightRefreshRef.current = null;
       setProfile(null);
       setProfileError('');
       return;
     }
+
+    if (inFlightRefreshRef.current?.uid === currentUser.uid) {
+      return inFlightRefreshRef.current.promise;
+    }
+
     setProfileError('');
-    try {
-      const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
-      setProfile(data.user);
-      if (syncedUidRef.current !== data.user.uid) {
-        syncedUidRef.current = data.user.uid;
-        if (data.user.theme === 'dark' || data.user.theme === 'light') {
-          setTheme(data.user.theme);
+    const promise = (async () => {
+      try {
+        const data = await apiFetch<{ user: UserProfile }>('/api/auth/me');
+        setProfile(data.user);
+        if (syncedUidRef.current !== data.user.uid) {
+          syncedUidRef.current = data.user.uid;
+          if (data.user.theme === 'dark' || data.user.theme === 'light') {
+            setTheme(data.user.theme);
+          }
+        }
+      } catch (err: any) {
+        setProfile(null);
+        const raw = String(err?.message || '');
+        if (raw.toLowerCase().includes('offline') || raw.toLowerCase().includes('unavailable')) {
+          setProfileError(
+            'Unable to reach Cloud Firestore. Check your connection or Firebase database configuration, then retry.',
+          );
+        } else {
+          setProfileError(raw || 'Unable to load your Aqua Community profile.');
+        }
+      } finally {
+        if (inFlightRefreshRef.current?.uid === currentUser.uid) {
+          inFlightRefreshRef.current = null;
         }
       }
-    } catch (err: any) {
-      setProfile(null);
-      const raw = String(err?.message || '');
-      if (raw.toLowerCase().includes('offline') || raw.toLowerCase().includes('unavailable')) {
-        setProfileError(
-          'Unable to reach Cloud Firestore. Check your connection or Firebase database configuration, then retry.',
-        );
-      } else {
-        setProfileError(raw || 'Unable to load your Aqua Community profile.');
-      }
-    }
+    })();
+
+    inFlightRefreshRef.current = { uid: currentUser.uid, promise };
+    return promise;
   }, [setTheme]);
 
   useEffect(() => {
@@ -133,6 +150,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginAnonymously = async () => {
+    const { config } = await apiFetch<{ config: { maintenanceMode: boolean; allowGuestSignIn: boolean } }>(
+      '/api/platform-config',
+    ).catch(() => ({ config: { maintenanceMode: false, allowGuestSignIn: true } }));
+    if (config.maintenanceMode) {
+      throw new Error('Guest sign-in is paused during scheduled maintenance.');
+    }
+    if (!config.allowGuestSignIn) {
+      throw new Error('Guest sessions are temporarily disabled by platform administrators.');
+    }
     const result = await signInAnonymouslyUser();
     setFirebaseUser(result.user);
     setDriveConnected(false);

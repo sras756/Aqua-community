@@ -11,12 +11,14 @@ import {
   Home,
   Layers,
   LogOut,
+  Megaphone,
   Menu,
   MessageCircle,
   Moon,
   Newspaper,
   Palette,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   ShieldAlert,
@@ -26,14 +28,17 @@ import {
   Tv,
   User,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { usePlatformConfig } from '../../contexts/PlatformConfigContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useRealtime } from '../../contexts/RealtimeContext';
 import { getInitials } from '../../lib/format';
 import { getSeasonalEventLabel } from '../../shared/seasonalEvents';
 import { isSafeAssetOrHttpUrl } from '../../shared/validators';
+import { AquaCardsIcon } from '../aquaCards/AquaCardsIcon';
 import { AquaLogo } from '../ui/AquaLogo';
 import { SeasonalAccentIcon, SeasonalAmbientOverlay, SeasonalHeaderStrip } from '../ui/SeasonalDecor';
 import { CommandPalette } from '../ui/CommandPalette';
@@ -63,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeSeason,
   } = useTheme();
   const { unreadNotifications } = useRealtime();
+  const { config: platformConfig, refreshConfig } = usePlatformConfig();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobilePresence = useAnimatedPresence(mobileMenuOpen, 200);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -93,6 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const primaryItems: SidebarItem[] = [
     { to: '/', label: 'Home Feed', icon: Home, end: true },
     { to: '/explore', label: 'Explore', icon: Compass },
+    { to: '/cards', label: 'Aqua Cards', icon: AquaCardsIcon },
     { to: '/manga', label: 'Manga & Read', icon: BookOpen },
     { to: '/c', label: 'Communities', icon: Users },
     { to: '/showcase', label: 'Dev Showcase', icon: FolderGit2 },
@@ -181,10 +188,91 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           : 'border-slate-200 dark:border-slate-800';
 
   const profilePath = profile?.username ? `/u/${profile.username}` : profile ? '/settings' : '/login';
+  const isAdmin = profile?.role === 'admin';
+  const maintenanceExemptRoutes = ['/login', '/about', '/terms', '/privacy', '/support'];
+  const isMaintenanceExempt = maintenanceExemptRoutes.some((r) => location.pathname.startsWith(r));
+  const showMaintenanceGate = platformConfig.maintenanceMode && !isAdmin && !loading && !isMaintenanceExempt;
+
+  const siteBannerClasses =
+    platformConfig.siteBannerTone === 'warning'
+      ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-200'
+      : platformConfig.siteBannerTone === 'success'
+        ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200'
+        : 'border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/50 dark:text-sky-200';
+
+  if (showMaintenanceGate) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f6f8fb] px-4 py-12 text-slate-900 dark:bg-[#070b12] dark:text-slate-100">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-[#0d1420]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+            <Wrench className="h-6 w-6" />
+          </div>
+          <div className="mt-4 flex items-center justify-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+            <AquaLogo className="h-4 w-4" />
+            <span>Aqua Community</span>
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {platformConfig.maintenanceTitle || 'Scheduled Maintenance'}
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            {platformConfig.maintenanceMessage ||
+              'Aqua Community is undergoing scheduled upgrades. Please check back soon.'}
+          </p>
+          {platformConfig.maintenanceEta && (
+            <p className="mt-4 inline-block rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 font-mono text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+              {platformConfig.maintenanceEta}
+            </p>
+          )}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                void refreshConfig();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Check Again</span>
+            </button>
+            <Link
+              to="/login"
+              className="inline-flex items-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              Admin Sign In
+            </Link>
+          </div>
+          <div className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+            <Link to="/support" className="hover:underline">Support</Link>
+            <Link to="/terms" className="hover:underline">Terms</Link>
+            <Link to="/privacy" className="hover:underline">Privacy</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative min-h-screen bg-transparent text-slate-900 dark:text-slate-100">
       <SeasonalAmbientOverlay season={activeSeason} enabled={effectsEnabled} />
+      {platformConfig.maintenanceMode && isAdmin && (
+        <div className="border-b border-amber-300 bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-950 dark:border-amber-800 dark:bg-amber-950/80 dark:text-amber-200">
+          <span className="inline-flex flex-wrap items-center justify-center gap-2">
+            <Wrench className="h-3.5 w-3.5 shrink-0" />
+            <span>Maintenance Mode is currently active — only platform administrators can access the site.</span>
+            <Link to="/moderation?tab=controls" className="font-semibold underline hover:opacity-80">
+              Manage Controls
+            </Link>
+          </span>
+        </div>
+      )}
+      {platformConfig.siteBannerEnabled && platformConfig.siteBannerText.trim() && (
+        <div className={`border-b px-4 py-2 text-center text-xs font-medium ${siteBannerClasses}`}>
+          <span className="inline-flex items-center justify-center gap-2">
+            <Megaphone className="h-3.5 w-3.5 shrink-0" />
+            <span>{platformConfig.siteBannerText}</span>
+          </span>
+        </div>
+      )}
       {/* Strictly 3-Zone Top Bar Contract */}
       <header className={`sticky top-0 z-40 border-b ${headerBorderClass} bg-white/88 backdrop-blur-md dark:bg-[#0d1420]/88`}>
         <SeasonalHeaderStrip season={activeSeason} />
@@ -485,6 +573,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
 
               <div className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-slate-500 dark:text-slate-400">
+                <Link to="/aqua-community" onClick={() => setMobileMenuOpen(false)} className="hover:underline font-medium text-sky-600 dark:text-sky-400">
+                  Public Profile
+                </Link>
                 <Link to="/about" onClick={() => setMobileMenuOpen(false)} className="hover:underline">
                   About
                 </Link>

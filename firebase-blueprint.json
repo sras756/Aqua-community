@@ -90,6 +90,45 @@
       },
       "required": ["uid", "createdAt"]
     },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global site governance settings including maintenance mode, posting freezes, and status banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["site"] },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceTitle": { "type": "string", "maxLength": 120 },
+        "maintenanceMessage": { "type": "string", "maxLength": 600 },
+        "maintenanceEta": { "type": "string", "maxLength": 80 },
+        "allowNewPosts": { "type": "boolean" },
+        "allowComments": { "type": "boolean" },
+        "allowNewCommunities": { "type": "boolean" },
+        "allowGuestSignIn": { "type": "boolean" },
+        "siteBannerEnabled": { "type": "boolean" },
+        "siteBannerText": { "type": "string", "maxLength": 200 },
+        "siteBannerTone": { "type": "string", "enum": ["info", "warning", "success"] },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByUsername": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "maintenanceMode",
+        "maintenanceTitle",
+        "maintenanceMessage",
+        "maintenanceEta",
+        "allowNewPosts",
+        "allowComments",
+        "allowNewCommunities",
+        "allowGuestSignIn",
+        "siteBannerEnabled",
+        "siteBannerText",
+        "siteBannerTone",
+        "updatedByUid",
+        "updatedByUsername",
+        "updatedAt"
+      ]
+    },
     "Community": {
       "title": "Community",
       "description": "Entertainment or Technology community space keyed by unique slug.",
@@ -989,6 +1028,54 @@
     "/christmasGifts/{uid}": {
       "schema": { "$ref": "#/entities/ChristmasGift" },
       "description": "Per-user seasonal Christmas gift crate and holiday card ledger."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Global site configuration (maintenance mode, posting/comment freezes, and site status banner)."
+    },
+    "/acPlayers/{uid}": {
+      "schema": { "type": "object" },
+      "description": "Aqua Cards player profile, Aqua Shards balance, rating, level, achievements, and preferences."
+    },
+    "/acCards/{instanceId}": {
+      "schema": { "type": "object" },
+      "description": "Individual owned Aqua Cards digital card instances with edition, source, transferability, and listing status."
+    },
+    "/acDecks/{deckId}": {
+      "schema": { "type": "object" },
+      "description": "Saved Aqua Cards decks (40-card ruleset)."
+    },
+    "/acPackHistory/{entryId}": {
+      "schema": { "type": "object" },
+      "description": "Ledger of opened Aqua Cards booster packs and pulled card IDs."
+    },
+    "/acMatches/{matchId}": {
+      "schema": { "type": "object" },
+      "description": "Completed Aqua Combat match summaries, victory points, rating deltas, and shard rewards."
+    },
+    "/acTrades/{tradeId}": {
+      "schema": { "type": "object" },
+      "description": "Player-to-player Aqua Cards trade proposals and atomic swap state."
+    },
+    "/acListings/{listingId}": {
+      "schema": { "type": "object" },
+      "description": "Aqua Cards player marketplace listings with Aqua Shard pricing, fees, and expiry."
+    },
+    "/acTournaments/{tournamentId}": {
+      "schema": { "type": "object" },
+      "description": "Aqua Cards tournaments, registrations, brackets, and shard prize pools."
+    },
+    "/acCardOverrides/{cardId}": {
+      "schema": { "type": "object" },
+      "description": "Aqua Studio admin CMS overrides for card publish status, retirement, and balance tuning."
+    },
+    "/acNews/{newsId}": {
+      "schema": { "type": "object" },
+      "description": "Official Aqua Cards announcements, expansion notes, and patch updates."
+    },
+    "/publicProfiles/{profileId}": {
+      "schema": { "type": "object" },
+      "description": "Official publicly viewable Aqua Community platform profile managed by administrators."
     }
   }
 }

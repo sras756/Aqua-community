@@ -4,10 +4,16 @@ import {
 } from './firebase';
 import {
   addCollectionItem,
+  adminBroadcastNotification,
   adminCreateAnnouncement,
+  adminModeratePost,
+  adminPromoteAdminByIdentifier,
   adminResolveReport,
+  adminSetUserAdminRole,
   adminSuspendUser,
   adminToggleAnnouncement,
+  adminToggleCommunityArchive,
+  adminUpdatePlatformConfig,
   adminUpdateTicket,
   adminUpdateUserBadges,
   adminUpdateUserModeration,
@@ -15,6 +21,7 @@ import {
   castVote,
   claimChristmasGift,
   getAdminOverview,
+  getPlatformConfig,
   claimDailyCheckIn,
   completeOnboarding,
   createCollection,
@@ -180,13 +187,31 @@ async function dispatchFirestoreRoute(
     return sendChristmasGiftCard(body);
   }
 
+  // Public Platform Config (Maintenance Mode, Feature Freezes, Global Banner)
+  if (path === '/api/platform-config' && method === 'GET') {
+    return getPlatformConfig();
+  }
+
   // Global Admin Moderation Console
   if (path === '/api/admin/overview' && method === 'GET') {
     return getAdminOverview();
   }
+  if (path === '/api/admin/platform-config' && method === 'PATCH') {
+    return adminUpdatePlatformConfig(body);
+  }
+  if (path === '/api/admin/admins/promote' && method === 'POST') {
+    return adminPromoteAdminByIdentifier(body);
+  }
+  if (path === '/api/admin/broadcast' && method === 'POST') {
+    return adminBroadcastNotification(body);
+  }
   let m = path.match(/^\/api\/admin\/users\/([^/]+)\/verify-creator$/);
   if (m && method === 'POST') {
     return adminVerifyCreator(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/users\/([^/]+)\/admin-role$/);
+  if (m && method === 'PATCH') {
+    return adminSetUserAdminRole(decodeURIComponent(m[1]), body);
   }
   m = path.match(/^\/api\/admin\/users\/([^/]+)\/suspend$/);
   if (m && method === 'PATCH') {
@@ -199,6 +224,14 @@ async function dispatchFirestoreRoute(
   m = path.match(/^\/api\/admin\/users\/([^/]+)\/badges$/);
   if (m && method === 'PATCH') {
     return adminUpdateUserBadges(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/posts\/([^/]+)\/moderate$/);
+  if (m && method === 'PATCH') {
+    return adminModeratePost(decodeURIComponent(m[1]), body);
+  }
+  m = path.match(/^\/api\/admin\/communities\/([^/]+)\/archive$/);
+  if (m && method === 'PATCH') {
+    return adminToggleCommunityArchive(decodeURIComponent(m[1]), body);
   }
   m = path.match(/^\/api\/admin\/reports\/([^/]+)$/);
   if (m && method === 'PATCH') {

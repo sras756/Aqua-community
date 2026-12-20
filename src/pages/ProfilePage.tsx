@@ -825,6 +825,12 @@ export function ProfilePage() {
               {label}
             </button>
           ))}
+          <Link
+            to="/cards/profile"
+            className="rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 text-cyan-700 hover:bg-cyan-50 dark:text-cyan-300 dark:hover:bg-cyan-950/50"
+          >
+            Aqua Cards
+          </Link>
         </div>
 
         {isSelf && tab === 'watchlists' && (
