@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowBigUp, ExternalLink, RefreshCw, Trophy } from 'lucide-react';
+import { AlertTriangle, ArrowBigUp, ArrowRight, ExternalLink, RefreshCw, Search, Trophy } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { formatCount, getInitials } from '../lib/format';
+import { AQUA_CARDS_BRAND, DIMENSIONS } from '../shared/aquaCards/constants';
 import { DIVISION_META, type DivisionId } from '../shared/taxonomy';
 import { isSafeAssetOrHttpUrl, isSafeHttpUrl } from '../shared/validators';
 import type { Community, Post, ShowcaseProject } from '../shared/types';
+import { AquaCardsIcon } from '../components/aquaCards/AquaCardsIcon';
 import { PostCard } from '../components/feed/PostCard';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -21,6 +23,19 @@ export function ExplorePage() {
   const [showcaseHighlights, setShowcaseHighlights] = useState<ShowcaseProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [communityFilter, setCommunityFilter] = useState('');
+
+  const filteredCommunities = useMemo(() => {
+    const q = communityFilter.trim().toLowerCase();
+    if (!q) return trendingCommunities;
+    return trendingCommunities.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.slug.toLowerCase().includes(q) ||
+        c.category.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q),
+    );
+  }, [communityFilter, trendingCommunities]);
 
   const loadExplore = useCallback(async () => {
     setLoading(true);
@@ -63,7 +78,7 @@ export function ExplorePage() {
     : `Explore ${DIVISION_META[division].label}`;
 
   return (
-    <div className="space-y-6">
+    <div className="aqua-page-enter space-y-6">
       <SeoHead
         title={exploreTitle}
         description={DIVISION_META[division].subtitle}
@@ -192,13 +207,28 @@ export function ExplorePage() {
 
       {/* Trending Communities */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
             Communities
           </h2>
-          <Link to="/c" className="text-sm font-medium text-sky-600 hover:underline dark:text-sky-400">
-            View Directory →
-          </Link>
+          <div className="flex flex-1 flex-wrap items-center justify-end gap-3 sm:flex-initial">
+            {trendingCommunities.length > 0 && (
+              <div className="relative w-full sm:w-56">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={communityFilter}
+                  onChange={(e) => setCommunityFilter(e.target.value)}
+                  placeholder="Filter communities..."
+                  aria-label="Filter communities"
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-800 dark:bg-[#0d1420] dark:text-slate-100"
+                />
+              </div>
+            )}
+            <Link to="/c" className="text-sm font-medium text-sky-600 hover:underline whitespace-nowrap shrink-0 dark:text-sky-400">
+              View Directory →
+            </Link>
+          </div>
         </div>
 
         {loading ? (
@@ -214,9 +244,20 @@ export function ExplorePage() {
             actionLabel="Create Community"
             actionTo="/c?create=1"
           />
+        ) : filteredCommunities.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#0d1420] dark:text-slate-400">
+            No communities match &ldquo;{communityFilter}&rdquo;.{' '}
+            <button
+              type="button"
+              onClick={() => setCommunityFilter('')}
+              className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              Clear filter
+            </button>
+          </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {trendingCommunities.map((com) => (
+            {filteredCommunities.map((com) => (
               <Link
                 key={com.id}
                 to={`/c/${com.slug}`}
@@ -253,24 +294,69 @@ export function ExplorePage() {
         )}
       </section>
 
-      {/* Manga & Manhwa Reading Section Shortcut */}
+      {/* Aqua Cards Series 001 + Manga Reading Shortcut */}
       {division === 'entertainment' && (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Manga, Manhwa &amp; Webtoon Reader
-            </h2>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-              Read creator-published Manga (RTL), Manhwa, Manhua, and vertical Webtoons, or publish chapters from the Artist Studio.
-            </p>
-          </div>
-          <Link
-            to="/manga"
-            className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
-          >
-            Open Manga Reader →
-          </Link>
-        </section>
+        <div className="space-y-4">
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <AquaCardsIcon className="h-4 w-4 text-sky-600 dark:text-cyan-400" />
+                  <span>{AQUA_CARDS_BRAND.gameName} — {AQUA_CARDS_BRAND.seriesName}</span>
+                </h2>
+                <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+                  Explore 300 original cards across five dimensions, build 40-card decks, and compete in the Battle Arena.
+                </p>
+              </div>
+              <Link
+                to="/cards"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+              >
+                <span>Open Aqua Cards</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+              {DIMENSIONS.map((dim) => (
+                <Link
+                  key={dim.id}
+                  to={`/cards/library?dimension=${dim.id}`}
+                  className="group relative aspect-[4/3] overflow-hidden rounded-lg bg-[#071120]"
+                >
+                  <img
+                    src={dim.image}
+                    alt={dim.name}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover opacity-85 transition-transform duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+                  <div className="absolute inset-x-2.5 bottom-2 text-white">
+                    <p className="truncate text-xs font-semibold">{dim.shortName}</p>
+                    <p className="truncate text-[11px] text-slate-300">{dim.styleTag}</p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0d1420]">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Manga, Manhwa &amp; Webtoon Reader
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
+                Read creator-published Manga (RTL), Manhwa, Manhua, and vertical Webtoons, or publish chapters from the Artist Studio.
+              </p>
+            </div>
+            <Link
+              to="/manga"
+              className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-700 whitespace-nowrap shrink-0 dark:bg-sky-500 dark:hover:bg-sky-600"
+            >
+              Open Manga Reader →
+            </Link>
+          </section>
+        </div>
       )}
 
       {/* Developer Showcase Highlights */}

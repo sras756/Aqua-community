@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { AquaCardsLayout } from '../../components/aquaCards/AquaCardsLayout';
@@ -21,11 +21,13 @@ const PAGE_SIZE = 30;
 export const CardLibraryPage: React.FC = () => {
   const [params] = useSearchParams();
   const initialDim = (params.get('dimension') as DimensionId) || 'all';
+  const urlQuery = params.get('q') || '';
+  const urlCard = params.get('card') || null;
   const { firebaseUser: user } = useAuth();
   const { catalogue, ownedCards, ownedCountByCardId, player, overrides, refreshPlayerState } =
     useAquaCards();
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(urlQuery);
   const [dimension, setDimension] = useState<DimensionId | 'all'>(
     DIMENSIONS.some((d) => d.id === initialDim) ? initialDim : 'all'
   );
@@ -35,7 +37,18 @@ export const CardLibraryPage: React.FC = () => {
   const [ownership, setOwnership] = useState<'all' | 'owned' | 'unowned'>('all');
   const [sortBy, setSortBy] = useState<'number' | 'name' | 'rarity' | 'cost' | 'atk'>('number');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [inspectCardId, setInspectCardId] = useState<string | null>(null);
+  const [inspectCardId, setInspectCardId] = useState<string | null>(urlCard);
+
+  useEffect(() => {
+    if (urlQuery) setSearch(urlQuery);
+    if (urlCard) setInspectCardId(urlCard);
+  }, [urlQuery, urlCard]);
+
+  useEffect(() => {
+    if (DIMENSIONS.some((d) => d.id === initialDim)) {
+      setDimension(initialDim);
+    }
+  }, [initialDim]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowRightLeft,
+  BadgeCheck,
   Bell,
   Bookmark,
   BookOpen,
@@ -13,25 +15,34 @@ import {
   MessageCircle,
   Moon,
   Newspaper,
+  PackageOpen,
   Plus,
   Search,
   Settings,
+  Shield,
+  ShoppingBag,
+  Store,
   Sun,
+  Swords,
   Trophy,
   Tv,
   User,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { apiFetch } from '../../lib/api';
+import { AQUA_CARD_CATALOGUE } from '../../shared/aquaCards/catalogue';
+import { DIMENSION_MAP, RARITY_MAP } from '../../shared/aquaCards/constants';
+import { AquaCardsIcon } from '../aquaCards/AquaCardsIcon';
 import { useAnimatedPresence } from './Transition';
 import type { Community, MangaSeries, Post, ShowcaseProject, UserCollection, UserProfile } from '../../shared/types';
 
 interface PaletteItem {
   id: string;
-  section: 'Quick Actions' | 'Manga & Read' | 'Collections' | 'Communities' | 'Posts' | 'Members' | 'Showcase';
+  section: 'Quick Actions' | 'Aqua Cards' | 'Manga & Read' | 'Collections' | 'Communities' | 'Posts' | 'Members' | 'Showcase';
   label: string;
   sublabel?: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -132,6 +143,20 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     const navActions: PaletteItem[] = [
       { id: 'nav-home', section: 'Quick Actions', label: 'Home Feed', sublabel: 'Latest posts across divisions', icon: Home, onSelect: go('/') },
       { id: 'nav-explore', section: 'Quick Actions', label: 'Explore Divisions', sublabel: 'Entertainment & Technology', icon: Compass, onSelect: go('/explore') },
+      { id: 'nav-cards', section: 'Aqua Cards', label: 'Aqua Cards Home', sublabel: 'The First Rift — Series 001 (300 cards)', icon: AquaCardsIcon, onSelect: go('/cards') },
+      { id: 'nav-cards-library', section: 'Aqua Cards', label: 'Card Library', sublabel: 'Browse & filter all 300 digital cards', icon: BookOpen, onSelect: go('/cards/library') },
+      { id: 'nav-cards-collection', section: 'Aqua Cards', label: 'Card Collection', sublabel: 'Inspect owned cards & editions', icon: Layers, onSelect: go('/cards/collection') },
+      { id: 'nav-cards-packs', section: 'Aqua Cards', label: 'Pack Opening', sublabel: 'Claim starter, daily & booster packs', icon: PackageOpen, onSelect: go('/cards/packs') },
+      { id: 'nav-cards-shop', section: 'Aqua Cards', label: 'Card Shop', sublabel: 'Spend Aqua Shards on packs & bundles', icon: ShoppingBag, onSelect: go('/cards/shop') },
+      { id: 'nav-cards-decks', section: 'Aqua Cards', label: 'Deck Builder', sublabel: 'Construct 40-card tactical decks', icon: Shield, onSelect: go('/cards/decks') },
+      { id: 'nav-cards-arena', section: 'Aqua Cards', label: 'Battle Arena', sublabel: 'Play Aqua Combat matches & climb ranks', icon: Swords, onSelect: go('/cards/arena') },
+      { id: 'nav-cards-rankings', section: 'Aqua Cards', label: 'Player Rankings', sublabel: 'Live competitive Aqua Cards leaderboard', icon: Trophy, onSelect: go('/cards/rankings') },
+      { id: 'nav-cards-trading', section: 'Aqua Cards', label: 'Trading Centre', sublabel: 'Send & accept direct card trade offers', icon: ArrowRightLeft, onSelect: go('/cards/trading') },
+      { id: 'nav-cards-market', section: 'Aqua Cards', label: 'Card Marketplace', sublabel: 'Buy & sell duplicates for Aqua Shards', icon: Store, onSelect: go('/cards/marketplace') },
+      { id: 'nav-cards-tournaments', section: 'Aqua Cards', label: 'Tournaments', sublabel: 'Join seasonal Aqua Cards brackets', icon: Trophy, onSelect: go('/cards/tournaments') },
+      { id: 'nav-cards-news', section: 'Aqua Cards', label: 'Game News', sublabel: 'Patch notes, sets & Studio updates', icon: Newspaper, onSelect: go('/cards/news') },
+      { id: 'nav-cards-profile', section: 'Aqua Cards', label: 'My Game Profile', sublabel: 'Record, rank tier & achievements', icon: UserCircle2, onSelect: go('/cards/profile') },
+      { id: 'nav-public-profile', section: 'Quick Actions', label: 'Official Public Profile', sublabel: 'Live Aqua Community overview & links', icon: BadgeCheck, onSelect: go('/aqua-community') },
       { id: 'nav-manga', section: 'Quick Actions', label: 'Manga & Read', sublabel: 'Library, schedule, connectors & artist studio', icon: BookOpen, onSelect: go('/manga') },
       { id: 'nav-collections', section: 'Quick Actions', label: 'Curated Collections', sublabel: 'Reading lists, project stacks & archives', icon: Layers, onSelect: go('/collections') },
       { id: 'nav-newspaper', section: 'Quick Actions', label: 'Aqua Chronicle Newspaper', sublabel: 'Live Google News & community front page', icon: Newspaper, onSelect: go('/newspaper') },
@@ -259,7 +284,30 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       onSelect: go('/showcase'),
     }));
 
+    const matchedCards: PaletteItem[] =
+      qLower.length >= 2
+        ? AQUA_CARD_CATALOGUE.filter(
+            (card) =>
+              card.name.toLowerCase().includes(qLower) ||
+              card.id.toLowerCase().includes(qLower) ||
+              card.title.toLowerCase().includes(qLower) ||
+              card.dimension.toLowerCase().includes(qLower) ||
+              card.category.toLowerCase().includes(qLower) ||
+              RARITY_MAP[card.rarity].label.toLowerCase().includes(qLower),
+          )
+            .slice(0, 6)
+            .map((card) => ({
+              id: `ac-${card.id}`,
+              section: 'Aqua Cards' as const,
+              label: `${card.name} (${card.id})`,
+              sublabel: `${DIMENSION_MAP[card.dimension].name} · ${RARITY_MAP[card.rarity].label} ${card.category}`,
+              icon: AquaCardsIcon,
+              onSelect: go(`/cards/library?q=${encodeURIComponent(card.id)}&card=${encodeURIComponent(card.id)}`),
+            }))
+        : [];
+
     return [
+      ...matchedCards,
       ...mangaItems,
       ...collectionItems,
       ...communityItems,
@@ -332,7 +380,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Search posts, manga, collections, c/communities, @members, or jump..."
+            placeholder="Search cards (AC-001), posts, manga, c/communities, @members..."
             className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
           />
           {searching && (

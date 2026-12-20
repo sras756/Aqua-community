@@ -5,7 +5,6 @@ import {
   ArrowRight,
   BookOpen,
   Code2,
-  FolderHeart,
   Gamepad2,
   LayoutGrid,
   List,
@@ -16,17 +15,21 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
+import { collection, getCountFromServer, query, where } from 'firebase/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { apiFetch } from '../lib/api';
-import { getInitials, timeAgo } from '../lib/format';
+import { db } from '../lib/firebase';
+import { formatCount, getInitials, timeAgo } from '../lib/format';
 import { getSeasonalThemeMeta } from '../shared/seasonalEvents';
 import { isSafeAssetOrHttpUrl } from '../shared/validators';
 import { DIVISION_META, POST_TYPES, POST_TYPE_LABELS, type PostType } from '../shared/taxonomy';
 import type { AnnouncementItem, MangaScheduleResponse, Post } from '../shared/types';
+import { AquaCardsIcon } from '../components/aquaCards/AquaCardsIcon';
 import { PostCard } from '../components/feed/PostCard';
 import { DailyCheckInWidget } from '../components/feed/DailyCheckInWidget';
 import { SeasonalEventWidget } from '../components/feed/SeasonalEventWidget';
+import { HomeAquaCardsWidget } from '../components/feed/HomeAquaCardsWidget';
 import { HomeCompanionWidget } from '../components/feed/HomeCompanionWidget';
 import { TrendingTopicsWidget } from '../components/feed/TrendingTopicsWidget';
 import { GoogleNewsWidget } from '../components/feed/GoogleNewsWidget';
@@ -63,6 +66,12 @@ export function HomePage() {
   const [error, setError] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [railTab, setRailTab] = useState<'daily' | 'trends' | 'news'>('daily');
+  const [pulse, setPulse] = useState<{
+    members: number;
+    communities: number;
+    posts: number;
+    cardPlayers: number;
+  } | null>(null);
 
   const activeFilterCount =
     (source !== 'all' ? 1 : 0) + (division !== 'all' ? 1 : 0) + (postTypeFilter !== 'all' ? 1 : 0);
@@ -110,6 +119,29 @@ export function HomePage() {
       .catch(() => setRecentReading([]));
   }, [profile?.uid]);
 
+  useEffect(() => {
+    if (profile) return;
+    let cancelled = false;
+    Promise.allSettled([
+      getCountFromServer(query(collection(db, 'users'), where('isSuspended', '==', false))),
+      getCountFromServer(query(collection(db, 'communities'), where('visibility', '==', 'public'))),
+      getCountFromServer(query(collection(db, 'posts'), where('isDeleted', '==', false))),
+      getCountFromServer(query(collection(db, 'acPlayers'), where('uid', '!=', ''))),
+    ]).then(([usersRes, commRes, postsRes, acRes]) => {
+      if (cancelled) return;
+      const members = usersRes.status === 'fulfilled' ? usersRes.value.data().count : 0;
+      const communities = commRes.status === 'fulfilled' ? commRes.value.data().count : 0;
+      const postsTotal = postsRes.status === 'fulfilled' ? postsRes.value.data().count : 0;
+      const cardPlayers = acRes.status === 'fulfilled' ? acRes.value.data().count : 0;
+      if (members > 0 || communities > 0 || postsTotal > 0 || cardPlayers > 0) {
+        setPulse({ members, communities, posts: postsTotal, cardPlayers });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile]);
+
   const homeStructuredData =
     typeof window !== 'undefined'
       ? {
@@ -129,7 +161,7 @@ export function HomePage() {
       : null;
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="aqua-page-enter grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
       <SeoHead
         rawTitle
         title="Aqua Community — Entertainment & Tech Creator Hub"
@@ -158,16 +190,16 @@ export function HomePage() {
         {/* Split Editorial Hero (Signed Out) OR Quick Post Composer Bar (Signed In) */}
         {!profile ? (
               <section className={`overflow-hidden rounded-xl border ${seasonMeta.borderClass} bg-white dark:bg-[#0d1420]`}>
-                <div className="grid md:grid-cols-[1.2fr_1fr]">
+                <div className="grid items-stretch md:grid-cols-[1.25fr_1fr]">
                   <div className="flex flex-col justify-between p-5 sm:p-6">
                     <div>
-                      <div className={`flex items-center gap-2 text-xs font-semibold uppercase tracking-wider ${seasonMeta.accentTextClass}`}>
+                      <div className={`flex items-center gap-2 text-xs font-semibold ${seasonMeta.accentTextClass}`}>
                         <SeasonalAccentIcon season={activeSeason} className="h-4 w-4 shrink-0" />
                         <span>Aqua Studio</span>
                         <span aria-hidden="true">·</span>
                         <span>{seasonMeta.badge}</span>
                       </div>
-                      <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
+                      <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
                         {seasonMeta.heroTitle}
                       </h1>
                       <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
@@ -177,23 +209,23 @@ export function HomePage() {
                     <div className="mt-5 flex flex-wrap items-center gap-2.5">
                       <Link
                         to="/explore"
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium text-white ${seasonMeta.primaryButtonClass}`}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 ${seasonMeta.primaryButtonClass}`}
                       >
                         Explore Communities
                       </Link>
                       <Link
+                        to="/cards"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <AquaCardsIcon className="h-4 w-4 text-sky-600 dark:text-cyan-400" />
+                        Aqua Cards
+                      </Link>
+                      <Link
                         to="/manga"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                         Manga &amp; Read
-                      </Link>
-                      <Link
-                        to="/collections"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <FolderHeart className="h-4 w-4 text-red-600 dark:text-red-400" />
-                        Collections
                       </Link>
                     </div>
                   </div>
@@ -210,6 +242,37 @@ export function HomePage() {
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent md:bg-gradient-to-l" />
                   </div>
                 </div>
+                {pulse && (
+                  <div className="grid grid-cols-2 divide-y divide-slate-100 border-t border-slate-100 bg-slate-50/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-slate-800 dark:border-slate-800 dark:bg-[#070b12]/70">
+                    <div className="px-4 py-2.5">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatCount(pulse.members)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Active members</p>
+                    </div>
+                    <div className="px-4 py-2.5">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatCount(pulse.communities)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Public communities</p>
+                    </div>
+                    <div className="px-4 py-2.5">
+                      <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatCount(pulse.posts)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Community posts</p>
+                    </div>
+                    <Link
+                      to="/cards"
+                      className="px-4 py-2.5 transition-colors hover:bg-slate-100/80 dark:hover:bg-slate-800/40"
+                    >
+                      <p className="font-mono text-sm font-semibold tabular-nums text-sky-700 dark:text-cyan-400">
+                        {formatCount(pulse.cardPlayers)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">Aqua Cards players</p>
+                    </Link>
+                  </div>
+                )}
               </section>
             ) : (
               <div className={`rounded-xl border ${seasonMeta.borderClass} bg-white p-3.5 dark:bg-[#0d1420]`}>
@@ -267,6 +330,13 @@ export function HomePage() {
                   >
                     <Gamepad2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                     Game Devlog
+                  </Link>
+                  <Link
+                    to="/cards"
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-50 whitespace-nowrap shrink-0 dark:text-cyan-400 dark:hover:bg-sky-950/50"
+                  >
+                    <AquaCardsIcon className="h-3.5 w-3.5" />
+                    Aqua Cards
                   </Link>
                 </div>
               </div>
@@ -628,10 +698,10 @@ export function HomePage() {
                 Create Post
               </Link>
               <Link
-                to="/c"
+                to="/aqua-community"
                 className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Communities
+                Public Profile
               </Link>
             </div>
           </div>
@@ -668,6 +738,7 @@ export function HomePage() {
 
           {railTab === 'daily' && (
             <div className="space-y-4">
+              <HomeAquaCardsWidget />
               <SeasonalEventWidget />
               <DailyCheckInWidget />
               <HomeCompanionWidget />

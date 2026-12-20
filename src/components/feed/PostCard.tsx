@@ -24,6 +24,7 @@ import { isSafeHttpUrl } from '../../shared/validators';
 import type { Post } from '../../shared/types';
 import { CodeSnippetBlock, MarkdownRenderer } from '../ui/MarkdownRenderer';
 import { ReportModal } from '../ui/ReportModal';
+import { ImageLightbox } from '../ui/ImageLightbox';
 import { SaveToCollectionModal } from '../collections/SaveToCollectionModal';
 import { RoleFlairTag, VerifiedCreatorBadge } from '../ui/CreatorBadge';
 
@@ -49,6 +50,7 @@ export function PostCard({
   const [copiedLink, setCopiedLink] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [collectOpen, setCollectOpen] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -60,12 +62,22 @@ export function PostCard({
     onUpdated?.(next);
   };
 
+  const wordCount = post.body ? post.body.trim().split(/\s+/).filter(Boolean).length : 0;
+  const readingMinutes = wordCount >= 140 ? Math.max(1, Math.round(wordCount / 220)) : 0;
+  const imageMediaUrls = post.mediaUrls.filter(
+    (url) => !url.endsWith('.mp4') && !url.endsWith('.webm'),
+  );
+
   const handleVote = async (dir: 1 | -1) => {
     if (!profile) {
       await loginWithGoogle();
       return;
     }
-    const nextVal = post.userVote === dir ? 0 : dir;
+    const prevPost = post;
+    const nextVal: -1 | 0 | 1 = post.userVote === dir ? 0 : dir;
+    const delta = nextVal - post.userVote;
+    setErrorMsg('');
+    updatePost({ ...post, score: post.score + delta, userVote: nextVal });
     try {
       const data = await apiFetch<{ score: number; userVote: -1 | 0 | 1 }>('/api/votes', {
         method: 'POST',
@@ -73,6 +85,7 @@ export function PostCard({
       });
       updatePost({ ...post, score: data.score, userVote: data.userVote });
     } catch (err: any) {
+      updatePost(prevPost);
       setErrorMsg(err?.message || 'Vote failed');
     }
   };
@@ -82,12 +95,16 @@ export function PostCard({
       await loginWithGoogle();
       return;
     }
+    const prevPost = post;
+    setErrorMsg('');
+    updatePost({ ...post, isBookmarked: !post.isBookmarked });
     try {
       const data = await apiFetch<{ bookmarked: boolean }>(`/api/bookmarks/${post.id}`, {
         method: 'POST',
       });
       updatePost({ ...post, isBookmarked: data.bookmarked });
     } catch (err: any) {
+      updatePost(prevPost);
       setErrorMsg(err?.message || 'Bookmark failed');
     }
   };
@@ -238,6 +255,12 @@ export function PostCard({
             )}
             <span aria-hidden="true">·</span>
             <span>{POST_TYPE_LABELS[post.postType]}</span>
+            {readingMinutes > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="tabular-nums">{readingMinutes} min read</span>
+              </>
+            )}
             {post.flair && (
               <>
                 <span aria-hidden="true">·</span>
@@ -303,6 +326,7 @@ export function PostCard({
                 <div className="grid gap-2 sm:grid-cols-2">
                   {post.mediaUrls.map((url, idx) => {
                     const isVideo = url.endsWith('.mp4') || url.endsWith('.webm');
+                    const imgIdx = isVideo ? -1 : imageMediaUrls.indexOf(url);
                     return isVideo ? (
                       <video
                         key={idx}
@@ -311,16 +335,26 @@ export function PostCard({
                         className="max-h-96 w-full rounded-lg bg-black object-contain"
                       />
                     ) : (
-                      <img
+                      <button
                         key={idx}
-                        src={url}
-                        alt={`${post.title} media ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
+                        type="button"
+                        onClick={() => {
+                          if (imgIdx >= 0) setLightboxIndex(imgIdx);
                         }}
-                        className="max-h-96 w-full rounded-lg bg-slate-100 object-cover dark:bg-slate-900"
-                      />
+                        aria-label={`View ${post.title} image ${idx + 1} full screen`}
+                        className="group relative block overflow-hidden rounded-lg bg-slate-100 text-left dark:bg-slate-900"
+                      >
+                        <img
+                          src={url}
+                          alt={`${post.title} media ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="max-h-96 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                        />
+                      </button>
                     );
                   })}
                 </div>
@@ -629,6 +663,14 @@ export function PostCard({
           url: postUrl,
           coverUrl: post.mediaUrls?.[0] || '',
         }}
+      />
+
+      <ImageLightbox
+        images={imageMediaUrls}
+        activeIndex={lightboxIndex}
+        altPrefix={post.title}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
       />
     </article>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  ArrowUp,
   Bell,
   Bookmark,
   BookOpen,
@@ -72,6 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobilePresence = useAnimatedPresence(mobileMenuOpen, 200);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [showBackToTop, setShowBackToTop] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -86,10 +88,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [onSecondaryRoute]);
 
   useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setShowBackToTop(window.scrollY > 480);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+        return;
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        const isEditable =
+          tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable;
+        if (!isEditable) {
+          e.preventDefault();
+          setPaletteOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -170,7 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (items.length === 0) return null;
     return (
       <div className="space-y-0.5">
-        <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
+        <p className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-tight text-slate-400 dark:text-slate-500">
           {heading}
         </p>
         {renderSidebarLinks(items)}
@@ -320,14 +346,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Explore
             </NavLink>
             <NavLink
-              to="/newspaper"
+              to="/cards"
               className={({ isActive }) =>
                 `whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-900 dark:hover:text-white ${
                   isActive ? 'font-semibold text-sky-600 dark:text-sky-400' : ''
                 }`
               }
             >
-              Newspaper
+              Aqua Cards
             </NavLink>
             <NavLink
               to="/c"
@@ -415,7 +441,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setMoreToolsOpen((v) => !v)}
                   aria-expanded={moreToolsOpen}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 transition-colors hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold tracking-tight text-slate-400 transition-colors hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"
                 >
                   <span>More Tools</span>
                   <ChevronDown
@@ -620,13 +646,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Slim Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-center justify-around border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-[#0d1420]/95"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-14 items-stretch justify-around border-t border-slate-200 bg-white/95 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-[#0d1420]/95"
       >
         {[
           { to: '/', label: 'Feed', icon: Home, end: true },
           { to: '/explore', label: 'Explore', icon: Compass, end: false },
           { to: profile ? '/submit' : '/login', label: 'Create', icon: Plus, end: false },
-          { to: profile ? '/messages' : '/c', label: profile ? 'Messages' : 'Spaces', icon: profile ? MessageCircle : Users, end: false },
+          { to: '/cards', label: 'Cards', icon: AquaCardsIcon, end: false },
           { to: profilePath, label: 'Profile', icon: User, end: false },
         ].map((item) => {
           const Icon = item.icon;
@@ -637,19 +663,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               end={item.end}
               onClick={() => setMobileMenuOpen(false)}
               className={({ isActive }) =>
-                `flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium transition-colors ${
+                `relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-medium transition-colors ${
                   isActive
                     ? 'text-sky-600 dark:text-sky-400'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
-              <span>{item.label}</span>
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-sky-600 dark:bg-sky-400"
+                    />
+                  )}
+                  <Icon className="h-5 w-5" />
+                  <span className="whitespace-nowrap">{item.label}</span>
+                </>
+              )}
             </NavLink>
           );
         })}
       </nav>
+
+      {/* Subtle Floating Back to Top */}
+      <button
+        type="button"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        aria-label="Back to top"
+        title="Back to top"
+        className={`fixed bottom-18 right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white/95 text-slate-700 shadow-sm backdrop-blur-xs transition-all duration-200 hover:border-sky-400 hover:text-sky-600 lg:bottom-6 lg:right-6 dark:border-slate-700 dark:bg-[#0d1420]/95 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:text-sky-400 ${
+          showBackToTop
+            ? 'translate-y-0 opacity-100 pointer-events-auto'
+            : 'translate-y-3 opacity-0 pointer-events-none'
+        }`}
+      >
+        <ArrowUp className="h-4 w-4" />
+      </button>
 
       <OnboardingModal />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
